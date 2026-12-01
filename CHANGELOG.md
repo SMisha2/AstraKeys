@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 — AstraKeys + AstraConv
+## 1.4.0
 
 - Integrate AstraConv into AstraKeys as a built-in MIDI-to-Roblox keyboard converter.
 - Add MIDI/KAR parsing with tempo-map support, chord grouping, rhythm quantization and pitch-range handling.
