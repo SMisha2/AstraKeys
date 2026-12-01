@@ -28,6 +28,10 @@ jobs:
         run: python -m compileall -q AstraKeys.py astrakeys_core tests
         shell: cmd
 
+      - name: Lint reusable core
+        run: ruff check astrakeys_core tests
+        shell: cmd
+
       - name: Run tests
         run: pytest -q
         shell: cmd
