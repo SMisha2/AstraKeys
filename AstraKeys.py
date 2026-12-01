@@ -5232,7 +5232,72 @@ class BotGUI(QtWidgets.QWidget):
 #                            MAIN
 # ═══════════════════════════════════════════════════════════════════
 
+
+
+def _run_packaged_self_test(report_path=None):
+    """Check that the frozen application contains the runtime modules it needs."""
+    checks = {
+        "frozen_runtime": bool(getattr(sys, "frozen", False)),
+        "bundle_directory": bool(
+            getattr(sys, "_MEIPASS", None)
+            and os.path.isdir(getattr(sys, "_MEIPASS", ""))
+        ),
+        "pyqt6": QtWidgets is not None,
+        "audio_stack": HAS_AUDIO,
+        "midi_export": HAS_MIDI,
+        "midi_output": HAS_MIDI_OUT,
+        "windows_api": win32gui is not None and win32con is not None,
+        "keyboard_input": Controller is not None and Key is not None and Listener is not None,
+        "modular_core": (
+            callable(parse_timed_note_text)
+            and callable(recording_events_to_midi_notes)
+            and callable(synthesize_audio_block)
+        ),
+    }
+    report = {
+        "application": "AstraKeys",
+        "version": CURRENT_VERSION,
+        "ok": all(checks.values()),
+        "checks": checks,
+    }
+
+    if report_path:
+        try:
+            absolute_path = os.path.abspath(report_path)
+            os.makedirs(os.path.dirname(absolute_path), exist_ok=True)
+            temporary_path = absolute_path + ".tmp"
+            with open(temporary_path, "w", encoding="utf-8") as stream:
+                json.dump(report, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+            os.replace(temporary_path, absolute_path)
+        except OSError as exc:
+            logger.exception("Could not write packaged self-test report: %s", exc)
+            return 1
+
+    for check_name, passed in checks.items():
+        if not passed:
+            logger.error("Packaged self-test failed: %s", check_name)
+    if report["ok"]:
+        logger.info("Packaged self-test passed for AstraKeys v%s", CURRENT_VERSION)
+        return 0
+    return 1
+
+
 if __name__ == "__main__":
+    if "--version" in sys.argv[1:]:
+        if sys.stdout is not None:
+            sys.stdout.write(f"AstraKeys v{CURRENT_VERSION}\n")
+        raise SystemExit(0)
+
+    if "--self-test" in sys.argv[1:]:
+        report_path = None
+        if "--self-test-report" in sys.argv[1:]:
+            report_index = sys.argv.index("--self-test-report")
+            if report_index + 1 >= len(sys.argv):
+                raise SystemExit("--self-test-report requires a file path")
+            report_path = sys.argv[report_index + 1]
+        raise SystemExit(_run_packaged_self_test(report_path))
+
     # Пустой плейлист по умолчанию — никаких демок, Play на пустой песне ничего не делает.
     default_playlist = []
 
@@ -5257,3 +5322,4 @@ if __name__ == "__main__":
     gui.show()
     logger.info("Application started")
     sys.exit(app.exec())
+
