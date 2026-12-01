@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased — build, release and modular core
+## 1.4.0 — AstraKeys + AstraConv
+
+- Integrate AstraConv into AstraKeys as a built-in MIDI-to-Roblox keyboard converter.
+- Add MIDI/KAR parsing with tempo-map support, chord grouping, rhythm quantization and pitch-range handling.
+- Add note filters, pause markers, chord-size limits, output formatting and direct import into the AstraKeys playlist.
+- Preserve the original AstraConv keyboard layout and extended-range Ctrl markers.
+- Add optional audio/video transcription through Transkun or ByteDance with FFmpeg; neural backends and model weights are not bundled in the standard EXE.
+- Store converter preferences alongside other AstraKeys user data in AppData.
+- Add isolated regression tests for MIDI reading, tempo changes, quantization, chord trimming and output tokens.
+
 
 - Replace the PyInstaller one-file packer with Nuitka native compilation for the Windows x64 executable.
 - Keep the EXE self-contained and independent of the Python installation on the target computer.
