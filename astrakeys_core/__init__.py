@@ -1,6 +1,7 @@
 """AstraKeys reusable application core."""
 
 from .audio import synthesize_audio_block
+from .converter import ConversionOptions, ConversionResult, convert_midi_file, convert_notes, read_midi
 from .midi import recording_events_to_midi_notes
 from .notes import (
     KEY_TO_MIDI,
@@ -30,6 +31,11 @@ from .recordings import (
 )
 
 __all__ = [
+    "ConversionOptions",
+    "ConversionResult",
+    "convert_midi_file",
+    "convert_notes",
+    "read_midi",
     "KEY_TO_MIDI",
     "MIXED_TOKEN_RE",
     "ROBLOX_KEYS",
