@@ -21,7 +21,6 @@ from astrakeys_core.recordings import (
     _allocate_import_filename,
     _read_recordings_archive,
 )
-
 from scripts.release_metadata import read_app_version
 
 
