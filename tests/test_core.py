@@ -19,6 +19,8 @@ from astrakeys_core.recordings import (
     _allocate_import_filename,
     _read_recordings_archive,
 )
+from astrakeys_core.audio import synthesize_audio_block
+from astrakeys_core.midi import recording_events_to_midi_notes
 
 import json
 import zipfile
@@ -139,3 +141,73 @@ def test_sanitize_legacy_and_timed_text():
     assert sanitize_note_text("q w [e r]") == "q w [e r]"
     assert sanitize_note_text("[é😊]") == "[]"
     assert sanitize_note_text(TIMED_MARKER + "abc") == TIMED_MARKER + "abc"
+
+
+def test_midi_export_from_press_release_events():
+    notes = recording_events_to_midi_notes([
+        {"time": 3.0, "key": "q", "action": "press"},
+        {"time": 3.5, "key": "q", "action": "release"},
+    ])
+    assert notes == [(53, 0.0, 0.5, 100)]
+
+
+def test_midi_export_expands_chords_into_notes():
+    notes = recording_events_to_midi_notes([
+        {"time": 5.0, "key": "qw", "action": "press"},
+        {"time": 5.2, "key": "qw", "action": "release"},
+    ])
+    assert notes == [(53, 0.0, 0.2, 100), (55, 0.0, 0.2, 100)]
+
+
+def test_midi_export_keeps_legacy_release_only_recordings():
+    notes = recording_events_to_midi_notes([
+        {"time": 1.5, "key": "q", "action": "release", "duration": 0.5},
+    ])
+    assert notes == [(53, 0.0, 0.5, 100)]
+
+
+def test_midi_export_closes_unreleased_notes():
+    notes = recording_events_to_midi_notes([
+        {"time": 0.25, "key": "Q", "action": "press"},
+    ])
+    assert notes == [(54, 0.0, 0.25, 100)]
+
+
+def test_audio_synthesizer_returns_finite_stereo_samples():
+    import numpy as np
+
+    voices = {
+        69: {
+            "freq": 440.0,
+            "start_frame": 0,
+            "release_frame": None,
+            "velocity": 0.8,
+        }
+    }
+    block, removed = synthesize_audio_block(
+        voices, current_frame=0, frames=512, sample_rate=44100, volume=0.7, np=np
+    )
+    assert block.shape == (512, 2)
+    assert block.dtype == np.float32
+    assert np.isfinite(block).all()
+    assert np.max(np.abs(block)) <= 0.9
+    assert np.array_equal(block[:, 0], block[:, 1])
+    assert removed == []
+
+
+def test_audio_synthesizer_marks_finished_release_voices():
+    import numpy as np
+
+    voices = {
+        60: {
+            "freq": 261.63,
+            "start_frame": 0,
+            "release_frame": 0,
+            "velocity": 1.0,
+        }
+    }
+    block, removed = synthesize_audio_block(
+        voices, current_frame=44100, frames=512, sample_rate=44100, volume=1.0, np=np
+    )
+    assert np.isfinite(block).all()
+    assert removed == [60]
