@@ -16,7 +16,7 @@
 <a href="#-quick-start">
   <img src="https://img.shields.io/badge/⚡_Quick_Start-5cb85c?style=for-the-badge&labelColor=0a0a0a" alt="Quick start">
 </a>
-<a href="#-demo">
+<a href="#-preview">
   <img src="https://img.shields.io/badge/▶_Watch_Demo-8a8a8a?style=for-the-badge&labelColor=0a0a0a" alt="Watch demo">
 </a>
 <a href="https://github.com/SMisha2/AstraKeys/issues/new/choose">
@@ -53,12 +53,12 @@
 
 ---
 
-## 🎬 Demo
+## 🖼 Preview
 
 <div align="center">
 
 <!-- TODO: заменить на реальный GIF/MP4 (10–15 сек, <10 МБ) -->
-<img src="docs/demo.gif" alt="AstraKeys playing a song in Roblox piano" width="80%"/>
+<img src="docs/screenshot_main.png" alt="AstraKeys main window preview" width="80%"/>
 
 <sub><i>Paste notes → press F1 → Roblox plays</i></sub>
 
@@ -200,7 +200,7 @@ graph LR
 2. Запусти **от имени администратора** (иначе Roblox не увидит нажатия)
 3. Вставь ноты в поле ввода → открой Roblox Piano → нажми <kbd>F1</kbd>
 
-> 💡 Первый запуск? Возьми готовый пример из [`examples/`](examples/).
+> 💡 Первый запуск? Вставь свои ноты в поле ввода или открой MIDI-конвертер.
 
 <br>
 
@@ -231,7 +231,7 @@ graph LR
 <sub>Playlist, player, settings</sub>
 </td>
 <td align="center" width="50%">
-<img src="docs/screenshot_overlay.png" alt="AstraKeys notes overlay on top of Roblox" width="100%"/>
+<img src="docs/%D0%A1%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA%20%D1%8D%D0%BA%D1%80%D0%B0%D0%BD%D0%B0%202026-09-26%20093008.png" alt="AstraKeys notes overlay on top of Roblox" width="100%"/>
 <br><br>
 <b>🎼 Notes overlay</b>
 <br>
@@ -240,14 +240,14 @@ graph LR
 </tr>
 <tr>
 <td align="center" width="50%">
-<img src="docs/screenshot_editor.png" alt="AstraKeys recording editor with trim and quantize" width="100%"/>
+<img src="docs/%D0%A1%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA%20%D1%8D%D0%BA%D1%80%D0%B0%D0%BD%D0%B0%202026-09-26%20094607.png" alt="AstraKeys recording editor with trim and quantize" width="100%"/>
 <br><br>
 <b>✂️ Recording editor</b>
 <br>
 <sub>Trim, concat, quantize</sub>
 </td>
 <td align="center" width="50%">
-<img src="docs/screenshot_recordings.png" alt="AstraKeys recordings manager with search and favorites" width="100%"/>
+<img src="docs/%D0%A1%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA%20%D1%8D%D0%BA%D1%80%D0%B0%D0%BD%D0%B0%202026-09-26%20094637.png" alt="AstraKeys recordings manager with search and favorites" width="100%"/>
 <br><br>
 <b>📚 Recordings manager</b>
 <br>
@@ -635,7 +635,7 @@ ruff check .
 pytest
 ```
 
-Подробнее — в [CONTRIBUTING.md](CONTRIBUTING.md).
+Нашёл ошибку? [Сообщи о ней через Issues](https://github.com/SMisha2/AstraKeys/issues/new/choose).
 
 <br>
 
