@@ -3393,6 +3393,7 @@ class RobloxPianoBot(QtCore.QObject):
                     continue
 
                 pedal_was_down = bool(self.hold_star)
+                pedal_generation = self._pedal_generation
                 self._current_chord_ctrl = bool(with_ctrl)
                 if self.mode != 2:
                     self._record_event(chord, "press", ctrl=bool(with_ctrl))
@@ -3426,7 +3427,9 @@ class RobloxPianoBot(QtCore.QObject):
                 self._release_ctrl()
                 # A pedal-triggered note cycle is independent of auto-hold,
                 # even if the pedal is released before every note has started.
-                if self.hold_star:
+                if self.hold_star and not (
+                    pedal_was_down and self._pedal_generation != pedal_generation
+                ):
                     pedal_was_down = True
                     self._wait_pedal_release(timeout=10.0)
                 elif self.auto_play_no_pedal and not pedal_was_down:
@@ -3436,11 +3439,17 @@ class RobloxPianoBot(QtCore.QObject):
                         deadline,
                         lambda: (not self.playing) or self.restart
                                 or self.freeze_note or self.hold_star
-                                or self._force_release_all,
+                                or self._force_release_all
+                                or self._pedal_generation != pedal_generation,
                     )
                     if self.hold_star:
                         pedal_was_down = True
                         self._wait_pedal_release(timeout=10.0)
+                    elif (
+                        self._pedal_generation != pedal_generation
+                        and self._pedal_released_at is not None
+                    ):
+                        pedal_was_down = True
 
                 if self._force_release_all:
                     self._force_release_all = False
