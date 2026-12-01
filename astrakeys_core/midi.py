@@ -59,7 +59,7 @@ def recording_events_to_midi_notes(events):
                 pending[chord] = (relative_time, pitches)
             elif chord in pending:
                 start_time, pressed_pitches = pending.pop(chord)
-                duration = max(0.05, relative_time - start_time)
+                duration = round(max(0.05, relative_time - start_time), 4)
                 result.extend(
                     (pitch, start_time, duration, 100)
                     for pitch in pressed_pitches
