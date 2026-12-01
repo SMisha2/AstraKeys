@@ -10,6 +10,8 @@ on:
     branches:
       - main
   workflow_dispatch: {}
+  release:
+    types: [published, edited]
 
 permissions:
   contents: read
@@ -63,6 +65,19 @@ jobs:
             throw "Could not locate CURRENT_VERSION in AstraKeys.py"
           }
           [System.IO.File]::WriteAllText($appPath, $updated, [System.Text.UTF8Encoding]::new($false))
+          $changelogPath = Join-Path $PWD 'CHANGELOG.md'
+          $changelog = [System.IO.File]::ReadAllText($changelogPath)
+          $sectionPattern = "(?m)^##\s+v?$([regex]::Escape($version))\s*$"
+          if ($changelog -notmatch $sectionPattern) {
+            $newSection = "## $version`r`n`r`n- Automated release build for AstraKeys v$version.`r`n`r`n"
+            $header = [regex]::Match($changelog, '(?m)^# Changelog\s*(?:\r?\n)')
+            if ($header.Success) {
+              $changelog = $changelog.Insert($header.Length, "`r`n$newSection")
+            } else {
+              $changelog = "$newSection$changelog"
+            }
+            [System.IO.File]::WriteAllText($changelogPath, $changelog, [System.Text.UTF8Encoding]::new($false))
+          }
           python scripts/update_readme.py
           Write-Host "Release version set to $version"
 
