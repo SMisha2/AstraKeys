@@ -248,3 +248,18 @@ def test_midi_export_writes_a_readable_standard_midi_file(tmp_path):
     ]
     assert any(message.type == "note_on" and message.note == 53 for message in messages)
     assert any(message.type == "note_off" and message.note == 53 for message in messages)
+
+
+def test_midi_export_preserves_ctrl_pitch_offset_for_each_recorded_note():
+    notes = recording_events_to_midi_notes([
+        {"time": 0.0, "key": "q", "action": "press", "ctrl": True},
+        {"time": 0.1, "key": "q", "action": "release"},
+        {"time": 0.0, "key": "w", "action": "press", "ctrl": False},
+        {"time": 0.1, "key": "w", "action": "release"},
+    ])
+
+    assert notes == [
+        (53, 0.0, 0.1, 100),
+        (54, 0.0, 0.1, 100),
+    ]
+
