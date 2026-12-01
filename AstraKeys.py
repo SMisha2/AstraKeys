@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-AstraKeys v1.3.2 — stability update
+AstraKeys v1.3.2 — modular music core
 + mixed timed-notes format:  C {1441ms release}   I   [Q I] {214842ms press}
 + optimized "play without pedal" (progressive sleep instead of busy-wait)
 + no virtual keyboard widget
@@ -29,6 +29,35 @@ from datetime import datetime
 
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
+
+from astrakeys_core.notes import (
+    MIXED_TOKEN_RE,
+    KEY_TO_MIDI,
+    ROBLOX_KEYS,
+    SHARP_ALIASES,
+    SHIFT_SYMBOL_MAP,
+    TIMED_MARKER,
+    TIMED_NOTE_RE,
+    TRANSPOSE_RE,
+    TRANSPOSE_END,
+    TRANSPOSE_START,
+    analyze_song_range,
+    get_keyboard_parts,
+    is_timed_note_text,
+    is_valid_key,
+    key_to_midi,
+    parse_timed_note_text,
+    preprocess_song_text,
+    sanitize_note_text,
+    suggest_transpose,
+)
+from astrakeys_core.recordings import (
+    _allocate_import_filename,
+    _read_recordings_archive,
+    _safe_archive_filename,
+)
+from astrakeys_core.midi import recording_events_to_midi_notes
+from astrakeys_core.audio import synthesize_audio_block
 
 try:
     from midiutil import MIDIFile
@@ -138,185 +167,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger("AstraKeys")
 logger.info(f"Starting AstraKeys v{CURRENT_VERSION}")
-
-
-# ═══════════════════════════════════════════════════════════════════
-#                       TRANSPOSE MARKERS
-# ═══════════════════════════════════════════════════════════════════
-
-TRANSPOSE_RE = re.compile(r'Transpose\s+by\s*:\s*([+-]?\d+)', re.IGNORECASE)
-TRANSPOSE_START = '\x01'
-TRANSPOSE_END = '\x02'
-
-
-def preprocess_song_text(text):
-    if not text:
-        return text
-    def _repl(m):
-        try:
-            return f'{TRANSPOSE_START}{int(m.group(1))}{TRANSPOSE_END}'
-        except Exception:
-            return ''
-    return TRANSPOSE_RE.sub(_repl, text)
-
-
-# ═══════════════════════════════════════════════════════════════════
-#                    TIMED / MIXED NOTES FORMAT
-# ═══════════════════════════════════════════════════════════════════
-
-TIMED_MARKER = '\x03TIMED\x03'
-
-TIMED_NOTE_RE = re.compile(
-    r'(\[[^\]]+\]|[^\s{]+)'
-    r'\s*\{\s*'
-    r'(\d+(?:\.\d+)?)\s*ms\s+'
-    r'(press|release)'
-    r'\s*\}',
-    re.IGNORECASE,
-)
-
-MIXED_TOKEN_RE = re.compile(
-    r'(\[[^\]]+\]|[^\s{}]+)'
-    r'(?:\s*\{\s*(\d+(?:\.\d+)?)\s*ms\s+(press|release)\s*\})?',
-    re.IGNORECASE,
-)
-
-
-def is_timed_note_text(text):
-    if not text:
-        return False
-    return len(TIMED_NOTE_RE.findall(text)) >= 3
-
-
-def parse_timed_note_text(text, default_gap_ms=150, hold_ms=120):
-    if not text:
-        return None
-
-    tokens = []
-    ctrl_pending = False
-    for m in MIXED_TOKEN_RE.finditer(text):
-        keys_raw = m.group(1).strip()
-        time_ms = m.group(2)
-        action = m.group(3)
-
-        # Ctrl-маркер, в т.ч. склеенный с нотой: ~e, [~e], e~
-        if '~' in keys_raw:
-            ctrl_pending = True
-            keys_raw = keys_raw.replace('~', '').strip()
-            if not keys_raw:
-                continue
-
-        if keys_raw.startswith('[') and keys_raw.endswith(']'):
-            keys = ''.join(keys_raw[1:-1].split())
-        else:
-            keys = keys_raw
-        keys = ''.join(ch for ch in keys if ch in ROBLOX_KEYS)
-        if not keys:
-            continue
-
-        is_chord = len(keys) > 1
-        tok = {
-            'keys': keys,
-            'time': float(time_ms) if time_ms is not None else None,
-            'action': action.lower() if action else None,
-        }
-        if ctrl_pending:
-            if not is_chord:
-                tok['ctrl'] = True
-            ctrl_pending = False
-        tokens.append(tok)
-
-    if not tokens:
-        return None
-
-    n = len(tokens)
-    times = [None] * n
-    anchors = [i for i, t in enumerate(tokens) if t['time'] is not None]
-    for i in anchors:
-        times[i] = tokens[i]['time']
-
-    if not anchors:
-        for i in range(n):
-            times[i] = i * default_gap_ms
-    else:
-        first = anchors[0]
-        if first > 0:
-            if times[first] <= 0:
-                step = default_gap_ms
-                for i in range(first):
-                    times[i] = times[first] - (first - i) * step
-            else:
-                step = times[first] / first
-                for i in range(first):
-                    times[i] = step * i
-
-        for k in range(len(anchors) - 1):
-            i1, i2 = anchors[k], anchors[k + 1]
-            t1, t2 = times[i1], times[i2]
-            span = i2 - i1
-            if span > 0:
-                step = (t2 - t1) / span
-                for j in range(1, span):
-                    times[i1 + j] = t1 + step * j
-
-        last = anchors[-1]
-        if len(anchors) >= 2:
-            i1, i2 = anchors[-2], anchors[-1]
-            if i2 > i1:
-                rate = (times[i2] - times[i1]) / (i2 - i1)
-            else:
-                rate = default_gap_ms
-        else:
-            rate = default_gap_ms
-        if rate <= 0:
-            rate = default_gap_ms
-        for i in range(last + 1, n):
-            times[i] = times[last] + rate * (i - last)
-
-    def _release_matches(press_keys, release_keys):
-        # A partial release must not be treated as a release of the whole chord.
-        return sorted(press_keys) == sorted(release_keys)
-
-    events = []
-    for i, tok in enumerate(tokens):
-        t = times[i]
-        if t is None:
-            continue
-        keys = tok['keys']
-        action = tok['action']
-        ctrl_flag = bool(tok.get('ctrl'))
-        t_sec = round(t / 1000.0, 4)
-
-        if action == 'release':
-            events.append({'time': t_sec, 'key': keys,
-                            'action': 'release', 'ctrl': ctrl_flag})
-            continue
-
-        events.append({'time': t_sec, 'key': keys,
-                        'action': 'press', 'ctrl': ctrl_flag})
-
-        release_ms = None
-        for j in range(i + 1, n):
-            tok2 = tokens[j]
-            if _release_matches(keys, tok2['keys']) and tok2['action'] == 'release':
-                if times[j] is not None:
-                    release_ms = times[j]
-                break
-            if _release_matches(keys, tok2['keys']) and tok2['action'] in (None, 'press'):
-                break
-
-        # Explicit releases are emitted by their own token below.
-        # Synthesize a release only if no matching explicit release exists.
-        if release_ms is None:
-            events.append({
-                'time': round((t + hold_ms) / 1000.0, 4),
-                'key': keys,
-                'action': 'release',
-                'ctrl': ctrl_flag,
-            })
-
-    events.sort(key=lambda e: e['time'])
-    return events
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1114,25 +964,6 @@ def tr(key, **kw):
 # ═══════════════════════════════════════════════════════════════════
 
 DEFAULT_PEDAL_KEYS = {"-", "=", "[", "]"}
-ROBLOX_KEYS = ("1234567890qwertyuiopasdfghjklzxcvbnm"
-                "QWERTYUIOPASDFGHJKLZXCVBNM!@#$%^&*()_-+{}:;\"'<>,.?/|\\~")
-KEY_TO_MIDI = {
-    '1': 36, '2': 38, '3': 40, '4': 41, '5': 43, '6': 45, '7': 47,
-    '8': 48, '9': 50, '0': 52, 'q': 53, 'w': 55, 'e': 57, 'r': 59,
-    't': 60, 'y': 62, 'u': 64, 'i': 65, 'o': 67, 'p': 69, 'a': 71,
-    's': 72, 'd': 74, 'f': 76, 'g': 77, 'h': 79, 'j': 81, 'k': 83,
-    'l': 84, 'z': 86, 'x': 88, 'c': 89, 'v': 91, 'b': 93, 'n': 95, 'm': 96,
-}
-SHARP_ALIASES = {'!': '1', '@': '2', '#': '3', '$': '4', '%': '5',
-                    '^': '6', '&': '7', '*': '8', '(': '9', ')': '0'}
-SHIFT_SYMBOL_MAP = {
-    '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
-    '&': '7', '*': '8', '(': '9', ')': '0',
-    '_': '-', '+': '=', '{': '[', '}': ']', ':': ';', '"': "'",
-    '<': ',', '>': '.', '?': '/', '|': '\\', '~': '`',
-}
-
-
 def _to_bool(v, default=False):
     if isinstance(v, bool):
         return v
@@ -1141,38 +972,6 @@ def _to_bool(v, default=False):
     if isinstance(v, (int, float)):
         return bool(v)
     return default
-
-
-def get_keyboard_parts(key):
-    if not key or not isinstance(key, str) or len(key) != 1:
-        return None, False
-    if key.isupper() and key.isalpha():
-        return key.lower(), True
-    if key in SHIFT_SYMBOL_MAP:
-        return SHIFT_SYMBOL_MAP[key], True
-    if key.isalpha():
-        return key.lower(), False
-    return key, False
-
-
-def key_to_midi(key):
-    if not key or not isinstance(key, str) or len(key) != 1:
-        return None
-    sharp = False
-    if key in SHARP_ALIASES:
-        key = SHARP_ALIASES[key]
-        sharp = True
-    elif key.isupper():
-        key = key.lower()
-        sharp = True
-    base = KEY_TO_MIDI.get(key)
-    if base is None:
-        return None
-    return base + (1 if sharp else 0)
-
-
-def is_valid_key(key):
-    return bool(key and isinstance(key, str) and len(key) == 1 and key in ROBLOX_KEYS)
 
 
 def find_roblox_window():
@@ -1319,56 +1118,6 @@ def version_tuple(v):
 
 
 # ─── AUTO TRANSPOSE ───
-def analyze_song_range(song):
-    if not song:
-        return None
-    notes = []
-    i = 0
-    while i < len(song):
-        c = song[i]
-        if c == TRANSPOSE_START:
-            end = song.find(TRANSPOSE_END, i)
-            i = end + 1 if end != -1 else i + 1
-            continue
-        if c == '[':
-            end = song.find(']', i)
-            if end == -1:
-                i += 1
-                continue
-            for ch in song[i + 1:end]:
-                n = key_to_midi(ch)
-                if n is not None:
-                    notes.append(n)
-            i = end + 1
-            continue
-        n = key_to_midi(c)
-        if n is not None:
-            notes.append(n)
-        i += 1
-    if not notes:
-        return None
-    return (min(notes), max(notes))
-
-
-def suggest_transpose(song, target_lo=48, target_hi=84):
-    rng = analyze_song_range(song)
-    if not rng:
-        return None, None
-    lo, hi = rng
-    span = hi - lo
-    target_center = (target_lo + target_hi) // 2
-    song_center = (lo + hi) // 2
-    tr = target_center - song_center
-    if span > (target_hi - target_lo):
-        return tr, (lo + tr, hi + tr)
-    while lo + tr < target_lo:
-        tr += 1
-    while hi + tr > target_hi:
-        tr -= 1
-    return tr, (lo + tr, hi + tr)
-
-
-# ─── DRAFT ───
 def load_draft():
     try:
         if os.path.exists(DRAFT_FILE):
@@ -1575,47 +1324,20 @@ class AudioNotePlayer:
             if not self.ok or np is None:
                 outdata.fill(0.0)
                 return
-            n_arr = np.arange(frames, dtype=np.float32)
             with self._voices_lock:
                 current_frame = self._frame
-                voices_snapshot = list(self._voices.items())
-            if not voices_snapshot:
-                with self._voices_lock:
-                    self._frame += frames
-                outdata.fill(0.0)
-                return
-            mix = np.zeros(frames, dtype=np.float32)
-            remove_notes = []
-            attack, decay, sustain = 0.004, 0.08, 0.65
-            for note, voice in voices_snapshot:
-                age_frames = current_frame + n_arr - voice["start_frame"]
-                age = np.maximum(0.0, age_frames) / self.sample_rate
-                env = np.full(frames, sustain, dtype=np.float32)
-                am = age < attack
-                if np.any(am):
-                    env[am] = age[am] / attack
-                dm = (age >= attack) & (age < attack + decay)
-                if np.any(dm):
-                    env[dm] = 1.0 - (1.0 - sustain) * ((age[dm] - attack) / decay)
-                if voice["release_frame"] is not None:
-                    rel = (current_frame + n_arr - voice["release_frame"]) / self.sample_rate
-                    rm = rel >= 0.0
-                    if np.any(rm):
-                        env = env * np.where(rm, np.exp(-8.0 * rel), 1.0)
-                    if rel[-1] > 0.3:
-                        remove_notes.append(note)
-                phase = 2.0 * np.pi * voice["freq"] * age_frames / self.sample_rate
-                wave = (np.sin(phase) + 0.35 * np.sin(2.0 * phase)
-                        + 0.18 * np.sin(3.0 * phase) + 0.08 * np.sin(4.0 * phase))
-                mix += wave * (0.22 * voice["velocity"] * env)
+                voices_snapshot = dict(self._voices)
+            stereo, remove_notes = synthesize_audio_block(
+                voices_snapshot, current_frame, frames, self.sample_rate, self.volume, np
+            )
             with self._voices_lock:
                 for note in remove_notes:
                     self._voices.pop(note, None)
                 self._frame += frames
-            mix *= self.volume
-            mix = np.tanh(mix * 0.8) * 0.9
-            outdata[:, 0] = mix
-            outdata[:, 1] = mix
+            if stereo is None:
+                outdata.fill(0.0)
+            else:
+                outdata[:, :] = stereo
         except Exception as e:
             logger.error(f"Audio callback error: {e}")
             try:
@@ -2508,17 +2230,7 @@ class RobloxPianoBot(QtCore.QObject):
             self.gui_update_callback()
 
     def sanitize_song(self, song):
-        if not song:
-            return song
-        if song.startswith(TIMED_MARKER):
-            return song
-        song = preprocess_song_text(song)
-        if is_timed_note_text(song):
-            return TIMED_MARKER + song
-        allowed = set(ROBLOX_KEYS + " \t\r[]" + TRANSPOSE_START + TRANSPOSE_END)
-        song = ''.join(ch for ch in song if ch in allowed)
-        song = song.replace("'", "")
-        return song
+        return sanitize_note_text(song)
 
     def get_random_delay(self):
         return random.uniform(self.min_note_delay, self.max_note_delay) / 1000.0
@@ -3116,44 +2828,11 @@ class RobloxPianoBot(QtCore.QObject):
         midi = MIDIFile(1)
         track, channel = 0, 0
         midi.addTempo(track, 0, 60)
-        has_press = any(ev.get('action') == 'press' for ev in events)
-        if has_press:
-            min_time = min(ev['time'] for ev in events if ev['action'] == 'press')
-        else:
-            min_time = min(max(0.0, ev['time'] - ev.get('duration', 0.2))
-                            for ev in events if ev['action'] == 'release')
-        pending = {}
-        if has_press:
-            for ev in events:
-                t = max(0.0, ev['time'] - min_time)
-                chord_str = ev.get('key', '')
-                notes = [key_to_midi(ch) for ch in chord_str if key_to_midi(ch) is not None]
-                if not notes:
-                    continue
-                if ev['action'] == 'press':
-                    pending[chord_str] = (t, notes)
-                elif ev['action'] == 'release' and chord_str in pending:
-                    start_time, pressed_notes = pending.pop(chord_str)
-                    duration = max(0.05, t - start_time)
-                    for n in pressed_notes:
-                        midi.addNote(track, channel, n, start_time, duration, 100)
-            for chord_str, (start_time, notes) in pending.items():
-                for n in notes:
-                    midi.addNote(track, channel, n, start_time, 0.25, 100)
-        else:
-            for ev in events:
-                if ev['action'] != 'release':
-                    continue
-                chord_str = ev.get('key', '')
-                duration = max(0.05, ev.get('duration', 0.2))
-                start_time = max(0.0, ev['time'] - duration - min_time)
-                for ch in chord_str:
-                    n = key_to_midi(ch)
-                    if n is not None:
-                        midi.addNote(track, channel, n, start_time, duration, 100)
+        for note, start_time, duration, velocity in recording_events_to_midi_notes(events):
+            midi.addNote(track, channel, note, start_time, duration, velocity)
         try:
-            with open(filename, "wb") as f:
-                midi.writeFile(f)
+            with open(filename, "wb") as output:
+                midi.writeFile(output)
         except Exception as e:
             logger.error(f"MIDI export error: {e}")
 
@@ -3799,150 +3478,6 @@ class RobloxPianoBot(QtCore.QObject):
         except Exception as e:
             logger.error(f"Listener failed: {e}")
 
-
-
-def _safe_archive_filename(value, extension):
-    if not isinstance(value, str) or not value or len(value) > 180:
-        raise ValueError("Invalid recording filename in archive")
-    if value in (".", "..") or "/" in value or "\\" in value or ":" in value:
-        raise ValueError("Archive paths are not allowed")
-    if os.path.basename(value) != value or not value.lower().endswith(extension):
-        raise ValueError("Unexpected recording file type in archive")
-    return value
-
-
-def _read_recordings_archive(file_path):
-    """Read and validate a recordings ZIP without extracting arbitrary paths."""
-    max_entries = 2000
-    max_file_size = 50 * 1024 * 1024
-    max_total_size = 250 * 1024 * 1024
-    max_index_size = 4 * 1024 * 1024
-
-    with zipfile.ZipFile(file_path, "r") as archive:
-        infos = archive.infolist()
-        if len(infos) > max_entries:
-            raise ValueError("Archive contains too many files")
-
-        total_size = 0
-        members = {}
-        index_info = None
-        for info in infos:
-            raw_name = info.filename
-            normalized = raw_name.replace("\\", "/")
-            parts = normalized.rstrip("/").split("/")
-            if (
-                normalized.startswith("/")
-                or "\\" in raw_name
-                or ":" in normalized
-                or any(part in ("", ".", "..") for part in parts)
-            ):
-                raise ValueError("Archive contains an unsafe path")
-            if info.flag_bits & 0x1:
-                raise ValueError("Encrypted ZIP entries are not supported")
-            mode = (info.external_attr >> 16) & 0xFFFF
-            if stat.S_ISLNK(mode):
-                raise ValueError("Symbolic links are not allowed in archives")
-            if info.is_dir():
-                continue
-
-            total_size += info.file_size
-            if info.file_size > max_file_size or total_size > max_total_size:
-                raise ValueError("Archive is too large")
-            if info.compress_size and info.file_size / info.compress_size > 500:
-                raise ValueError("Archive compression ratio is suspicious")
-
-            if normalized == "recordings_index.json":
-                if index_info is not None:
-                    raise ValueError("Archive contains duplicate recording indexes")
-                if info.file_size > max_index_size:
-                    raise ValueError("Recording index is too large")
-                index_info = info
-            elif normalized.startswith("recordings/"):
-                leaf = normalized[len("recordings/"):]
-                if not leaf or "/" in leaf:
-                    raise ValueError("Nested paths are not allowed in recordings")
-                if not (leaf.lower().endswith(".json") or leaf.lower().endswith(".mid")):
-                    raise ValueError("Only JSON and MIDI recording files are allowed")
-                if normalized in members:
-                    raise ValueError("Archive contains duplicate filenames")
-                members[normalized] = info
-
-        if index_info is None:
-            raise ValueError("This ZIP does not contain recordings_index.json")
-
-        try:
-            index_data = json.loads(archive.read(index_info).decode("utf-8"))
-        except Exception as exc:
-            raise ValueError("Recording index is invalid") from exc
-        if not isinstance(index_data, list) or len(index_data) > 1000:
-            raise ValueError("Recording index has an invalid format")
-
-        result = []
-        seen_json = set()
-        for raw_entry in index_data:
-            if not isinstance(raw_entry, dict):
-                continue
-            json_name = _safe_archive_filename(raw_entry.get("json_file"), ".json")
-            if json_name.casefold() in seen_json:
-                raise ValueError("Recording index contains duplicate JSON files")
-            seen_json.add(json_name.casefold())
-
-            json_info = members.get("recordings/" + json_name)
-            if json_info is None:
-                raise ValueError(f"Recording file is missing: {json_name}")
-            raw_json = archive.read(json_info)
-            try:
-                recording_data = json.loads(raw_json.decode("utf-8"))
-            except Exception as exc:
-                raise ValueError(f"Recording file is invalid: {json_name}") from exc
-            if not isinstance(recording_data, dict) or not isinstance(recording_data.get("events"), list):
-                raise ValueError(f"Recording has an invalid structure: {json_name}")
-            if len(recording_data["events"]) > 2_000_000:
-                raise ValueError(f"Recording contains too many events: {json_name}")
-
-            midi_name = raw_entry.get("midi_file")
-            midi_bytes = None
-            if midi_name:
-                midi_name = _safe_archive_filename(midi_name, ".mid")
-                midi_info = members.get("recordings/" + midi_name)
-                if midi_info is not None:
-                    midi_bytes = archive.read(midi_info)
-                else:
-                    midi_name = None
-
-            display_name = str(raw_entry.get("name") or "Untitled").strip()[:120] or "Untitled"
-            try:
-                duration = float(raw_entry.get("duration", 0) or 0)
-                if not math.isfinite(duration) or duration < 0:
-                    duration = 0.0
-            except (TypeError, ValueError):
-                duration = 0.0
-
-            result.append({
-                "name": display_name,
-                "date": str(raw_entry.get("date") or "")[:64],
-                "favorite": bool(raw_entry.get("favorite", False)),
-                "duration": duration,
-                "json_original": json_name,
-                "json_bytes": raw_json,
-                "midi_original": midi_name,
-                "midi_bytes": midi_bytes,
-            })
-
-        if not result:
-            raise ValueError("The archive contains no recordings")
-        return result
-
-
-def _allocate_import_filename(original, used_names):
-    stem, extension = os.path.splitext(original)
-    candidate = original
-    suffix = 2
-    while candidate.casefold() in used_names:
-        candidate = f"{stem}_import{suffix}{extension}"
-        suffix += 1
-    used_names.add(candidate.casefold())
-    return candidate
 
 
 # ═══════════════════════════════════════════════════════════════════

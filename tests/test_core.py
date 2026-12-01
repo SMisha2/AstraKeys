@@ -1,20 +1,24 @@
-import sys
-from pathlib import Path
-
-# Keep imports stable when pytest collects this file from the tests directory.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
 import json
 import zipfile
 
 import pytest
 
-from AstraKeys import (
-    RobloxPianoBot,
-    _read_recordings_archive,
+from astrakeys_core.audio import synthesize_audio_block
+from astrakeys_core.midi import recording_events_to_midi_notes
+from astrakeys_core.notes import (
+    TIMED_MARKER,
+    analyze_song_range,
+    get_keyboard_parts,
+    is_timed_note_text,
     is_valid_key,
     key_to_midi,
     parse_timed_note_text,
+    sanitize_note_text,
+    suggest_transpose,
+)
+from astrakeys_core.recordings import (
+    _allocate_import_filename,
+    _read_recordings_archive,
 )
 
 
@@ -45,11 +49,39 @@ def test_partial_chord_release_does_not_release_full_chord():
     assert sum(e["action"] == "release" and e["key"] == "qw" for e in events) == 1
 
 
+def test_note_without_explicit_release_gets_implicit_release():
+    events = parse_timed_note_text("q {100ms press}")
+    assert events is not None
+    assert [(event["action"], event["time"]) for event in events] == [
+        ("press", 0.1),
+        ("release", 0.22),
+    ]
+
+
+def test_timed_format_detection():
+    value = "q {0ms press} w {100ms press} e {200ms press}"
+    assert is_timed_note_text(value)
+    assert sanitize_note_text(value) == TIMED_MARKER + value
+
+
 def test_ampersand_sharp_key_is_preserved():
-    bot = RobloxPianoBot.__new__(RobloxPianoBot)
     assert is_valid_key("&")
     assert key_to_midi("&") == 48
-    assert bot.sanitize_song("&") == "&"
+    assert sanitize_note_text("&") == "&"
+
+
+def test_keyboard_key_conversion():
+    assert get_keyboard_parts("Q") == ("q", True)
+    assert get_keyboard_parts("q") == ("q", False)
+    assert get_keyboard_parts("!") == ("1", True)
+    assert key_to_midi("1") == 36
+    assert key_to_midi("!") == 37
+
+
+def test_transpose_markers_are_normalized():
+    assert sanitize_note_text("Transpose by: +3 q") == "\x013\x02 q"
+    assert analyze_song_range("1 2 3") == (36, 40)
+    assert suggest_transpose("1 2 3") is not None
 
 
 def test_safe_recordings_archive_is_read_without_extracting_paths(tmp_path):
@@ -93,3 +125,122 @@ def test_recordings_archive_rejects_unsafe_recording_member(tmp_path):
 
     with pytest.raises(ValueError, match="unsafe path"):
         _read_recordings_archive(str(archive_path))
+
+
+def test_recordings_archive_filename_collision_is_case_insensitive():
+    used = {"song.json"}
+    assert _allocate_import_filename("Song.json", used) == "Song_import2.json"
+
+
+def test_sanitize_legacy_and_timed_text():
+    assert sanitize_note_text("q w [e r]") == "q w [e r]"
+    assert sanitize_note_text("[é😊]") == "[]"
+    assert sanitize_note_text(TIMED_MARKER + "abc") == TIMED_MARKER + "abc"
+
+
+def test_midi_export_from_press_release_events():
+    notes = recording_events_to_midi_notes([
+        {"time": 3.0, "key": "q", "action": "press"},
+        {"time": 3.5, "key": "q", "action": "release"},
+    ])
+    assert notes == [(53, 0.0, 0.5, 100)]
+
+
+def test_midi_export_expands_chords_into_notes():
+    notes = recording_events_to_midi_notes([
+        {"time": 5.0, "key": "qw", "action": "press"},
+        {"time": 5.2, "key": "qw", "action": "release"},
+    ])
+    assert notes == [(53, 0.0, 0.2, 100), (55, 0.0, 0.2, 100)]
+
+
+def test_midi_export_keeps_legacy_release_only_recordings():
+    notes = recording_events_to_midi_notes([
+        {"time": 1.5, "key": "q", "action": "release", "duration": 0.5},
+    ])
+    assert notes == [(53, 0.0, 0.5, 100)]
+
+
+def test_midi_export_closes_unreleased_notes():
+    notes = recording_events_to_midi_notes([
+        {"time": 0.25, "key": "Q", "action": "press"},
+    ])
+    assert notes == [(54, 0.0, 0.25, 100)]
+
+
+def test_audio_synthesizer_returns_finite_stereo_samples():
+    import numpy as np
+
+    voices = {
+        69: {
+            "freq": 440.0,
+            "start_frame": 0,
+            "release_frame": None,
+            "velocity": 0.8,
+        }
+    }
+    block, removed = synthesize_audio_block(
+        voices, current_frame=0, frames=512, sample_rate=44100, volume=0.7, np=np
+    )
+    assert block.shape == (512, 2)
+    assert block.dtype == np.float32
+    assert np.isfinite(block).all()
+    assert np.max(np.abs(block)) <= 0.9
+    assert np.array_equal(block[:, 0], block[:, 1])
+    assert removed == []
+
+
+def test_audio_synthesizer_marks_finished_release_voices():
+    import numpy as np
+
+    voices = {
+        60: {
+            "freq": 261.63,
+            "start_frame": 0,
+            "release_frame": 0,
+            "velocity": 1.0,
+        }
+    }
+    block, removed = synthesize_audio_block(
+        voices, current_frame=44100, frames=512, sample_rate=44100, volume=1.0, np=np
+    )
+    assert np.isfinite(block).all()
+    assert removed == [60]
+
+
+def test_application_module_imports_without_starting_gui():
+    import AstraKeys
+
+    assert AstraKeys.CURRENT_VERSION == "1.3.2"
+    assert callable(AstraKeys.parse_timed_note_text)
+    assert callable(AstraKeys.recording_events_to_midi_notes)
+
+
+def test_midi_export_writes_a_readable_standard_midi_file(tmp_path):
+    from mido import MidiFile
+
+    import AstraKeys
+
+    if not AstraKeys.HAS_MIDI:
+        pytest.skip("midiutil is not installed")
+
+    bot = AstraKeys.RobloxPianoBot.__new__(AstraKeys.RobloxPianoBot)
+    target = tmp_path / "roundtrip.mid"
+    bot.export_recording_to_midi(
+        [
+            {"time": 0.0, "key": "q", "action": "press"},
+            {"time": 0.4, "key": "q", "action": "release"},
+        ],
+        str(target),
+    )
+
+    assert target.exists()
+    parsed = MidiFile(str(target))
+    messages = [
+        message
+        for track in parsed.tracks
+        for message in track
+        if not message.is_meta
+    ]
+    assert any(message.type == "note_on" and message.note == 53 for message in messages)
+    assert any(message.type == "note_off" and message.note == 53 for message in messages)

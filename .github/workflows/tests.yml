@@ -24,6 +24,14 @@ jobs:
           pip install -r requirements-dev.txt
         shell: cmd
 
+      - name: Compile Python sources
+        run: python -m compileall -q AstraKeys.py astrakeys_core tests
+        shell: cmd
+
+      - name: Lint reusable core
+        run: ruff check astrakeys_core tests
+        shell: cmd
+
       - name: Run tests
         run: pytest -q
         shell: cmd
