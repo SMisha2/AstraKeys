@@ -53,6 +53,8 @@ from astrakeys_core.recordings import (
     _read_recordings_archive,
     _safe_archive_filename,
 )
+from astrakeys_core.midi import recording_events_to_midi_notes
+from astrakeys_core.audio import synthesize_audio_block
 
 try:
     from midiutil import MIDIFile
@@ -1319,47 +1321,20 @@ class AudioNotePlayer:
             if not self.ok or np is None:
                 outdata.fill(0.0)
                 return
-            n_arr = np.arange(frames, dtype=np.float32)
             with self._voices_lock:
                 current_frame = self._frame
-                voices_snapshot = list(self._voices.items())
-            if not voices_snapshot:
-                with self._voices_lock:
-                    self._frame += frames
-                outdata.fill(0.0)
-                return
-            mix = np.zeros(frames, dtype=np.float32)
-            remove_notes = []
-            attack, decay, sustain = 0.004, 0.08, 0.65
-            for note, voice in voices_snapshot:
-                age_frames = current_frame + n_arr - voice["start_frame"]
-                age = np.maximum(0.0, age_frames) / self.sample_rate
-                env = np.full(frames, sustain, dtype=np.float32)
-                am = age < attack
-                if np.any(am):
-                    env[am] = age[am] / attack
-                dm = (age >= attack) & (age < attack + decay)
-                if np.any(dm):
-                    env[dm] = 1.0 - (1.0 - sustain) * ((age[dm] - attack) / decay)
-                if voice["release_frame"] is not None:
-                    rel = (current_frame + n_arr - voice["release_frame"]) / self.sample_rate
-                    rm = rel >= 0.0
-                    if np.any(rm):
-                        env = env * np.where(rm, np.exp(-8.0 * rel), 1.0)
-                    if rel[-1] > 0.3:
-                        remove_notes.append(note)
-                phase = 2.0 * np.pi * voice["freq"] * age_frames / self.sample_rate
-                wave = (np.sin(phase) + 0.35 * np.sin(2.0 * phase)
-                        + 0.18 * np.sin(3.0 * phase) + 0.08 * np.sin(4.0 * phase))
-                mix += wave * (0.22 * voice["velocity"] * env)
+                voices_snapshot = dict(self._voices)
+            stereo, remove_notes = synthesize_audio_block(
+                voices_snapshot, current_frame, frames, self.sample_rate, self.volume, np
+            )
             with self._voices_lock:
                 for note in remove_notes:
                     self._voices.pop(note, None)
                 self._frame += frames
-            mix *= self.volume
-            mix = np.tanh(mix * 0.8) * 0.9
-            outdata[:, 0] = mix
-            outdata[:, 1] = mix
+            if stereo is None:
+                outdata.fill(0.0)
+            else:
+                outdata[:, :] = stereo
         except Exception as e:
             logger.error(f"Audio callback error: {e}")
             try:
@@ -2850,44 +2825,11 @@ class RobloxPianoBot(QtCore.QObject):
         midi = MIDIFile(1)
         track, channel = 0, 0
         midi.addTempo(track, 0, 60)
-        has_press = any(ev.get('action') == 'press' for ev in events)
-        if has_press:
-            min_time = min(ev['time'] for ev in events if ev['action'] == 'press')
-        else:
-            min_time = min(max(0.0, ev['time'] - ev.get('duration', 0.2))
-                            for ev in events if ev['action'] == 'release')
-        pending = {}
-        if has_press:
-            for ev in events:
-                t = max(0.0, ev['time'] - min_time)
-                chord_str = ev.get('key', '')
-                notes = [key_to_midi(ch) for ch in chord_str if key_to_midi(ch) is not None]
-                if not notes:
-                    continue
-                if ev['action'] == 'press':
-                    pending[chord_str] = (t, notes)
-                elif ev['action'] == 'release' and chord_str in pending:
-                    start_time, pressed_notes = pending.pop(chord_str)
-                    duration = max(0.05, t - start_time)
-                    for n in pressed_notes:
-                        midi.addNote(track, channel, n, start_time, duration, 100)
-            for chord_str, (start_time, notes) in pending.items():
-                for n in notes:
-                    midi.addNote(track, channel, n, start_time, 0.25, 100)
-        else:
-            for ev in events:
-                if ev['action'] != 'release':
-                    continue
-                chord_str = ev.get('key', '')
-                duration = max(0.05, ev.get('duration', 0.2))
-                start_time = max(0.0, ev['time'] - duration - min_time)
-                for ch in chord_str:
-                    n = key_to_midi(ch)
-                    if n is not None:
-                        midi.addNote(track, channel, n, start_time, duration, 100)
+        for note, start_time, duration, velocity in recording_events_to_midi_notes(events):
+            midi.addNote(track, channel, note, start_time, duration, velocity)
         try:
-            with open(filename, "wb") as f:
-                midi.writeFile(f)
+            with open(filename, "wb") as output:
+                midi.writeFile(output)
         except Exception as e:
             logger.error(f"MIDI export error: {e}")
 
