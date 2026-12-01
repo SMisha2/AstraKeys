@@ -46,6 +46,26 @@ jobs:
           python -m pip check
         shell: cmd
 
+      - name: Set application version from release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Release tag must use vMAJOR.MINOR.PATCH; got $env:GITHUB_REF_NAME"
+          }
+          $appPath = Join-Path $PWD 'AstraKeys.py'
+          $source = [System.IO.File]::ReadAllText($appPath)
+          $pattern = 'CURRENT_VERSION\s*=\s*"\d+\.\d+\.\d+"'
+          $replacement = 'CURRENT_VERSION = "{0}"' -f $version
+          $updated = [regex]::Replace($source, $pattern, $replacement, 1)
+          if ($updated -eq $source) {
+            throw "Could not locate CURRENT_VERSION in AstraKeys.py"
+          }
+          [System.IO.File]::WriteAllText($appPath, $updated, [System.Text.UTF8Encoding]::new($false))
+          python scripts/update_readme.py
+          Write-Host "Release version set to $version"
+
       - name: Verify generated README
         run: python scripts/update_readme.py --check
         shell: cmd
