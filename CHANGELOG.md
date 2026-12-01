@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2
+
+- Release build for AstraKeys v1.4.2.
+
+
 ## 1.4.0
 
 - Integrate AstraConv into AstraKeys as a built-in MIDI-to-Roblox keyboard converter.

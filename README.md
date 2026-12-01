@@ -30,7 +30,7 @@
 
 <sub>
 <!-- ASTRAKEYS:VERSION:START -->
-<img src="https://img.shields.io/badge/version-v1.4.0-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.0">
+<img src="https://img.shields.io/badge/version-v1.4.2-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.2">
 <!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
@@ -71,37 +71,11 @@
 ## 🆕 What's new
 
 <!-- ASTRAKEYS:CHANGELOG:START -->
-<p><strong>Current version: <code>v1.4.0</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
+<p><strong>Current version: <code>v1.4.2</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
-### v1.4.0
+### v1.4.2
 
-- Integrate AstraConv into AstraKeys as a built-in MIDI-to-Roblox keyboard converter.
-- Add MIDI/KAR parsing with tempo-map support, chord grouping, rhythm quantization and pitch-range handling.
-- Add note filters, pause markers, chord-size limits, output formatting and direct import into the AstraKeys playlist.
-- Preserve the original AstraConv keyboard layout and extended-range Ctrl markers.
-- Add optional audio/video transcription through Transkun or ByteDance with FFmpeg; neural backends and model weights are not bundled in the standard EXE.
-- Store converter preferences alongside other AstraKeys user data in AppData.
-- Add isolated regression tests for MIDI reading, tempo changes, quantization, chord trimming and output tokens.
-
-
-- Replace the PyInstaller one-file packer with Nuitka native compilation for the Windows x64 executable.
-- Keep the EXE self-contained and independent of the Python installation on the target computer.
-- Detect Nuitka-built applications correctly so AppData paths and self-updates continue to work.
-- Verify the packaged executable can load PyQt6, audio, MIDI, keyboard input, Windows APIs, and the modular core.
-- Add optional Authenticode signing through protected GitHub repository secrets.
-- Publish releases automatically for matching semantic-version tags after the Windows build and smoke test pass.
-- Generate a GitHub build-provenance attestation and publish the EXE, SHA-256 checksum, and build manifest.
-
-- Extract note parsing, key mapping and transposition helpers into `astrakeys_core/notes.py`.
-- Extract safe recording archive validation into `astrakeys_core/recordings.py`.
-- Extract MIDI export event conversion into `astrakeys_core/midi.py`.
-- Extract deterministic stereo synthesis into `astrakeys_core/audio.py`.
-- Add isolated unit tests for MIDI timing, legacy recording import and generated audio samples.
-- Build the Windows executable through a dedicated, repeatable Nuitka compiler script.
-- Stamp the EXE with the application version and product metadata shown in Windows file properties.
-- Run a self-test against the packaged EXE before the build can be published.
-- Publish a build manifest and SHA-256 checksum with every Windows build.
-- Generate the README version badge and release summary from `CURRENT_VERSION` and this changelog.
+- Release build for AstraKeys v1.4.2.
 <!-- ASTRAKEYS:CHANGELOG:END -->
 
 <br>
