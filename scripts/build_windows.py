@@ -162,11 +162,11 @@ def run() -> None:
         "--assume-yes-for-downloads",
         "--windows-console-mode=disable",
         f"--windows-icon-from-ico={ICON_FILE}",
-        "--windows-company-name=AstraKeys",
-        "--windows-product-name=AstraKeys",
-        "--windows-file-description=AstraKeys desktop piano player",
-        f"--windows-file-version={version}",
-        f"--windows-product-version={version}",
+        "--company-name=AstraKeys",
+        "--product-name=AstraKeys",
+        "--file-description=AstraKeys desktop piano player",
+        f"--file-version={version}",
+        f"--product-version={version}",
         f"--output-dir={DIST_DIR}",
         f"--report={COMPILATION_REPORT}",
         "--include-package=pynput",
@@ -195,9 +195,10 @@ def run() -> None:
     with EXE_FILE.open("rb") as stream:
         if stream.read(2) != b"MZ":
             raise SystemExit("The generated file does not have a Windows PE header.")
-    size_bytes = EXE_FILE.stat().st_size
-    if size_bytes < 1024 * 1024:
-        raise SystemExit(f"The generated EXE is suspiciously small ({size_bytes} bytes).")
+    if EXE_FILE.stat().st_size < 1024 * 1024:
+        raise SystemExit(
+            f"The generated EXE is suspiciously small ({EXE_FILE.stat().st_size} bytes)."
+        )
 
     report_file = BUILD_DIR / "packaged-self-test.json"
     report_file.unlink(missing_ok=True)
@@ -229,6 +230,7 @@ def run() -> None:
 
     # Sign before calculating the public checksum and release manifest.
     signed = sign_executable(EXE_FILE)
+    size_bytes = EXE_FILE.stat().st_size
     digest = sha256_file(EXE_FILE)
     build_info = {
         "application": "AstraKeys",
