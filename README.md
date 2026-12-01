@@ -4,7 +4,7 @@
 
 <br>
 
-**✨ Play · Record · Edit · Export ✨**
+**✨ Play · Convert · Record · Edit · Export ✨**
 
 <sub>English / Русский</sub>
 
@@ -30,7 +30,7 @@
 
 <sub>
 <!-- ASTRAKEYS:VERSION:START -->
-<img src="https://img.shields.io/badge/version-v1.3.2-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.3.2">
+<img src="https://img.shields.io/badge/version-v1.4.0-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.0">
 <!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
@@ -46,7 +46,7 @@
 > [!IMPORTANT]
 > **Before you download — read this:**
 > - 🔒 **No injection or telemetry.** AstraKeys only emulates keyboard input. Personal songs, settings and recordings stay on your PC; the app contacts GitHub only when checking for updates or downloading a release.
-> - 🛡 **Antivirus false positive.** Сборка через PyInstaller — Windows Defender может ругаться. Инструкция в [FAQ](#-faq).
+> - 🛡 **Security checks.** Windows may warn about a new or unsigned EXE. Download only from the official Releases page and verify its SHA-256 checksum; see [FAQ](#-faq).
 > - ⚠️ **Use at your own risk.** Автоматизация может нарушать ToS Roblox. Используй в соло-режимах и личных проектах. Подробнее — в [Disclaimer](#-disclaimer).
 
 <br>
@@ -71,31 +71,37 @@
 ## 🆕 What's new
 
 <!-- ASTRAKEYS:CHANGELOG:START -->
-<p><strong>Current version: <code>v1.3.2</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
+<p><strong>Current version: <code>v1.4.0</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
-### 🚧 Unreleased
+### v1.4.0
+
+- Integrate AstraConv into AstraKeys as a built-in MIDI-to-Roblox keyboard converter.
+- Add MIDI/KAR parsing with tempo-map support, chord grouping, rhythm quantization and pitch-range handling.
+- Add note filters, pause markers, chord-size limits, output formatting and direct import into the AstraKeys playlist.
+- Preserve the original AstraConv keyboard layout and extended-range Ctrl markers.
+- Add optional audio/video transcription through Transkun or ByteDance with FFmpeg; neural backends and model weights are not bundled in the standard EXE.
+- Store converter preferences alongside other AstraKeys user data in AppData.
+- Add isolated regression tests for MIDI reading, tempo changes, quantization, chord trimming and output tokens.
+
+
+- Replace the PyInstaller one-file packer with Nuitka native compilation for the Windows x64 executable.
+- Keep the EXE self-contained and independent of the Python installation on the target computer.
+- Detect Nuitka-built applications correctly so AppData paths and self-updates continue to work.
+- Verify the packaged executable can load PyQt6, audio, MIDI, keyboard input, Windows APIs, and the modular core.
+- Add optional Authenticode signing through protected GitHub repository secrets.
+- Publish releases automatically for matching semantic-version tags after the Windows build and smoke test pass.
+- Generate a GitHub build-provenance attestation and publish the EXE, SHA-256 checksum, and build manifest.
 
 - Extract note parsing, key mapping and transposition helpers into `astrakeys_core/notes.py`.
 - Extract safe recording archive validation into `astrakeys_core/recordings.py`.
 - Extract MIDI export event conversion into `astrakeys_core/midi.py`.
 - Extract deterministic stereo synthesis into `astrakeys_core/audio.py`.
 - Add isolated unit tests for MIDI timing, legacy recording import and generated audio samples.
-- Build the Windows executable through a dedicated, repeatable PyInstaller script.
+- Build the Windows executable through a dedicated, repeatable Nuitka compiler script.
 - Stamp the EXE with the application version and product metadata shown in Windows file properties.
 - Run a self-test against the packaged EXE before the build can be published.
 - Publish a build manifest and SHA-256 checksum with every Windows build.
 - Generate the README version badge and release summary from `CURRENT_VERSION` and this changelog.
-
-### v1.3.2
-
-- Store settings, playlists, recordings, logs, and backups in the user's AppData directory.
-- Migrate existing user data from the application directory without deleting the originals.
-- Validate recording ZIP archives before importing; reject unsafe paths and oversized archives.
-- Prevent imported recordings from overwriting existing files.
-- Fix duplicate release events and partial-chord matching in timed notation.
-- Restore the missing ampersand key mapping.
-- Restrict self-updates to packaged EXE builds and verify GitHub SHA-256 asset digests when provided.
-- Add automated regression tests and dependency manifests.
 <!-- ASTRAKEYS:CHANGELOG:END -->
 
 <br>
@@ -104,13 +110,12 @@
 
 ## 🎯 What is AstraKeys
 
-**AstraKeys** — это Windows-приложение, которое играет музыку в Roblox за тебя. Вставляешь ноты в формате Roblox piano — программа эмулирует нажатия с точным таймингом.
+**AstraKeys** — это Windows-студия для Roblox Piano. Она умеет играть и записывать ноты, редактировать записи, работать с MIDI-устройствами и преобразовывать MIDI-файлы в нотацию клавиатуры Roblox.
 
-Но это не только плеер. Это **студия**:
-- 🔴 Записывает твою игру
-- ✂️ Позволяет редактировать записи
-- 💾 Экспортирует в MIDI
-- 🎹 Отправляет ноты во внешние синтезаторы через loopMIDI
+Теперь в одном приложении доступны обе части проекта:
+- 🎹 Плеер, запись, редактор и экспорт MIDI
+- 🎼 Конвертер MIDI/KAR → Roblox Piano с квантованием, аккордами и фильтрами
+- 🎧 Опциональное распознавание аудио/видео в MIDI через внешние нейросетевые backend
 
 <br>
 
@@ -140,6 +145,8 @@
 <td width="50%" valign="top">
 
 ### 🎼 MIDI & Audio
+- 🎼 Встроенный **MIDI → Roblox-конвертер**
+- 🔗 Квантование, умная группировка аккордов и фильтры
 - 🎹 MIDI out для FreePiano / loopMIDI
 - 💾 Экспорт `.mid`
 - 🔊 Встроенный синтезатор *(ADSR)*
@@ -163,6 +170,7 @@
 
 - 🎹 Точная эмуляция нажатий (`pynput`)
 - 🎼 Timed format с абсолютными метками
+- 🎼 Конвертация MIDI/KAR в Roblox-клавиши с сохранением темпа и группировкой аккордов
 - 🎚️ Volume control + выбор устройства вывода
 - 🪟 Overlay: прозрачность, позиция, размер
 - 📁 Профили песен (`song_profiles.json`)
@@ -347,6 +355,25 @@ graph LR
 
 ---
 
+## 🎼 MIDI → Roblox Piano
+
+Нажми **🎼 MIDI-конвертер** в левой панели AstraKeys:
+
+1. Открой файл `.mid`, `.midi` или `.kar`.
+2. Настрой BPM, деления на долю и окно группировки аккордов.
+3. При необходимости включи фильтр velocity, минимальную длительность, паузы и режим обработки нот вне диапазона.
+4. Нажми **Конвертировать**. Результат можно скопировать, сохранить в TXT или сразу добавить в плейлист AstraKeys.
+
+Настройки конвертера хранятся отдельно в `%APPDATA%\\AstraKeys\\converter_settings.json`. MIDI/KAR-конвертация доступна в обычном EXE и не требует нейросетевых моделей.
+
+### Аудио и видео → MIDI
+
+Распознавание `.mp3`, `.wav`, `.flac`, `.mp4` и других медиаформатов осталось дополнительной возможностью AstraConv. Для него нужны FFmpeg и один из backend — **Transkun** или **ByteDance**. Эти крупные нейросетевые зависимости и веса модели не входят в стандартный EXE; в обычной сборке гарантированно работает MIDI/KAR-конвертер.
+
+<br>
+
+---
+
 ## 🧩 Internal structure
 
 The reusable core is separated from the desktop interface:
@@ -355,7 +382,10 @@ The reusable core is separated from the desktop interface:
 - `astrakeys_core/recordings.py` — safe recording ZIP validation and import helpers.
 - `astrakeys_core/midi.py` — pure conversion of recording events into MIDI notes.
 - `astrakeys_core/audio.py` — deterministic stereo audio-block synthesis.
-- `AstraKeys.py` — PyQt6 interface, playback orchestration, Windows keyboard/audio/MIDI adapters.
+- `astrakeys_core/converter.py` — MIDI parsing, tempo-aware quantization, chord grouping and Roblox keyboard notation.
+- `astrakeys_core/transcription.py` — optional audio/video transcription adapters.
+- `astrakeys_converter.py` — integrated PyQt6 converter dialog.
+- `AstraKeys.py` — main PyQt6 interface, playlist, playback orchestration and Windows keyboard/audio/MIDI adapters.
 
 The core modules use only the Python standard library and can be tested without starting the GUI.
 
@@ -401,6 +431,7 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 | `draft.txt` | Автосохранение поля ввода |
 | `recordings/` | Записи `.json` + `.mid` |
 | `backups/` | Бэкапы плейлиста |
+| `converter_settings.json` | Параметры MIDI-конвертера |
 
 <br>
 
@@ -423,7 +454,7 @@ python AstraKeys.py
 <details>
 <summary><b>🛠️ Build the Windows .exe</b></summary>
 
-Build on Windows with Python 3.11. The script creates the portable one-file executable, writes the current version into Windows file properties, runs a packaged self-test, and generates a SHA-256 checksum and build manifest.
+Build on Windows x64 with Python 3.11 and Visual Studio 2022 C++ Build Tools. Nuitka compiles the app into a self-contained one-file executable; users do not need Python installed. The build writes version metadata, runs the packaged self-test, and creates a SHA-256 checksum, build manifest, and compilation report.
 
 ```bat
 python -m pip install -r requirements-build.txt
@@ -437,7 +468,7 @@ Files are written to `dist/`:
 - `AstraKeys.exe.sha256` — SHA-256 checksum
 - `AstraKeys-build.json` — build environment and verification report
 
-The same process runs in GitHub Actions. To publish a release, create a tag matching `CURRENT_VERSION`, for example `v1.3.2`. A mismatched tag is rejected by the build script.
+The same process runs in GitHub Actions. Push a tag matching `CURRENT_VERSION`, for example `v1.4.0`. GitHub Actions runs tests, compiles and launches the EXE in self-test mode, then automatically publishes a GitHub Release with the EXE, checksum, build manifest, and signed build-provenance attestation. A mismatched tag is rejected.
 
 </details>
 
@@ -451,11 +482,13 @@ The same process runs in GitHub Actions. To publish a release, create a tag matc
 <summary><b>🛡 Antivirus deletes AstraKeys.exe</b></summary>
 <br>
 
-PyInstaller false positive. Добавь файл в исключения:
+A new executable can receive a SmartScreen reputation warning, and antivirus vendors can occasionally report false positives for compiled applications. This build uses Nuitka instead of PyInstaller, but no compiler can guarantee zero detections.
 
-**Windows Defender → Virus & threat protection → Exclusions → Add file.**
+1. Download AstraKeys only from the [official GitHub Releases](https://github.com/SMisha2/AstraKeys/releases).
+2. Verify the file with the published `AstraKeys.exe.sha256` checksum. In PowerShell, run `Get-FileHash .\AstraKeys.exe -Algorithm SHA256` and compare the hash.
+3. Do not disable antivirus protection or add exclusions just to run an unknown file. If the warning persists, do not run it; report a suspected false positive to the security vendor.
 
-Если всё равно не запускается — собери `.exe` сам (см. блок выше) или запусти из исходников.
+The release manifest shows whether the executable was Authenticode-signed. Signing requires a trusted code-signing certificate and still does not guarantee that every security product will show no warning.
 
 </details>
 
@@ -535,7 +568,7 @@ pip install sounddevice numpy
 ## ⚠️ Known Issues
 
 - Обновления Roblox иногда ломают эмуляцию — следи за релизами.
-- Windows Defender помечает `.exe` (PyInstaller FP) — добавляй в исключения.
+- Новый неподписанный EXE может вызвать предупреждение SmartScreen или ложное срабатывание антивируса. Проверяй источник и SHA-256; не отключай защиту.
 - На ноутбуках с включённой фильтрацией клавиатуры (некоторые Logitech/HP) нажатия могут не доходить — отключи фильтр в драйвере.
 
 <br>
@@ -553,7 +586,7 @@ pip install sounddevice numpy
 <img src="https://img.shields.io/badge/sounddevice-5cb85c?style=for-the-badge&labelColor=0a0a0a" alt="sounddevice">
 <img src="https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white&labelColor=0a0a0a" alt="NumPy">
 <img src="https://img.shields.io/badge/mido-d4af37?style=for-the-badge&labelColor=0a0a0a" alt="mido">
-<img src="https://img.shields.io/badge/PyInstaller-FFD43B?style=for-the-badge&logo=python&logoColor=0a0a0a&labelColor=0a0a0a" alt="PyInstaller">
+<img src="https://img.shields.io/badge/Nuitka-FFD43B?style=for-the-badge&logo=python&logoColor=0a0a0a&labelColor=0a0a0a" alt="Nuitka">
 </p>
 
 </div>

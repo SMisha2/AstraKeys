@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-AstraKeys v1.3.2 — modular music core
+AstraKeys v1.4.0 — music studio with integrated MIDI converter
 + mixed timed-notes format:  C {1441ms release}   I   [Q I] {214842ms press}
 + optimized "play without pedal" (progressive sleep instead of busy-wait)
 + no virtual keyboard widget
@@ -58,6 +58,8 @@ from astrakeys_core.recordings import (
 )
 from astrakeys_core.midi import recording_events_to_midi_notes
 from astrakeys_core.audio import synthesize_audio_block
+from astrakeys_core.converter import convert_notes
+from astrakeys_converter import ConverterDialog
 
 try:
     from midiutil import MIDIFile
@@ -96,16 +98,43 @@ except Exception:
 #                            CONSTANTS
 # ═══════════════════════════════════════════════════════════════════
 
-CURRENT_VERSION = "1.3.2"
+CURRENT_VERSION = "1.4.0"
 GITHUB_OWNER = "SMisha2"
 GITHUB_REPO = "AstraKeys"
 ASSET_NAME = "AstraKeys.exe"
 
 # Keep user data outside the installation directory. This makes shortcuts and
 # launches from arbitrary working directories behave consistently.
-APP_DIR = os.path.dirname(os.path.abspath(
-    sys.executable if getattr(sys, "frozen", False) else __file__
-))
+def _is_packaged_executable():
+    """Detect PyInstaller and Nuitka builds without misclassifying pytest.exe."""
+    if getattr(sys, "frozen", False) or globals().get("__compiled__") is not None:
+        return True
+    executable = os.path.abspath(getattr(sys, "executable", ""))
+    entry_point = os.path.abspath(sys.argv[0]) if sys.argv else ""
+    if not executable.lower().endswith(".exe") or not entry_point:
+        return False
+    try:
+        return os.path.samefile(executable, entry_point)
+    except OSError:
+        return False
+
+
+IS_PACKAGED_EXECUTABLE = _is_packaged_executable()
+
+
+def _get_application_path():
+    """Resolve the actual executable path for PyInstaller and Nuitka builds."""
+    if IS_PACKAGED_EXECUTABLE:
+        for candidate in (sys.argv[0] if sys.argv else "", sys.executable):
+            if candidate:
+                absolute = os.path.abspath(candidate)
+                if absolute.lower().endswith(".exe") and os.path.isfile(absolute):
+                    return absolute
+    return os.path.abspath(__file__)
+
+
+APP_EXECUTABLE_PATH = _get_application_path()
+APP_DIR = os.path.dirname(APP_EXECUTABLE_PATH)
 APP_DATA_DIR = os.path.join(
     os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
     "AstraKeys",
@@ -600,6 +629,8 @@ LANGUAGES = {
         'playlist.load_tooltip': 'Загрузить', 'playlist.manage_recordings': 'Записи',
         'playlist.overlay': 'Ноты', 'playlist.history': 'История',
         'playlist.hotkeys': 'Хоткеи', 'playlist.profile': 'Профиль песни',
+        'converter.open': '🎼 MIDI-конвертер',
+        'converter.added': 'Добавлено в плейлист: {name}',
         'player.section': 'ПРОИГРЫВАТЕЛЬ',
         'player.input_placeholder': 'Вставьте текст песни...',
         'player.start_tooltip': 'Играть (F1)', 'player.pause_tooltip': 'Пауза (F1)',
@@ -708,6 +739,8 @@ LANGUAGES = {
         'playlist.manage_recordings': 'Recordings', 'playlist.overlay': 'Notes',
         'playlist.history': 'History', 'playlist.hotkeys': 'Hotkeys',
         'playlist.profile': 'Profile',
+        'converter.open': '🎼 MIDI Converter',
+        'converter.added': 'Added to playlist: {name}',
         'player.section': 'PLAYER', 'player.input_placeholder': 'Paste song text...',
         'player.start_tooltip': 'Play (F1)', 'player.pause_tooltip': 'Pause (F1)',
         'player.record_tooltip': 'Record (F12)', 'player.playback_tooltip': 'Recordings',
@@ -815,6 +848,8 @@ LANGUAGES = {
         'playlist.manage_recordings': 'Записи', 'playlist.overlay': 'Ноти',
         'playlist.history': 'Історія', 'playlist.hotkeys': 'Хоткеї',
         'playlist.profile': 'Профіль',
+        'converter.open': '🎼 MIDI-конвертер',
+        'converter.added': 'Додано до плейлиста: {name}',
         'player.section': 'ПРОГРАВАЧ', 'player.input_placeholder': 'Вставте текст...',
         'player.start_tooltip': 'Грати (F1)', 'player.pause_tooltip': 'Пауза (F1)',
         'player.record_tooltip': 'Запис (F12)', 'player.playback_tooltip': 'Записи',
@@ -4313,6 +4348,8 @@ class BotGUI(QtWidgets.QWidget):
 
         self.profile_btn = self._tr_btn('playlist.profile', left)
         self.profile_btn.clicked.connect(self.open_song_profile)
+        self.converter_btn = self._tr_btn('converter.open', left)
+        self.converter_btn.clicked.connect(self.open_converter)
         bl.addLayout(left, 3)
 
         right = QtWidgets.QVBoxLayout(); right.setSpacing(8)
@@ -4647,6 +4684,44 @@ class BotGUI(QtWidgets.QWidget):
             name = self.bot.playlist[idx][0]
             SongProfileDialog(self.bot, name, self).exec()
             self._apply_profile_to_ui()
+
+    def open_converter(self):
+        dialog = ConverterDialog(self)
+        dialog.add_to_player.connect(self._add_converted_song)
+        dialog.exec()
+
+    def _add_converted_song(self, content, suggested_name):
+        sanitized = self.bot.sanitize_song(content)
+        if not sanitized.strip():
+            QtWidgets.QMessageBox.warning(
+                self, tr('ui.error'), tr('recording.empty')
+            )
+            return
+
+        base_name = (suggested_name or "MIDI").strip() or "MIDI"
+        existing = {name.casefold() for name, _song in self.bot.playlist}
+        name = base_name
+        suffix = 2
+        while name.casefold() in existing:
+            name = f"{base_name} ({suffix})"
+            suffix += 1
+
+        self.bot.playlist.append((name, sanitized))
+        self.bot.song_index = len(self.bot.playlist) - 1
+        self.bot.song_name = name
+        self.bot.song = sanitized
+        self.bot.note_index = 0
+        self.bot.frozen_note_index = 0
+        self.bot.progress = 0
+        self.bot._reset_ctrl_state()
+        self.bot._apply_song_profile()
+        self._song_display_cache = None
+        self._song_display_last_pos = -1
+        self.refresh_list()
+        self._save_playlist_silent()
+        self.song_input.clear()
+        self.refresh()
+        self.status_label.setText(tr('converter.added', name=name))
 
     def _apply_profile_to_ui(self):
         try:
@@ -5130,7 +5205,7 @@ class BotGUI(QtWidgets.QWidget):
                 self.show_message_box(tr('update.error'), tr('update.version_unknown')); return
             if version_tuple(latest_version) <= version_tuple(CURRENT_VERSION):
                 self.show_message_box(tr('settings.update_btn'), tr('update.latest')); return
-            is_frozen = getattr(sys, "frozen", False) or sys.argv[0].lower().endswith(".exe")
+            is_frozen = IS_PACKAGED_EXECUTABLE
             if not is_frozen:
                 self.show_message_box(
                     tr('update.error'),
@@ -5237,10 +5312,10 @@ class BotGUI(QtWidgets.QWidget):
 def _run_packaged_self_test(report_path=None):
     """Check that the frozen application contains the runtime modules it needs."""
     checks = {
-        "frozen_runtime": bool(getattr(sys, "frozen", False)),
+        "frozen_runtime": IS_PACKAGED_EXECUTABLE,
         "bundle_directory": bool(
-            getattr(sys, "_MEIPASS", None)
-            and os.path.isdir(getattr(sys, "_MEIPASS", ""))
+            (getattr(sys, "_MEIPASS", None) and os.path.isdir(getattr(sys, "_MEIPASS", "")))
+            or (IS_PACKAGED_EXECUTABLE and os.path.isfile(APP_EXECUTABLE_PATH))
         ),
         "pyqt6": QtWidgets is not None,
         "audio_stack": HAS_AUDIO,
@@ -5253,6 +5328,7 @@ def _run_packaged_self_test(report_path=None):
             and callable(recording_events_to_midi_notes)
             and callable(synthesize_audio_block)
         ),
+        "midi_converter": callable(convert_notes),
     }
     report = {
         "application": "AstraKeys",

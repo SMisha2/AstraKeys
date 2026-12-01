@@ -1,13 +1,30 @@
 # Changelog
 
-## Unreleased — build, release and modular core
+## 1.4.0
+
+- Integrate AstraConv into AstraKeys as a built-in MIDI-to-Roblox keyboard converter.
+- Add MIDI/KAR parsing with tempo-map support, chord grouping, rhythm quantization and pitch-range handling.
+- Add note filters, pause markers, chord-size limits, output formatting and direct import into the AstraKeys playlist.
+- Preserve the original AstraConv keyboard layout and extended-range Ctrl markers.
+- Add optional audio/video transcription through Transkun or ByteDance with FFmpeg; neural backends and model weights are not bundled in the standard EXE.
+- Store converter preferences alongside other AstraKeys user data in AppData.
+- Add isolated regression tests for MIDI reading, tempo changes, quantization, chord trimming and output tokens.
+
+
+- Replace the PyInstaller one-file packer with Nuitka native compilation for the Windows x64 executable.
+- Keep the EXE self-contained and independent of the Python installation on the target computer.
+- Detect Nuitka-built applications correctly so AppData paths and self-updates continue to work.
+- Verify the packaged executable can load PyQt6, audio, MIDI, keyboard input, Windows APIs, and the modular core.
+- Add optional Authenticode signing through protected GitHub repository secrets.
+- Publish releases automatically for matching semantic-version tags after the Windows build and smoke test pass.
+- Generate a GitHub build-provenance attestation and publish the EXE, SHA-256 checksum, and build manifest.
 
 - Extract note parsing, key mapping and transposition helpers into `astrakeys_core/notes.py`.
 - Extract safe recording archive validation into `astrakeys_core/recordings.py`.
 - Extract MIDI export event conversion into `astrakeys_core/midi.py`.
 - Extract deterministic stereo synthesis into `astrakeys_core/audio.py`.
 - Add isolated unit tests for MIDI timing, legacy recording import and generated audio samples.
-- Build the Windows executable through a dedicated, repeatable PyInstaller script.
+- Build the Windows executable through a dedicated, repeatable Nuitka compiler script.
 - Stamp the EXE with the application version and product metadata shown in Windows file properties.
 - Run a self-test against the packaged EXE before the build can be published.
 - Publish a build manifest and SHA-256 checksum with every Windows build.

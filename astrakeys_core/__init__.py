@@ -1,6 +1,13 @@
 """AstraKeys reusable application core."""
 
 from .audio import synthesize_audio_block
+from .converter import (
+    ConversionOptions,
+    ConversionResult,
+    convert_midi_file,
+    convert_notes,
+    read_midi,
+)
 from .midi import recording_events_to_midi_notes
 from .notes import (
     KEY_TO_MIDI,
@@ -40,16 +47,21 @@ __all__ = [
     "TRANSPOSE_END",
     "TRANSPOSE_RE",
     "TRANSPOSE_START",
+    "ConversionOptions",
+    "ConversionResult",
     "_allocate_import_filename",
     "_read_recordings_archive",
     "_safe_archive_filename",
     "analyze_song_range",
+    "convert_midi_file",
+    "convert_notes",
     "get_keyboard_parts",
     "is_timed_note_text",
     "is_valid_key",
     "key_to_midi",
     "parse_timed_note_text",
     "preprocess_song_text",
+    "read_midi",
     "recording_events_to_midi_notes",
     "sanitize_note_text",
     "suggest_transpose",

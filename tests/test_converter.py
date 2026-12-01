@@ -1,0 +1,197 @@
+from pathlib import Path
+
+import mido
+import pytest
+
+from astrakeys_core.converter import (
+    TOK_FULL,
+    TOK_MAIN,
+    ConversionOptions,
+    build_layout,
+    convert_notes,
+    fold_pitch,
+    midi_to_name,
+    quantize,
+    read_midi,
+    render_tokens,
+    trim_chord,
+)
+
+
+def test_keyboard_layout_exposes_standard_and_extended_notes():
+    standard, extended = build_layout()
+    assert standard[60] == "t"
+    assert extended[60] == "t"
+    assert extended[21] == "~1"
+    assert extended[35] == "~t"
+    assert TOK_MAIN == standard
+    assert TOK_FULL == extended
+
+
+def test_note_names_and_pitch_folding():
+    assert midi_to_name(60) == "C4"
+    assert midi_to_name(69) == "A4"
+    assert fold_pitch(24) == 36
+    assert 36 <= fold_pitch(127) <= 97
+    with pytest.raises(ValueError):
+        midi_to_name(128)
+
+
+def test_reads_midi_notes_with_tempo_and_pairs_note_events(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    tempo_track = mido.MidiTrack()
+    note_track = mido.MidiTrack()
+    midi.tracks.extend([tempo_track, note_track])
+    tempo_track.append(mido.MetaMessage("set_tempo", tempo=500_000, time=0))
+    tempo_track.append(mido.MetaMessage("set_tempo", tempo=1_000_000, time=480))
+    note_track.append(mido.Message("note_on", note=60, velocity=90, time=0))
+    note_track.append(mido.Message("note_off", note=60, velocity=0, time=480))
+    note_track.append(mido.Message("note_on", note=64, velocity=100, time=480))
+    note_track.append(mido.Message("note_off", note=64, velocity=0, time=480))
+
+    path = tmp_path / "tempo.mid"
+    midi.save(path)
+    notes = read_midi(path)
+
+    assert len(notes) == 2
+    assert notes[0][0] == pytest.approx(0.0)
+    assert notes[0][1] == pytest.approx(0.5)
+    assert notes[0][2:] == (60, 90)
+    assert notes[1][0] == pytest.approx(1.5)
+    assert notes[1][1] == pytest.approx(2.5)
+
+
+def test_drums_are_ignored_unless_explicitly_requested(tmp_path: Path):
+    midi = mido.MidiFile()
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("note_on", channel=9, note=36, velocity=100, time=0),
+        mido.Message("note_off", channel=9, note=36, velocity=0, time=120),
+        mido.Message("note_on", channel=0, note=60, velocity=100, time=0),
+        mido.Message("note_off", channel=0, note=60, velocity=0, time=120),
+    ])
+    path = tmp_path / "drums.mid"
+    midi.save(path)
+
+    assert [note[2] for note in read_midi(path)] == [60]
+    assert [note[2] for note in read_midi(path, include_drums=True)] == [36, 60]
+
+
+def test_unclosed_midi_notes_are_closed_at_file_end(tmp_path: Path):
+    midi = mido.MidiFile()
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.append(mido.Message("note_on", note=60, velocity=88, time=0))
+    track.append(mido.MetaMessage("end_of_track", time=240))
+    path = tmp_path / "open.mid"
+    midi.save(path)
+
+    notes = read_midi(path)
+    assert len(notes) == 1
+    assert notes[0][0] == 0
+    assert notes[0][1] == pytest.approx(0.25)
+
+
+def test_invalid_midi_file_has_a_readable_error(tmp_path: Path):
+    path = tmp_path / "not-midi.mid"
+    path.write_text("not a midi", encoding="utf-8")
+    with pytest.raises(ValueError, match="Не удалось прочитать MIDI"):
+        read_midi(path)
+
+
+def test_quantize_groups_chords_and_returns_error_metrics():
+    notes = [
+        (0.0, 0.2, 60, 100),
+        (0.01, 0.3, 64, 90),
+        (0.5, 0.7, 67, 100),
+    ]
+    slots, metrics = quantize(notes, step=0.25, chord_window=0.03)
+    assert len(slots) == 2
+    assert any(len(chord) == 2 for chord in slots.values())
+    assert metrics["err_mean"] >= 0
+    assert metrics["err_max"] >= metrics["err_mean"]
+
+
+def test_chord_trim_keeps_outer_notes_and_prefers_strong_notes():
+    items = {
+        60: (80, 0.4),
+        62: (127, 0.7),
+        64: (40, 0.2),
+        67: (90, 0.5),
+    }
+    assert trim_chord(items, 0) == [60, 62, 64, 67]
+    assert trim_chord(items, 2) == [60, 67]
+    assert trim_chord(items, 3) == [60, 62, 67]
+
+
+def test_render_tokens_adds_pause_tokens_and_limits_chords():
+    slots = {
+        0: {60: (100, 0.2), 64: (90, 0.2)},
+        4: {67: (100, 0.2)},
+    }
+    tokens, trimmed, chords = render_tokens(
+        slots, TOK_MAIN, rests=True, max_rests=2, max_chord=1
+    )
+    assert tokens == ["u", "|", "|", "o"]
+    assert trimmed == 1
+    assert chords == 0
+
+
+def test_convert_notes_returns_astrakeys_compatible_notation():
+    result = convert_notes([
+        (0.0, 0.2, 60, 100),
+        (0.01, 0.2, 64, 95),
+        (0.5, 0.7, 67, 100),
+    ], ConversionOptions(chord_window_ms=30, rests=True))
+
+    assert result.text
+    assert "[" in result.text
+    assert "|" in result.text
+    assert result.input_notes == 3
+    assert result.output_notes == 3
+    assert result.chords >= 1
+    assert result.step_seconds == pytest.approx(0.125)
+
+
+def test_conversion_can_fold_high_and_low_pitches():
+    result = convert_notes([
+        (0.0, 0.25, 24, 100),
+        (0.5, 0.75, 120, 100),
+    ], ConversionOptions(range_mode="fold"))
+    assert result.text
+    assert result.output_notes == 2
+
+
+def test_conversion_drops_out_of_range_notes_when_requested():
+    result = convert_notes([
+        (0.0, 0.25, 24, 100),
+        (0.5, 0.75, 60, 100),
+    ], ConversionOptions(range_mode="drop"))
+    assert result.input_notes == 2
+    assert result.output_notes == 1
+    assert "вне диапазона 1" in result.stats
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"bpm": 0}, "BPM"),
+        ({"subdivisions": 0}, "Делений"),
+        ({"chord_window_ms": 600}, "Окно"),
+        ({"range_mode": "unknown"}, "режим"),
+        ({"min_velocity": 128}, "Velocity"),
+        ({"min_duration_ms": 6000}, "длительность"),
+    ],
+)
+def test_conversion_options_reject_invalid_values(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        ConversionOptions(**kwargs).validate()
+
+
+def test_conversion_rejects_notes_filtered_out_by_options():
+    with pytest.raises(ValueError, match="не осталось нот"):
+        convert_notes(
+            [(0.0, 0.01, 60, 10)],
+            ConversionOptions(min_velocity=100),
+        )
