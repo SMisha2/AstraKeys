@@ -48,3 +48,18 @@ def build_note_delay_schedule(
 
     schedule.sort(key=lambda item: item[1])
     return schedule
+
+
+def build_note_release_schedule(
+    note_delays: Iterable[tuple[T, float]],
+) -> list[tuple[T, float]]:
+    """Schedule each already-pressed note to release after half its own delay."""
+    schedule: list[tuple[T, float]] = []
+    for note, press_delay_seconds in note_delays:
+        delay = float(press_delay_seconds)
+        if not math.isfinite(delay) or delay < 0:
+            raise ValueError("Per-note delays must be non-negative finite numbers.")
+        schedule.append((note, delay / 2.0))
+    schedule.sort(key=lambda item: item[1])
+    return schedule
+
