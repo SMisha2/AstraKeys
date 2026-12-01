@@ -1,0 +1,165 @@
+"""Shared version, changelog and Windows metadata helpers."""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
+VERSION_START = "<!-- ASTRAKEYS:VERSION:START -->"
+VERSION_END = "<!-- ASTRAKEYS:VERSION:END -->"
+CHANGELOG_START = "<!-- ASTRAKEYS:CHANGELOG:START -->"
+CHANGELOG_END = "<!-- ASTRAKEYS:CHANGELOG:END -->"
+
+
+def read_app_version(app_file: str | Path) -> str:
+    """Read CURRENT_VERSION as a literal from AstraKeys.py without importing the GUI."""
+    source = Path(app_file).read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(app_file))
+
+    for node in ast.walk(tree):
+        value_node = None
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+            value_node = node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+            value_node = node.value
+
+        if value_node is None:
+            continue
+        if any(isinstance(target, ast.Name) and target.id == "CURRENT_VERSION" for target in targets):
+            version = ast.literal_eval(value_node)
+            if not isinstance(version, str) or not VERSION_PATTERN.fullmatch(version):
+                raise ValueError("CURRENT_VERSION must be a semantic version like 1.2.3")
+            return version
+
+    raise ValueError("CURRENT_VERSION was not found in AstraKeys.py")
+
+
+def version_tuple(version: str) -> tuple[int, int, int]:
+    if not VERSION_PATTERN.fullmatch(version):
+        raise ValueError(f"Unsupported version: {version!r}")
+    return tuple(int(part) for part in version.split("."))
+
+
+def changelog_sections(changelog: str) -> list[tuple[str, str]]:
+    """Return second-level changelog headings and their contents, in file order."""
+    sections: list[tuple[str, str]] = []
+    current_heading: str | None = None
+    current_lines: list[str] = []
+
+    for line in changelog.splitlines():
+        if line.startswith("## "):
+            if current_heading is not None:
+                sections.append((current_heading, "\n".join(current_lines).strip()))
+            current_heading = line[3:].strip()
+            current_lines = []
+        elif current_heading is not None:
+            current_lines.append(line)
+
+    if current_heading is not None:
+        sections.append((current_heading, "\n".join(current_lines).strip()))
+    return sections
+
+
+def render_changelog_for_readme(changelog: str, version: str) -> str:
+    sections = changelog_sections(changelog)
+    unreleased = next(
+        (
+            body
+            for heading, body in sections
+            if heading.casefold().startswith("unreleased")
+        ),
+        "",
+    )
+    release = next(
+        (
+            body
+            for heading, body in sections
+            if heading.strip().lstrip("vV") == version
+        ),
+        None,
+    )
+    if release is None:
+        raise ValueError(f"CHANGELOG.md has no section for current version {version}")
+
+    rendered = [
+        f'<p><strong>Current version: <code>v{version}</code></strong> · '
+        '<a href="CHANGELOG.md">Full changelog</a></p>'
+    ]
+    if unreleased:
+        rendered.extend(["", "### 🚧 Unreleased", "", unreleased])
+    rendered.extend(["", f"### v{version}", "", release])
+    return "\n".join(rendered).strip()
+
+
+def replace_generated_block(
+    document: str,
+    start_marker: str,
+    end_marker: str,
+    replacement: str,
+) -> str:
+    if document.count(start_marker) != 1 or document.count(end_marker) != 1:
+        raise ValueError(f"Expected exactly one generated block: {start_marker}")
+    start = document.index(start_marker) + len(start_marker)
+    end = document.index(end_marker)
+    if end < start:
+        raise ValueError(f"Generated block markers are in the wrong order: {start_marker}")
+    return document[:start] + "\n" + replacement.strip() + "\n" + document[end:]
+
+
+def render_readme(readme: str, version: str, changelog: str) -> str:
+    version_badge = (
+        f'<img src="https://img.shields.io/badge/version-v{version}-d4af37?'
+        'style=flat-square&labelColor=0a0a0a" '
+        f'alt="Version v{version}">'
+    )
+    readme = replace_generated_block(
+        readme, VERSION_START, VERSION_END, version_badge
+    )
+    readme = replace_generated_block(
+        readme,
+        CHANGELOG_START,
+        CHANGELOG_END,
+        render_changelog_for_readme(changelog, version),
+    )
+    return readme
+
+
+def render_windows_version_info(version: str) -> str:
+    major, minor, patch = version_tuple(version)
+    version_numbers = f"({major}, {minor}, {patch}, 0)"
+    return f'''# UTF-8 version resource generated from AstraKeys.py
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={version_numbers},
+    prodvers={version_numbers},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        "040904B0",
+        [
+          StringStruct("CompanyName", "AstraKeys"),
+          StringStruct("FileDescription", "AstraKeys desktop piano player"),
+          StringStruct("FileVersion", "{version}"),
+          StringStruct("InternalName", "AstraKeys"),
+          StringStruct("OriginalFilename", "AstraKeys.exe"),
+          StringStruct("ProductName", "AstraKeys"),
+          StringStruct("ProductVersion", "{version}")
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct("Translation", [1033, 1200])])
+  ]
+)
+'''
