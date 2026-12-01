@@ -39,7 +39,7 @@ def preprocess_song_text(text):
     def _repl(m):
         try:
             return f'{TRANSPOSE_START}{int(m.group(1))}{TRANSPOSE_END}'
-        except Exception:
+        except ValueError:
             return ''
     return TRANSPOSE_RE.sub(_repl, text)
 
