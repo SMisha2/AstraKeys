@@ -87,8 +87,10 @@ def render_changelog_for_readme(changelog: str, version: str) -> str:
         raise ValueError(f"CHANGELOG.md has no section for current version {version}")
 
     rendered = [
-        f'<p><strong>Current version: <code>v{version}</code></strong> · '
-        '<a href="CHANGELOG.md">Full changelog</a></p>'
+        (
+            f'<p><strong>Current version: <code>v{version}</code></strong> · '
+            '<a href="CHANGELOG.md">Full changelog</a></p>'
+        )
     ]
     if unreleased:
         rendered.extend(["", "### 🚧 Unreleased", "", unreleased])
