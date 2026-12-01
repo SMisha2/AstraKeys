@@ -31,6 +31,7 @@ import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
 
 from astrakeys_core.notes import (
+    MIXED_TOKEN_RE,
     KEY_TO_MIDI,
     ROBLOX_KEYS,
     SHARP_ALIASES,
