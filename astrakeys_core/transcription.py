@@ -12,9 +12,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import requests
 
@@ -91,7 +90,7 @@ def pick_device(choice: str) -> str:
     try:
         import torch
         return "cuda" if torch.cuda.is_available() else "cpu"
-    except Exception:
+    except (ImportError, OSError, RuntimeError):
         return "cpu"
 
 
