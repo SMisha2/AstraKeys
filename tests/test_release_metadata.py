@@ -30,13 +30,13 @@ CHANGELOG = """# Changelog
 
 def test_reads_version_without_importing_the_application(tmp_path: Path):
     app_file = tmp_path / "AstraKeys.py"
-    app_file.write_text('CURRENT_VERSION = "2.4.6"\\n', encoding="utf-8")
+    app_file.write_text('CURRENT_VERSION = "2.4.6"\n', encoding="utf-8")
     assert read_app_version(app_file) == "2.4.6"
 
 
 def test_rejects_non_semantic_app_version(tmp_path: Path):
     app_file = tmp_path / "AstraKeys.py"
-    app_file.write_text('CURRENT_VERSION = "development"\\n', encoding="utf-8")
+    app_file.write_text('CURRENT_VERSION = "development"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="semantic version"):
         read_app_version(app_file)
 
@@ -50,11 +50,11 @@ def test_changelog_sections_are_parsed_in_order():
 
 def test_readme_uses_current_version_and_both_changelog_sections():
     template = (
-        "top\\n"
-        f"{VERSION_START}\\nold version\\n{VERSION_END}\\n"
-        "middle\\n"
-        f"{CHANGELOG_START}\\nold notes\\n{CHANGELOG_END}\\n"
-        "bottom\\n"
+        "top\n"
+        f"{VERSION_START}\nold version\n{VERSION_END}\n"
+        "middle\n"
+        f"{CHANGELOG_START}\nold notes\n{CHANGELOG_END}\n"
+        "bottom\n"
     )
     result = render_readme(template, "1.3.2", CHANGELOG)
     assert 'alt="Version v1.3.2"' in result
@@ -68,15 +68,15 @@ def test_readme_uses_current_version_and_both_changelog_sections():
 
 def test_readme_generation_requires_the_current_changelog_section():
     template = (
-        f"{VERSION_START}\\nversion\\n{VERSION_END}\\n"
-        f"{CHANGELOG_START}\\nnotes\\n{CHANGELOG_END}\\n"
+        f"{VERSION_START}\nversion\n{VERSION_END}\n"
+        f"{CHANGELOG_START}\nnotes\n{CHANGELOG_END}\n"
     )
     with pytest.raises(ValueError, match="no section for current version"):
         render_readme(template, "9.9.9", CHANGELOG)
 
 
 def test_readme_generation_rejects_missing_or_duplicate_markers():
-    template = f"{VERSION_START}\\nversion\\n{VERSION_END}\\n"
+    template = f"{VERSION_START}\nversion\n{VERSION_END}\n"
     with pytest.raises(ValueError, match="exactly one generated block"):
         render_readme(template, "1.3.2", CHANGELOG)
 
