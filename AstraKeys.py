@@ -3333,12 +3333,17 @@ class RobloxPianoBot(QtCore.QObject):
                     self._wait_until(
                         deadline,
                         lambda: (not self.playing) or self.restart
-                                or self.freeze_note or self.hold_star,
+                                or self.freeze_note or self.hold_star
+                                or self._force_release_all,
                     )
                     if self.hold_star:
                         self._wait_pedal_release(timeout=10.0)
                         if not self.hold_star:
                             after_pedal_release = True
+
+                if self._force_release_all:
+                    self._force_release_all = False
+                    after_pedal_release = True
 
                 if current_chord:
                     self._record_event(current_chord, "release")
