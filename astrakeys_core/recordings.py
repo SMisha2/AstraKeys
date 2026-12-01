@@ -104,8 +104,10 @@ def _read_recordings_archive(file_path):
                 recording_data = json.loads(raw_json.decode("utf-8"))
             except Exception as exc:
                 raise ValueError(f"Recording file is invalid: {json_name}") from exc
-            if not isinstance(recording_data, dict) or not isinstance(recording_data.get("events"), list):
-                raise ValueError(f"Recording has an invalid structure: {json_name}")
+            if not isinstance(recording_data, dict):
+                raise TypeError(f"Recording must be a JSON object: {json_name}")
+            if not isinstance(recording_data.get("events"), list):
+                raise TypeError(f"Recording events must be a list: {json_name}")
             if len(recording_data["events"]) > 2_000_000:
                 raise ValueError(f"Recording contains too many events: {json_name}")
 
