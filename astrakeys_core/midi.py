@@ -37,7 +37,7 @@ def recording_events_to_midi_notes(events):
         pending = {}
         result = []
         for event_time, event in valid_events:
-            relative_time = max(0.0, event_time - min_time)
+            relative_time = round(max(0.0, event_time - min_time), 4)
             chord = event.get("key", "")
             if not isinstance(chord, str) or not chord:
                 continue
@@ -51,7 +51,7 @@ def recording_events_to_midi_notes(events):
                 # losing the duration of the first one.
                 if chord in pending:
                     start_time, previous_pitches = pending.pop(chord)
-                    duration = max(0.05, relative_time - start_time)
+                    duration = round(max(0.05, relative_time - start_time), 4)
                     result.extend(
                         (pitch, start_time, duration, 100)
                         for pitch in previous_pitches
@@ -82,7 +82,7 @@ def recording_events_to_midi_notes(events):
             duration = float(event.get("duration", 0.2))
         except (TypeError, ValueError):
             duration = 0.2
-        return max(0.05, duration)
+        return round(max(0.05, duration), 4)
 
     min_time = min(
         max(0.0, event_time - legacy_duration(event))
@@ -94,7 +94,7 @@ def recording_events_to_midi_notes(events):
         if not isinstance(chord, str):
             continue
         duration = legacy_duration(event)
-        start_time = max(0.0, event_time - duration - min_time)
+        start_time = round(max(0.0, event_time - duration - min_time), 4)
         for char in chord:
             pitch = key_to_midi(char)
             if pitch is not None:
