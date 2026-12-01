@@ -1,9 +1,10 @@
-import sys
-from pathlib import Path
+import json
+import zipfile
 
-# Ensure the repository root is importable on both local runs and Windows CI.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pytest
 
+from astrakeys_core.audio import synthesize_audio_block
+from astrakeys_core.midi import recording_events_to_midi_notes
 from astrakeys_core.notes import (
     TIMED_MARKER,
     analyze_song_range,
@@ -19,13 +20,6 @@ from astrakeys_core.recordings import (
     _allocate_import_filename,
     _read_recordings_archive,
 )
-from astrakeys_core.audio import synthesize_audio_block
-from astrakeys_core.midi import recording_events_to_midi_notes
-
-import json
-import zipfile
-
-import pytest
 
 def test_timed_format_emits_explicit_release_only_once():
     events = parse_timed_note_text("q {0ms press} q {300ms release}")
