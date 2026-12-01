@@ -214,3 +214,32 @@ def test_application_module_imports_without_starting_gui():
     assert AstraKeys.CURRENT_VERSION == "1.3.2"
     assert callable(AstraKeys.parse_timed_note_text)
     assert callable(AstraKeys.recording_events_to_midi_notes)
+
+
+def test_midi_export_writes_a_readable_standard_midi_file(tmp_path):
+    import AstraKeys
+    from mido import MidiFile
+
+    if not AstraKeys.HAS_MIDI:
+        pytest.skip("midiutil is not installed")
+
+    bot = AstraKeys.RobloxPianoBot.__new__(AstraKeys.RobloxPianoBot)
+    target = tmp_path / "roundtrip.mid"
+    bot.export_recording_to_midi(
+        [
+            {"time": 0.0, "key": "q", "action": "press"},
+            {"time": 0.4, "key": "q", "action": "release"},
+        ],
+        str(target),
+    )
+
+    assert target.exists()
+    parsed = MidiFile(str(target))
+    messages = [
+        message
+        for track in parsed.tracks
+        for message in track
+        if not message.is_meta
+    ]
+    assert any(message.type == "note_on" and message.note == 53 for message in messages)
+    assert any(message.type == "note_off" and message.note == 53 for message in messages)
