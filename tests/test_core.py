@@ -1,3 +1,9 @@
+import sys
+from pathlib import Path
+
+# Ensure the repository root is importable on both local runs and Windows CI.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from astrakeys_core.notes import (
     TIMED_MARKER,
     analyze_song_range,
@@ -18,12 +24,6 @@ import json
 import zipfile
 
 import pytest
-import sys
-from pathlib import Path
-
-# Ensure the repository root is importable on both local runs and Windows CI.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
 
 def test_timed_format_emits_explicit_release_only_once():
     events = parse_timed_note_text("q {0ms press} q {300ms release}")
