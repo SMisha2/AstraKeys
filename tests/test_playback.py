@@ -68,3 +68,30 @@ def test_reversed_bounds_are_normalized():
 def test_invalid_delay_configuration_is_rejected(minimum, maximum, scale):
     with pytest.raises(ValueError):
         build_note_delay_schedule(("C",), minimum, maximum, scale=scale)
+
+
+def test_release_delay_is_half_of_the_same_note_press_delay():
+    from astrakeys_core.playback import build_note_release_schedule
+
+    presses = [("C", 0.024), ("E", 0.008), ("G", 0.050)]
+    releases = build_note_release_schedule(presses)
+
+    assert releases == [("E", 0.004), ("C", 0.012), ("G", 0.025)]
+
+
+def test_release_delay_is_calculated_per_note_not_per_chord():
+    from astrakeys_core.playback import build_note_release_schedule
+
+    presses = [("C", 0.010), ("E", 0.080)]
+    releases = dict(build_note_release_schedule(presses))
+
+    assert releases == {"C": 0.005, "E": 0.040}
+
+
+@pytest.mark.parametrize("delay", [-0.001, float("inf"), float("nan")])
+def test_release_schedule_rejects_invalid_note_delay(delay):
+    from astrakeys_core.playback import build_note_release_schedule
+
+    with pytest.raises(ValueError):
+        build_note_release_schedule([("C", delay)])
+
