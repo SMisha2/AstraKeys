@@ -3,18 +3,27 @@ name: Build and Release AstraKeys
 on:
   push:
     branches:
-      - "build/reliable-exe-and-dynamic-readme"
+      - main
     tags:
       - "v*.*.*"
+  pull_request:
+    branches:
+      - main
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    name: Build Windows x64 executable
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      ASTRAKEYS_SIGNING_PFX_BASE64: \${{ secrets.ASTRAKEYS_SIGNING_PFX_BASE64 }}
+      ASTRAKEYS_SIGNING_PFX_PASSWORD: \${{ secrets.ASTRAKEYS_SIGNING_PFX_PASSWORD }}
 
     steps:
       - name: Checkout source
@@ -30,7 +39,7 @@ jobs:
             requirements-dev.txt
             requirements-build.txt
 
-      - name: Install pinned build dependencies
+      - name: Install pinned compiler and project dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
@@ -53,30 +62,53 @@ jobs:
         run: pytest -q
         shell: cmd
 
-      - name: Build and smoke-test portable EXE
+      - name: Build, optionally sign, and smoke-test EXE
         run: python scripts/build_windows.py
         shell: cmd
 
-      - name: Upload Windows build
+      - name: Upload verified Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: AstraKeys-windows
+          name: AstraKeys-windows-x64
           path: |
             dist/AstraKeys.exe
             dist/AstraKeys.exe.sha256
             dist/AstraKeys-build.json
+            build/nuitka/nuitka-compilation-report.xml
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download verified Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: AstraKeys-windows-x64
+          path: release
+
+      - name: Generate signed build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: release/AstraKeys.exe
+
+      - name: Publish release and attach executable
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/AstraKeys.exe
-            dist/AstraKeys.exe.sha256
-            dist/AstraKeys-build.json
+            release/AstraKeys.exe
+            release/AstraKeys.exe.sha256
+            release/AstraKeys-build.json
           generate_release_notes: true
           fail_on_unmatched_files: true
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
