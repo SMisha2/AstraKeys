@@ -211,7 +211,7 @@ def test_audio_synthesizer_marks_finished_release_voices():
 def test_application_module_imports_without_starting_gui():
     import AstraKeys
 
-    assert AstraKeys.CURRENT_VERSION == "1.3.2"
+    assert AstraKeys.CURRENT_VERSION == "1.4.0"
     assert AstraKeys.IS_PACKAGED_EXECUTABLE is False
     assert callable(AstraKeys.parse_timed_note_text)
     assert callable(AstraKeys.recording_events_to_midi_notes)
