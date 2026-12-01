@@ -1,5 +1,6 @@
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +21,8 @@ from astrakeys_core.recordings import (
     _allocate_import_filename,
     _read_recordings_archive,
 )
+
+from scripts.release_metadata import read_app_version
 
 
 def test_timed_format_emits_explicit_release_only_once():
@@ -211,7 +214,7 @@ def test_audio_synthesizer_marks_finished_release_voices():
 def test_application_module_imports_without_starting_gui():
     import AstraKeys
 
-    assert AstraKeys.CURRENT_VERSION == "1.4.0"
+    assert AstraKeys.CURRENT_VERSION == read_app_version(Path(AstraKeys.__file__))
     assert AstraKeys.IS_PACKAGED_EXECUTABLE is False
     assert callable(AstraKeys.parse_timed_note_text)
     assert callable(AstraKeys.recording_events_to_midi_notes)
