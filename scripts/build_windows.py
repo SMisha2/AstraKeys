@@ -169,6 +169,8 @@ def run() -> None:
         f"--product-version={version}",
         f"--output-dir={DIST_DIR}",
         f"--report={COMPILATION_REPORT}",
+        "--include-package=astrakeys_core",
+        "--include-module=astrakeys_converter",
         "--include-package=pynput",
         "--include-module=pynput.keyboard._win32",
         "--include-module=pynput.mouse._win32",
