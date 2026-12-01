@@ -18,6 +18,11 @@ import json
 import zipfile
 
 import pytest
+import sys
+from pathlib import Path
+
+# Ensure the repository root is importable on both local runs and Windows CI.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def test_timed_format_emits_explicit_release_only_once():
@@ -132,5 +137,5 @@ def test_recordings_archive_filename_collision_is_case_insensitive():
 
 def test_sanitize_legacy_and_timed_text():
     assert sanitize_note_text("q w [e r]") == "q w [e r]"
-    assert sanitize_note_text("[invalid]") == "[]"
+    assert sanitize_note_text("[é😊]") == "[]"
     assert sanitize_note_text(TIMED_MARKER + "abc") == TIMED_MARKER + "abc"
