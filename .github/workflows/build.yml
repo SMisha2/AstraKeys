@@ -66,15 +66,17 @@ jobs:
         run: python scripts/build_windows.py
         shell: cmd
 
+      - name: Stage release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-staging | Out-Null
+          Copy-Item dist/AstraKeys.exe, dist/AstraKeys.exe.sha256, dist/AstraKeys-build.json -Destination release-staging/
+
       - name: Upload verified Windows build
         uses: actions/upload-artifact@v4
         with:
           name: AstraKeys-windows-x64
-          path: |
-            dist/AstraKeys.exe
-            dist/AstraKeys.exe.sha256
-            dist/AstraKeys-build.json
-            build/nuitka/nuitka-compilation-report.xml
+          path: release-staging/*
           if-no-files-found: error
           retention-days: 30
 
