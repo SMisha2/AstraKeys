@@ -126,7 +126,9 @@ def run() -> None:
         raise SystemExit("The release build requires 64-bit x86 Python on Windows.")
 
     version = read_app_version(APP_FILE)
-    tag_name = os.environ.get("GITHUB_REF_NAME", "")
+    tag_name = os.environ.get("ASTRAKEYS_RELEASE_TAG", "").strip()
+    if not tag_name:
+        tag_name = os.environ.get("GITHUB_REF_NAME", "")
     if tag_name.startswith("v") and tag_name[1:] != version:
         raise SystemExit(
             f"Release tag {tag_name!r} does not match CURRENT_VERSION {version!r}."
