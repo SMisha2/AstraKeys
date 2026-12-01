@@ -78,7 +78,7 @@ class _ConversionWorker(QtCore.QObject):
                     self.path,
                     include_drums=self.options.include_drums,
                 )
-            else:
+            elif extension in AUDIO_EXTENSIONS or extension in VIDEO_EXTENSIONS:
                 self.log.emit("Запускаю распознавание аудио/видео…")
                 notes = transcribe_audio(
                     self.path,
@@ -86,6 +86,8 @@ class _ConversionWorker(QtCore.QObject):
                     self.device,
                     log=self.log.emit,
                 )
+            else:
+                raise ValueError(f"Формат файла {extension or '(без расширения)'} не поддерживается.")
             if not notes:
                 raise ValueError("В выбранном файле не найдено нот.")
             self.log.emit(f"Получено нот: {len(notes)}. Конвертирую…")
@@ -501,6 +503,17 @@ class ConverterDialog(QtWidgets.QDialog):
         suggested_name = Path(self.source_path).stem or "MIDI"
         self.add_to_player.emit(self.result.text, suggested_name)
         self.accept()
+
+    def reject(self) -> None:
+        if self._thread is not None:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Конвертация выполняется",
+                "Дождитесь завершения текущей конвертации перед закрытием окна.",
+            )
+            return
+        self._save_preferences()
+        super().reject()
 
     def closeEvent(self, event) -> None:
         if self._thread is not None:
