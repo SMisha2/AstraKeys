@@ -2051,6 +2051,7 @@ class RobloxPianoBot(QtCore.QObject):
         self._pedal_state_lock = threading.Lock()
         self._pedal_pressed_at = None
         self._pedal_released_at = None
+        self._pedal_generation = 0
         self.freeze_note = False
         self.frozen_note_index = 0
         self.mode = 1
@@ -2283,10 +2284,10 @@ class RobloxPianoBot(QtCore.QObject):
             if self.hold_star == is_down:
                 return
             self.hold_star = is_down
+            self._pedal_generation += 1
             edge_time = time.perf_counter()
             if is_down:
                 self._pedal_pressed_at = edge_time
-                self._pedal_released_at = None
                 self._force_release_all = False
             else:
                 self._pedal_released_at = edge_time
@@ -2464,6 +2465,7 @@ class RobloxPianoBot(QtCore.QObject):
 
         if pedal_bound is None:
             pedal_bound = bool(self.hold_star)
+        pedal_generation = self._pedal_generation if pedal_bound else None
         if press_origin is None:
             press_origin = (
                 self._pedal_pressed_at
@@ -2477,7 +2479,12 @@ class RobloxPianoBot(QtCore.QObject):
         )
 
         def should_cancel():
-            return custom_cancel() or (pedal_bound and not self.hold_star)
+            return custom_cancel() or (
+                pedal_bound and (
+                    not self.hold_star
+                    or self._pedal_generation != pedal_generation
+                )
+            )
 
         pressed_delays = {}
         for (key, needs_ctrl), offset in schedule:
@@ -2691,14 +2698,29 @@ class RobloxPianoBot(QtCore.QObject):
                 and self.song is _song
                 and self.note_index == _idx):
             if self.hold_star and not _was_holding:
+                press_generation = self._pedal_generation
                 if self.mode != 2:
                     self._record_event(chord, "press", ctrl=bool(with_ctrl))
                 active_delays = self._press_chord_groups(
                     no_ctrl, with_ctrl, pedal_bound=True,
-                    cancel_fn=lambda: (
-                        not self.playing or self.restart or not self.hold_star
-                    ),
+                    cancel_fn=lambda: not self.playing or self.restart,
                 )
+                # The pedal may have gone up while a delayed note was waiting.
+                # Finish that old cycle before reacting to a quick new press.
+                if self._pedal_generation != press_generation:
+                    if active_delays:
+                        if self.mode == 2:
+                            self._release_chord_with_delays(
+                                active_delays,
+                                release_origin=self._pedal_released_at,
+                            )
+                        else:
+                            self._release_active_chord(
+                                list(active_delays), ctrl=bool(with_ctrl)
+                            )
+                    active_delays = {}
+                    _was_holding = False
+                    continue
             elif not self.hold_star and _was_holding and active_delays:
                 if self.mode == 2:
                     self._release_chord_with_delays(
@@ -2710,6 +2732,8 @@ class RobloxPianoBot(QtCore.QObject):
                     for _key in active_delays:
                         self.release_key(_key)
                 active_delays = {}
+                _was_holding = False
+                continue
             _was_holding = self.hold_star
             time.sleep(0.01)
         # On leaving freeze/stop, never strand a key while the pedal is held.
