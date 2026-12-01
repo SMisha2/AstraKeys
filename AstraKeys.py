@@ -57,6 +57,10 @@ from astrakeys_core.recordings import (
     _safe_archive_filename,
 )
 from astrakeys_core.midi import recording_events_to_midi_notes
+from astrakeys_core.playback import (
+    build_note_delay_schedule,
+    build_note_release_schedule,
+)
 from astrakeys_core.playback import build_note_delay_schedule
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
@@ -2044,6 +2048,9 @@ class RobloxPianoBot(QtCore.QObject):
         self.skip_notes = 0
         self.note_index = 0
         self.hold_star = False
+        self._pedal_state_lock = threading.Lock()
+        self._pedal_pressed_at = None
+        self._pedal_released_at = None
         self.freeze_note = False
         self.frozen_note_index = 0
         self.mode = 1
@@ -2268,6 +2275,28 @@ class RobloxPianoBot(QtCore.QObject):
     def sanitize_song(self, song):
         return sanitize_note_text(song)
 
+    def _set_pedal_state(self, is_down):
+        """Record pedal edges once, even when the hook and watchdog race."""
+        is_down = bool(is_down)
+        force_release = False
+        with self._pedal_state_lock:
+            if self.hold_star == is_down:
+                return
+            self.hold_star = is_down
+            edge_time = time.perf_counter()
+            if is_down:
+                self._pedal_pressed_at = edge_time
+                self._pedal_released_at = None
+                self._force_release_all = False
+            else:
+                self._pedal_released_at = edge_time
+                # Immediate key-up is correct only in the no-delay mode.
+                if self.mode != 2:
+                    self._force_release_all = True
+                    force_release = True
+        if force_release:
+            self._force_release_everything()
+
     def get_random_delay(self):
         return random.uniform(self.min_note_delay, self.max_note_delay) / 1000.0
 
@@ -2419,32 +2448,41 @@ class RobloxPianoBot(QtCore.QObject):
                 self._press_key_raw(key)
 
     def _press_chord_with_delays(
-        self, no_ctrl, with_ctrl, delay_scale=1.0, cancel_fn=None
+        self, no_ctrl, with_ctrl, pedal_bound=None, press_origin=None,
+        cancel_fn=None,
     ):
-        """Press every chord note at its own randomized start offset."""
+        """Press each note after its own x ms measured from pedal-down."""
         notes = [
             *((key, False) for key in no_ctrl if isinstance(key, str) and len(key) == 1),
             *((key, True) for key in with_ctrl if isinstance(key, str) and len(key) == 1),
         ]
         schedule = build_note_delay_schedule(
-            notes,
-            self.min_note_delay,
-            self.max_note_delay,
-            scale=delay_scale,
+            notes, self.min_note_delay, self.max_note_delay
         )
         if not schedule:
-            return True
+            return {}
 
-        should_cancel = cancel_fn or (
+        if pedal_bound is None:
+            pedal_bound = bool(self.hold_star)
+        if press_origin is None:
+            press_origin = (
+                self._pedal_pressed_at
+                if pedal_bound and self._pedal_pressed_at is not None
+                else time.perf_counter()
+            )
+
+        custom_cancel = cancel_fn or (
             lambda: not self.playing or self.restart
             or self.freeze_note or self._force_release_all
         )
-        started_at = time.perf_counter()
-        pressed = []
 
+        def should_cancel():
+            return custom_cancel() or (pedal_bound and not self.hold_star)
+
+        pressed_delays = {}
         for (key, needs_ctrl), offset in schedule:
             if offset > 0 and not self._wait_until(
-                started_at + offset, should_cancel
+                press_origin + offset, should_cancel
             ):
                 break
             if should_cancel():
@@ -2464,24 +2502,53 @@ class RobloxPianoBot(QtCore.QObject):
                 self._release_ctrl()
 
             self.press_key(key)
-            pressed.append(key)
+            pressed_delays[key] = offset
+            self._record_event([key], "press", ctrl=needs_ctrl)
             if needs_ctrl:
                 self._release_ctrl()
 
         self._release_ctrl()
-        if len(pressed) != len(schedule):
-            for key in reversed(pressed):
+        return pressed_delays
+
+    def _release_chord_with_delays(
+        self, note_delays, release_origin=None, cancel_fn=None
+    ):
+        """Release each active note after half of its own press delay."""
+        if not note_delays:
+            return
+
+        if release_origin is None:
+            release_origin = time.perf_counter()
+        schedule = build_note_release_schedule(note_delays.items())
+        should_cancel = cancel_fn or (
+            lambda: not self.playing or self.restart or self._force_release_all
+        )
+        released = set()
+
+        for key, offset in schedule:
+            if offset > 0 and not self._wait_until(
+                release_origin + offset, should_cancel
+            ):
+                break
+            if should_cancel():
+                break
+            self._record_event([key], "release")
+            self.release_key(key)
+            released.add(key)
+
+        # A stop/restart during the staggered key-up must never leave a key held.
+        for key in note_delays:
+            if key not in released:
+                self._record_event([key], "release")
                 self.release_key(key)
-            return False
-        return True
 
     def _press_chord_groups(
-        self, no_ctrl, with_ctrl, delay_scale=1.0, cancel_fn=None
+        self, no_ctrl, with_ctrl, pedal_bound=None, cancel_fn=None
     ):
-        """Use one timing origin for all chord notes in delay mode."""
+        """Press a chord and return {key: its individual x-second delay}."""
         if self.mode == 2:
             return self._press_chord_with_delays(
-                no_ctrl, with_ctrl, delay_scale=delay_scale,
+                no_ctrl, with_ctrl, pedal_bound=pedal_bound,
                 cancel_fn=cancel_fn,
             )
 
@@ -2500,7 +2567,7 @@ class RobloxPianoBot(QtCore.QObject):
                 self._ctrl_active = True
             self._press_chord(with_ctrl)
             self._release_ctrl()
-        return True
+        return {key: 0.0 for key in [*no_ctrl, *with_ctrl]}
 
     def release_key(self, key):
         if not key or not isinstance(key, str) or len(key) != 1:
@@ -2584,18 +2651,13 @@ class RobloxPianoBot(QtCore.QObject):
             self.release_key(k)
 
     def _wait_pedal_release(self, timeout=10.0):
-        """
-        Ждёт, пока пользователь отпустит педаль (hold_star == False).
-        Выходит при остановке/рестарте/заморозке.
-        Если педаль "застряла" дольше timeout — принудительно отпускает,
-        чтобы не зависнуть навсегда.
-        """
-        _start = time.perf_counter()
+        """Wait for pedal-up; retain its exact edge timestamp for note release."""
+        started = time.perf_counter()
         while (self.hold_star and self.playing
                 and not self.restart and not self.freeze_note):
-            if time.perf_counter() - _start > timeout:
+            if time.perf_counter() - started > timeout:
                 logger.warning(f"hold_star timeout ({timeout}s) — force release")
-                self.hold_star = False
+                self._set_pedal_state(False)
                 break
             time.sleep(0.002)
 
@@ -2610,36 +2672,38 @@ class RobloxPianoBot(QtCore.QObject):
         _song = self.song
         _idx = self.note_index
         _was_holding = False
-        _active = False
+        active_delays = {}
         while (self.freeze_note and self.playing
                 and not self.restart and not self.is_playback
                 and self.skip_notes == 0
                 and self.song is _song
                 and self.note_index == _idx):
             if self.hold_star and not _was_holding:
-                # фронт: педаль только что нажата
-                self._record_event(chord, "press", ctrl=bool(with_ctrl))
-                _active = self._press_chord_groups(
-                    no_ctrl,
-                    with_ctrl,
+                if self.mode != 2:
+                    self._record_event(chord, "press", ctrl=bool(with_ctrl))
+                active_delays = self._press_chord_groups(
+                    no_ctrl, with_ctrl, pedal_bound=True,
                     cancel_fn=lambda: (
                         not self.playing or self.restart or not self.hold_star
                     ),
                 )
-            elif not self.hold_star and _was_holding and _active:
-                # тыл: педаль отпущена → отпускаем аккорд
-                self._record_event(chord, "release", ctrl=bool(with_ctrl))
-                for _k in chord:
-                    self.release_key(_k)
-                _active = False
+            elif not self.hold_star and _was_holding and active_delays:
+                if self.mode == 2:
+                    self._release_chord_with_delays(
+                        active_delays,
+                        release_origin=self._pedal_released_at,
+                    )
+                else:
+                    self._record_event(chord, "release", ctrl=bool(with_ctrl))
+                    for _key in active_delays:
+                        self.release_key(_key)
+                active_delays = {}
             _was_holding = self.hold_star
             time.sleep(0.01)
-        # выходим — если аккорд висел (юзер держал педаль до выхода), отпускаем
-        if _active:
-            self._record_event(chord, "release", ctrl=bool(with_ctrl))
-            for _k in chord:
-                self.release_key(_k)
-            _active = False
+        # On leaving freeze/stop, never strand a key while the pedal is held.
+        if active_delays:
+            for _key in active_delays:
+                self.release_key(_key)
         self._force_release_all = False
 
     def _force_release_everything(self):
@@ -2743,12 +2807,10 @@ class RobloxPianoBot(QtCore.QObject):
                         break
 
                 if not any_down and self.hold_star:
-                    logger.warning("pedal watchdog: physical release detected — force releasing")
-                    self.hold_star = False
-                    self._force_release_all = True
-                    self._force_release_everything()
-                elif any_down and not self.hold_star and not self._force_release_all:
-                    self.hold_star = True
+                    logger.info("pedal watchdog: physical release detected")
+                    self._set_pedal_state(False)
+                elif any_down and not self.hold_star:
+                    self._set_pedal_state(True)
 
                 time.sleep(0.01)
             except Exception as e:
@@ -3498,8 +3560,7 @@ class RobloxPianoBot(QtCore.QObject):
                     self.speed = max(0.5, self.speed - 0.05)
                     self._gui_update()
                 elif key_char is not None and key_char in self.pedal_keys:
-                    self.hold_star = True
-                    self._force_release_all = False
+                    self._set_pedal_state(True)
                 else:
                     if (self.is_recording and key_char and len(key_char) == 1
                             and is_valid_key(key_char)):
@@ -3525,9 +3586,7 @@ class RobloxPianoBot(QtCore.QObject):
                     pressed.discard(base)
 
                 if key_char is not None and key_char in self.pedal_keys:
-                    self.hold_star = False
-                    self._force_release_all = True
-                    self._force_release_everything()
+                    self._set_pedal_state(False)
                 else:
                     if (self.is_recording and key_char and len(key_char) == 1
                             and is_valid_key(key_char)):
