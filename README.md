@@ -29,7 +29,7 @@
 <br><br>
 
 <sub>
-<img src="https://img.shields.io/badge/v1.3.0-d4af37?style=flat-square&label=version&labelColor=0a0a0a" alt="Version 1.3.0">
+<img src="https://img.shields.io/badge/v1.3.2-d4af37?style=flat-square&label=version&labelColor=0a0a0a" alt="Version 1.3.2">
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
 <img src="https://img.shields.io/badge/MIT-5cb85c?style=flat-square&label=license&labelColor=0a0a0a" alt="MIT license">
@@ -344,6 +344,12 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 
 ## 📁 Config files
 
+Начиная с v1.3.2 пользовательские данные хранятся в
+`%APPDATA%\\AstraKeys`. При первом запуске новая версия копирует старые настройки,
+плейлист, записи и резервные копии из папки приложения, не удаляя оригиналы.
+
+
+
 Всё хранится рядом с приложением в JSON:
 
 | 📄 File | 🗂 Contents |
@@ -602,7 +608,7 @@ MIT — используй, форкай, меняй свободно.
 <sub>
 <b>Author:</b> <a href="https://github.com/SMisha2">SMisha2</a>
 &nbsp;·&nbsp;
-<b>Version:</b> <code>1.3.0</code>
+<b>Version:</b> <code>1.3.2</code>
 &nbsp;·&nbsp;
 <b>Updated:</b> 2026
 </sub>

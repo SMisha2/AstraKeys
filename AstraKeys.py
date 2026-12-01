@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-AstraKeys v1.3.0 — mega update
+AstraKeys v1.3.2 — stability update
 + mixed timed-notes format:  C {1441ms release}   I   [Q I] {214842ms press}
 + optimized "play without pedal" (progressive sleep instead of busy-wait)
 + no virtual keyboard widget
@@ -22,6 +22,9 @@ import logging
 import zipfile
 import html
 import shutil
+import stat
+import hashlib
+import math
 from datetime import datetime
 
 import requests
@@ -64,23 +67,66 @@ except Exception:
 #                            CONSTANTS
 # ═══════════════════════════════════════════════════════════════════
 
-CURRENT_VERSION = "1.3.1"
+CURRENT_VERSION = "1.3.2"
 GITHUB_OWNER = "SMisha2"
 GITHUB_REPO = "AstraKeys"
 ASSET_NAME = "AstraKeys.exe"
 
-LOG_FILE = "astrakeys.log"
-PLAYLIST_FILE = "playlist.json"
-SETTINGS_FILE = "app_settings.json"
-PEDAL_FILE = "pedal_settings.json"
-RECORDINGS_INDEX = "recordings_index.json"
-OVERLAY_FILE = "overlay_settings.json"
-WINDOW_FILE = "window_state.json"
-DRAFT_FILE = "draft.txt"
-HOTKEYS_FILE = "hotkeys.json"
-HISTORY_FILE = "play_history.json"
-SONG_PROFILES_FILE = "song_profiles.json"
-BACKUP_DIR = "backups"
+# Keep user data outside the installation directory. This makes shortcuts and
+# launches from arbitrary working directories behave consistently.
+APP_DIR = os.path.dirname(os.path.abspath(
+    sys.executable if getattr(sys, "frozen", False) else __file__
+))
+APP_DATA_DIR = os.path.join(
+    os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
+    "AstraKeys",
+)
+try:
+    os.makedirs(APP_DATA_DIR, exist_ok=True)
+except OSError:
+    APP_DATA_DIR = os.path.join(APP_DIR, "data")
+    os.makedirs(APP_DATA_DIR, exist_ok=True)
+
+
+def _migrate_legacy_data():
+    """Copy user files from pre-1.3.2 installations without deleting originals."""
+    legacy_items = (
+        "astrakeys.log", "playlist.json", "app_settings.json",
+        "pedal_settings.json", "recordings_index.json", "overlay_settings.json",
+        "window_state.json", "draft.txt", "hotkeys.json", "play_history.json",
+        "song_profiles.json", "recordings", "backups",
+    )
+    for item in legacy_items:
+        source = os.path.join(APP_DIR, item)
+        destination = os.path.join(APP_DATA_DIR, item)
+        if os.path.normcase(source) == os.path.normcase(destination):
+            continue
+        if os.path.exists(destination) or not os.path.exists(source):
+            continue
+        try:
+            if os.path.isdir(source):
+                shutil.copytree(source, destination)
+            else:
+                shutil.copy2(source, destination)
+        except Exception as exc:
+            print(f"Could not migrate {item}: {exc}", file=sys.stderr)
+
+
+_migrate_legacy_data()
+
+LOG_FILE = os.path.join(APP_DATA_DIR, "astrakeys.log")
+PLAYLIST_FILE = os.path.join(APP_DATA_DIR, "playlist.json")
+SETTINGS_FILE = os.path.join(APP_DATA_DIR, "app_settings.json")
+PEDAL_FILE = os.path.join(APP_DATA_DIR, "pedal_settings.json")
+RECORDINGS_INDEX = os.path.join(APP_DATA_DIR, "recordings_index.json")
+OVERLAY_FILE = os.path.join(APP_DATA_DIR, "overlay_settings.json")
+WINDOW_FILE = os.path.join(APP_DATA_DIR, "window_state.json")
+DRAFT_FILE = os.path.join(APP_DATA_DIR, "draft.txt")
+HOTKEYS_FILE = os.path.join(APP_DATA_DIR, "hotkeys.json")
+HISTORY_FILE = os.path.join(APP_DATA_DIR, "play_history.json")
+SONG_PROFILES_FILE = os.path.join(APP_DATA_DIR, "song_profiles.json")
+RECORDINGS_DIR = os.path.join(APP_DATA_DIR, "recordings")
+BACKUP_DIR = os.path.join(APP_DATA_DIR, "backups")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -228,7 +274,8 @@ def parse_timed_note_text(text, default_gap_ms=150, hold_ms=120):
             times[i] = times[last] + rate * (i - last)
 
     def _release_matches(press_keys, release_keys):
-        return all(c in press_keys for c in release_keys)
+        # A partial release must not be treated as a release of the whole chord.
+        return sorted(press_keys) == sorted(release_keys)
 
     events = []
     for i, tok in enumerate(tokens):
@@ -258,15 +305,15 @@ def parse_timed_note_text(text, default_gap_ms=150, hold_ms=120):
             if _release_matches(keys, tok2['keys']) and tok2['action'] in (None, 'press'):
                 break
 
+        # Explicit releases are emitted by their own token below.
+        # Synthesize a release only if no matching explicit release exists.
         if release_ms is None:
-            release_ms = t + hold_ms
-
-        events.append({
-            'time': round(release_ms / 1000.0, 4),
-            'key': keys,
-            'action': 'release',
-            'ctrl': ctrl_flag,
-        })
+            events.append({
+                'time': round((t + hold_ms) / 1000.0, 4),
+                'key': keys,
+                'action': 'release',
+                'ctrl': ctrl_flag,
+            })
 
     events.sort(key=lambda e: e['time'])
     return events
@@ -1068,7 +1115,7 @@ def tr(key, **kw):
 
 DEFAULT_PEDAL_KEYS = {"-", "=", "[", "]"}
 ROBLOX_KEYS = ("1234567890qwertyuiopasdfghjklzxcvbnm"
-                "QWERTYUIOPASDFGHJKLZXCVBNM!@#$%^*()_-+{}:;\"'<>,.?/|\\~")
+                "QWERTYUIOPASDFGHJKLZXCVBNM!@#$%^&*()_-+{}:;\"'<>,.?/|\\~")
 KEY_TO_MIDI = {
     '1': 36, '2': 38, '3': 40, '4': 41, '5': 43, '6': 45, '7': 47,
     '8': 48, '9': 50, '0': 52, 'q': 53, 'w': 55, 'e': 57, 'r': 59,
@@ -1210,54 +1257,58 @@ def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, 
     return False, "Retries exceeded"
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def perform_replacement_and_restart(new_file, target_name, is_frozen):
-    try:
-        if is_frozen or sys.argv[0].lower().endswith(".exe"):
-            current = os.path.basename(sys.argv[0])
-            backup = current + ".bak"
-            bat = f"""@echo off
+    if not (is_frozen or sys.argv[0].lower().endswith(".exe")):
+        raise RuntimeError("Self-update is supported only in packaged EXE builds")
+
+    current_path = os.path.abspath(sys.argv[0])
+    install_dir = os.path.dirname(current_path)
+    current = os.path.basename(current_path)
+    new_file_path = os.path.abspath(new_file)
+    if os.path.normcase(os.path.dirname(new_file_path)) != os.path.normcase(install_dir):
+        raise RuntimeError("Update file must be in the application directory")
+
+    backup = current + ".bak"
+    new_name = os.path.basename(new_file_path)
+    bat_path = os.path.join(install_dir, "update.bat")
+    bat = f"""@echo off
 setlocal
-:kill
-taskkill /f /im "{current}" >nul 2>&1
-timeout /t 1 >nul
-tasklist /fi "IMAGENAME eq {current}" 2>nul | findstr /i "{current}" >nul && goto kill
-timeout /t 1 >nul
+cd /d "%~dp0"
+:wait_for_exit
+tasklist /fi "IMAGENAME eq {current}" 2>nul | findstr /i /c:"{current}" >nul && (
+  timeout /t 1 /nobreak >nul
+  goto wait_for_exit
+)
 if exist "{backup}" del /f /q "{backup}" >nul 2>&1
 if exist "{current}" move /y "{current}" "{backup}" >nul 2>&1
-if exist "{new_file}" move /y "{new_file}" "{target_name}" >nul 2>&1
+if exist "{new_name}" move /y "{new_name}" "{target_name}" >nul 2>&1
 if exist "{target_name}" (
-    start "" "{target_name}"
-    del /f /q "{backup}" >nul 2>&1
+  start "" "{target_name}"
+  del /f /q "{backup}" >nul 2>&1
 ) else (
-    if exist "{backup}" (
-        move /y "{backup}" "{current}" >nul 2>&1
-        start "" "{current}"
-    )
+  if exist "{backup}" (
+    move /y "{backup}" "{current}" >nul 2>&1
+    start "" "{current}"
+  )
 )
-del /f /q "%~f0" >nul 2>&1 & exit
+del /f /q "%~f0" >nul 2>&1
+exit
 """
-            with open("update.bat", "w", encoding="utf-8") as f:
-                f.write(bat)
-            try:
-                os.startfile("update.bat")
-            except Exception:
-                os.system("start update.bat")
-            sys.exit(0)
-        else:
-            target = os.path.abspath(sys.argv[0])
-            backup = target + ".bak"
-            try:
-                if os.path.exists(backup):
-                    os.remove(backup)
-                os.rename(target, backup)
-                os.replace(new_file, target)
-            except Exception as e:
-                logger.error(f"replace error: {e}")
-                raise
-            os.execv(sys.executable, [sys.executable, target])
-    except Exception as e:
-        logger.error(f"Replacement error: {e}")
-        raise
+    with open(bat_path, "w", encoding="utf-8") as output:
+        output.write(bat)
+    try:
+        os.startfile(bat_path)
+    except Exception:
+        os.system(f'start "" "{bat_path}"')
+    sys.exit(0)
 
 
 def version_tuple(v):
@@ -2984,7 +3035,7 @@ class RobloxPianoBot(QtCore.QObject):
         if not self.recordings_index:
             return
         latest = max(self.recordings_index, key=lambda e: e.get('date', ''))
-        json_path = os.path.join("recordings", latest.get('json_file', ''))
+        json_path = os.path.join(RECORDINGS_DIR, latest.get('json_file', ''))
         if not os.path.exists(json_path):
             return
         if self.load_recording(json_path):
@@ -3026,10 +3077,10 @@ class RobloxPianoBot(QtCore.QObject):
             return None
         events = sorted(events, key=lambda e: e['time'])
         final_name = self._unique_recording_name(name)
-        os.makedirs("recordings", exist_ok=True)
+        os.makedirs(RECORDINGS_DIR, exist_ok=True)
         ts = datetime.now().strftime('%Y%m%d_%H%M%S')
         safe = re.sub(r'[^\w\-_]', '_', final_name)
-        json_fname = f"recordings/{safe}_{ts}.json"
+        json_fname = os.path.join(RECORDINGS_DIR, f"{safe}_{ts}.json")
         data = {
             'song_name': final_name, 'start_time': datetime.now().isoformat(),
             'mode': self.mode, 'min_delay': self.min_note_delay,
@@ -3044,7 +3095,7 @@ class RobloxPianoBot(QtCore.QObject):
             return None
         midi_fname = None
         if HAS_MIDI:
-            midi_fname = f"recordings/{safe}_{ts}.mid"
+            midi_fname = os.path.join(RECORDINGS_DIR, f"{safe}_{ts}.mid")
             self.export_recording_to_midi(events, midi_fname)
         last_time = max((ev['time'] for ev in events), default=0.0)
         self.recordings_index.append({
@@ -3749,6 +3800,151 @@ class RobloxPianoBot(QtCore.QObject):
             logger.error(f"Listener failed: {e}")
 
 
+
+def _safe_archive_filename(value, extension):
+    if not isinstance(value, str) or not value or len(value) > 180:
+        raise ValueError("Invalid recording filename in archive")
+    if value in (".", "..") or "/" in value or "\\" in value or ":" in value:
+        raise ValueError("Archive paths are not allowed")
+    if os.path.basename(value) != value or not value.lower().endswith(extension):
+        raise ValueError("Unexpected recording file type in archive")
+    return value
+
+
+def _read_recordings_archive(file_path):
+    """Read and validate a recordings ZIP without extracting arbitrary paths."""
+    max_entries = 2000
+    max_file_size = 50 * 1024 * 1024
+    max_total_size = 250 * 1024 * 1024
+    max_index_size = 4 * 1024 * 1024
+
+    with zipfile.ZipFile(file_path, "r") as archive:
+        infos = archive.infolist()
+        if len(infos) > max_entries:
+            raise ValueError("Archive contains too many files")
+
+        total_size = 0
+        members = {}
+        index_info = None
+        for info in infos:
+            raw_name = info.filename
+            normalized = raw_name.replace("\\", "/")
+            parts = normalized.rstrip("/").split("/")
+            if (
+                normalized.startswith("/")
+                or "\\" in raw_name
+                or ":" in normalized
+                or any(part in ("", ".", "..") for part in parts)
+            ):
+                raise ValueError("Archive contains an unsafe path")
+            if info.flag_bits & 0x1:
+                raise ValueError("Encrypted ZIP entries are not supported")
+            mode = (info.external_attr >> 16) & 0xFFFF
+            if stat.S_ISLNK(mode):
+                raise ValueError("Symbolic links are not allowed in archives")
+            if info.is_dir():
+                continue
+
+            total_size += info.file_size
+            if info.file_size > max_file_size or total_size > max_total_size:
+                raise ValueError("Archive is too large")
+            if info.compress_size and info.file_size / info.compress_size > 500:
+                raise ValueError("Archive compression ratio is suspicious")
+
+            if normalized == "recordings_index.json":
+                if index_info is not None:
+                    raise ValueError("Archive contains duplicate recording indexes")
+                if info.file_size > max_index_size:
+                    raise ValueError("Recording index is too large")
+                index_info = info
+            elif normalized.startswith("recordings/"):
+                leaf = normalized[len("recordings/"):]
+                if not leaf or "/" in leaf:
+                    raise ValueError("Nested paths are not allowed in recordings")
+                if not (leaf.lower().endswith(".json") or leaf.lower().endswith(".mid")):
+                    raise ValueError("Only JSON and MIDI recording files are allowed")
+                if normalized in members:
+                    raise ValueError("Archive contains duplicate filenames")
+                members[normalized] = info
+
+        if index_info is None:
+            raise ValueError("This ZIP does not contain recordings_index.json")
+
+        try:
+            index_data = json.loads(archive.read(index_info).decode("utf-8"))
+        except Exception as exc:
+            raise ValueError("Recording index is invalid") from exc
+        if not isinstance(index_data, list) or len(index_data) > 1000:
+            raise ValueError("Recording index has an invalid format")
+
+        result = []
+        seen_json = set()
+        for raw_entry in index_data:
+            if not isinstance(raw_entry, dict):
+                continue
+            json_name = _safe_archive_filename(raw_entry.get("json_file"), ".json")
+            if json_name.casefold() in seen_json:
+                raise ValueError("Recording index contains duplicate JSON files")
+            seen_json.add(json_name.casefold())
+
+            json_info = members.get("recordings/" + json_name)
+            if json_info is None:
+                raise ValueError(f"Recording file is missing: {json_name}")
+            raw_json = archive.read(json_info)
+            try:
+                recording_data = json.loads(raw_json.decode("utf-8"))
+            except Exception as exc:
+                raise ValueError(f"Recording file is invalid: {json_name}") from exc
+            if not isinstance(recording_data, dict) or not isinstance(recording_data.get("events"), list):
+                raise ValueError(f"Recording has an invalid structure: {json_name}")
+            if len(recording_data["events"]) > 2_000_000:
+                raise ValueError(f"Recording contains too many events: {json_name}")
+
+            midi_name = raw_entry.get("midi_file")
+            midi_bytes = None
+            if midi_name:
+                midi_name = _safe_archive_filename(midi_name, ".mid")
+                midi_info = members.get("recordings/" + midi_name)
+                if midi_info is not None:
+                    midi_bytes = archive.read(midi_info)
+                else:
+                    midi_name = None
+
+            display_name = str(raw_entry.get("name") or "Untitled").strip()[:120] or "Untitled"
+            try:
+                duration = float(raw_entry.get("duration", 0) or 0)
+                if not math.isfinite(duration) or duration < 0:
+                    duration = 0.0
+            except (TypeError, ValueError):
+                duration = 0.0
+
+            result.append({
+                "name": display_name,
+                "date": str(raw_entry.get("date") or "")[:64],
+                "favorite": bool(raw_entry.get("favorite", False)),
+                "duration": duration,
+                "json_original": json_name,
+                "json_bytes": raw_json,
+                "midi_original": midi_name,
+                "midi_bytes": midi_bytes,
+            })
+
+        if not result:
+            raise ValueError("The archive contains no recordings")
+        return result
+
+
+def _allocate_import_filename(original, used_names):
+    stem, extension = os.path.splitext(original)
+    candidate = original
+    suffix = 2
+    while candidate.casefold() in used_names:
+        candidate = f"{stem}_import{suffix}{extension}"
+        suffix += 1
+    used_names.add(candidate.casefold())
+    return candidate
+
+
 # ═══════════════════════════════════════════════════════════════════
 #                     RECORDINGS MANAGER
 # ═══════════════════════════════════════════════════════════════════
@@ -3834,7 +4030,7 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
         if idx is None:
             return
         entry = self.bot.recordings_index[idx]
-        json_path = os.path.join("recordings", entry['json_file'])
+        json_path = os.path.join(RECORDINGS_DIR, entry['json_file'])
         if not os.path.exists(json_path):
             return
         if self.bot.load_recording(json_path):
@@ -3849,7 +4045,7 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
             self.bot.stop_playback()
             time.sleep(0.1)
         entry = self.bot.recordings_index[idx]
-        json_path = os.path.join("recordings", entry['json_file'])
+        json_path = os.path.join(RECORDINGS_DIR, entry['json_file'])
         if not os.path.exists(json_path):
             return
         self.bot.preview_recording(json_path, seconds=5.0)
@@ -3859,7 +4055,7 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
         self.refresh_list()
 
     def open_recordings_folder(self):
-        path = os.path.abspath("recordings")
+        path = RECORDINGS_DIR
         os.makedirs(path, exist_ok=True)
         try:
             os.startfile(path)
@@ -3905,11 +4101,11 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No)
         if reply == QtWidgets.QMessageBox.StandardButton.No:
             return
-        json_path = os.path.join("recordings", entry['json_file'])
+        json_path = os.path.join(RECORDINGS_DIR, entry['json_file'])
         if os.path.exists(json_path):
             os.remove(json_path)
         if entry.get('midi_file'):
-            midi_path = os.path.join("recordings", entry['midi_file'])
+            midi_path = os.path.join(RECORDINGS_DIR, entry['midi_file'])
             if os.path.exists(midi_path):
                 os.remove(midi_path)
         self.bot.recordings_index.pop(idx)
@@ -3928,11 +4124,11 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
             return
         for i in sorted(to_delete, reverse=True):
             entry = self.bot.recordings_index[i]
-            json_path = os.path.join("recordings", entry['json_file'])
+            json_path = os.path.join(RECORDINGS_DIR, entry['json_file'])
             if os.path.exists(json_path):
                 os.remove(json_path)
             if entry.get('midi_file'):
-                midi_path = os.path.join("recordings", entry['midi_file'])
+                midi_path = os.path.join(RECORDINGS_DIR, entry['midi_file'])
                 if os.path.exists(midi_path):
                     os.remove(midi_path)
             self.bot.recordings_index.pop(i)
@@ -3952,9 +4148,9 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
             with zipfile.ZipFile(file_path, 'w', zipfile.ZIP_DEFLATED) as zf:
                 if os.path.exists(RECORDINGS_INDEX):
                     zf.write(RECORDINGS_INDEX, RECORDINGS_INDEX)
-                if os.path.isdir("recordings"):
-                    for fn in sorted(os.listdir("recordings")):
-                        full = os.path.join("recordings", fn)
+                if os.path.isdir(RECORDINGS_DIR):
+                    for fn in sorted(os.listdir(RECORDINGS_DIR)):
+                        full = os.path.join(RECORDINGS_DIR, fn)
                         if os.path.isfile(full):
                             zf.write(full, f"recordings/{fn}")
             QtWidgets.QMessageBox.information(self, tr('ui.done'), file_path)
@@ -3969,49 +4165,68 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
             self, tr('recordings.import_zip'), downloads, tr('file.zip'))
         if not file_path:
             return
+        created_files = []
         try:
-            os.makedirs("recordings", exist_ok=True)
-            base = os.path.abspath(".")
-            incoming_index = None
-            with zipfile.ZipFile(file_path, 'r') as zf:
-                names = zf.namelist()
-                if RECORDINGS_INDEX in names:
-                    with zf.open(RECORDINGS_INDEX) as f:
-                        incoming_index = json.loads(f.read().decode('utf-8'))
-                for member in names:
-                    if member.endswith('/'):
-                        continue
-                    full = os.path.abspath(os.path.join(base, member))
-                    if not (full == base or full.startswith(base + os.sep)):
-                        continue
-                    if member == RECORDINGS_INDEX:
-                        continue
-                    os.makedirs(os.path.dirname(full), exist_ok=True)
-                    with zf.open(member) as src, open(full, 'wb') as dst:
-                        dst.write(src.read())
-            if incoming_index is None:
-                return
-            existing_names = {e.get('name', '') for e in self.bot.recordings_index}
-            added = 0
-            for entry in incoming_index:
-                json_file = entry.get('json_file')
-                if not json_file or not os.path.exists(os.path.join("recordings", json_file)):
-                    continue
-                desired = entry.get('name', 'Untitled')
-                new_name = desired
-                c = 2
-                while new_name in existing_names:
-                    new_name = f"{desired} ({c})"
-                    c += 1
-                entry['name'] = new_name
-                existing_names.add(new_name)
-                self.bot.recordings_index.append(entry)
-                added += 1
+            os.makedirs(RECORDINGS_DIR, exist_ok=True)
+            imported = _read_recordings_archive(file_path)
+            used_files = {name.casefold() for name in os.listdir(RECORDINGS_DIR)}
+            used_titles = {
+                str(entry.get("name", "")).casefold()
+                for entry in self.bot.recordings_index
+            }
+            new_entries = []
+            pending_files = []
+
+            for recording in imported:
+                title = recording["name"]
+                candidate_title = title
+                suffix = 2
+                while candidate_title.casefold() in used_titles:
+                    candidate_title = f"{title} ({suffix})"
+                    suffix += 1
+                used_titles.add(candidate_title.casefold())
+
+                json_file = _allocate_import_filename(recording["json_original"], used_files)
+                pending_files.append((
+                    os.path.join(RECORDINGS_DIR, json_file),
+                    recording["json_bytes"],
+                ))
+
+                midi_file = None
+                if recording["midi_bytes"] is not None and recording["midi_original"]:
+                    midi_file = _allocate_import_filename(recording["midi_original"], used_files)
+                    pending_files.append((
+                        os.path.join(RECORDINGS_DIR, midi_file),
+                        recording["midi_bytes"],
+                    ))
+
+                new_entries.append({
+                    "name": candidate_title,
+                    "json_file": json_file,
+                    "midi_file": midi_file,
+                    "date": recording["date"],
+                    "favorite": recording["favorite"],
+                    "duration": recording["duration"],
+                })
+
+            # Exclusive creation prevents accidental replacement if files
+            # appear between validation and writing.
+            for destination, payload in pending_files:
+                with open(destination, "xb") as output:
+                    output.write(payload)
+                created_files.append(destination)
+
+            self.bot.recordings_index.extend(new_entries)
             self.bot.save_recordings_index()
             self.refresh_list()
             QtWidgets.QMessageBox.information(
-                self, tr('ui.done'), tr('recordings.import_ok', n=added))
+                self, tr('ui.done'), tr('recordings.import_ok', n=len(new_entries)))
         except Exception as e:
+            for path in created_files:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
             QtWidgets.QMessageBox.critical(self, tr('ui.error'), str(e))
 # ═══════════════════════════════════════════════════════════════════
 #                       RECORDING EDITOR
@@ -4099,7 +4314,7 @@ class RecordingEditorDialog(QtWidgets.QDialog):
                             e.get('json_file', ''))
 
     def _load_events(self, json_file):
-        path = os.path.join("recordings", json_file)
+        path = os.path.join(RECORDINGS_DIR, json_file)
         if not os.path.exists(path):
             return None
         try:
@@ -5380,20 +5595,39 @@ class BotGUI(QtWidgets.QWidget):
                 self.show_message_box(tr('update.error'), tr('update.version_unknown')); return
             if version_tuple(latest_version) <= version_tuple(CURRENT_VERSION):
                 self.show_message_box(tr('settings.update_btn'), tr('update.latest')); return
-            asset_url = None
-            for a in info.get("assets", []):
-                if a.get("name") == ASSET_NAME:
-                    asset_url = a.get("browser_download_url")
-                    break
+            is_frozen = getattr(sys, "frozen", False) or sys.argv[0].lower().endswith(".exe")
+            if not is_frozen:
+                self.show_message_box(
+                    tr('update.error'),
+                    "Автообновление доступно только для EXE-сборки. "
+                    "Скачайте новую версию из GitHub Releases."
+                )
+                return
+
+            asset = next(
+                (item for item in info.get("assets", []) if item.get("name") == ASSET_NAME),
+                None,
+            )
+            asset_url = asset.get("browser_download_url") if asset else None
             if not asset_url:
                 self.show_message_box(tr('update.error'), tr('update.asset_missing')); return
-            tmp_name = "AstraKeys_update_tmp.exe"
+            expected_digest = (asset.get("digest") or "").strip().lower()
+            tmp_name = os.path.join(APP_DIR, "AstraKeys_update_tmp.exe")
             def prog_cb(pct):
                 QtCore.QTimer.singleShot(0, lambda: self.update_progress.setValue(pct))
             ok, derr = download_asset_to_file(asset_url, tmp_name, progress_callback=prog_cb)
             if not ok:
                 self.show_message_box(tr('update.error'), str(derr)); return
-            is_frozen = getattr(sys, "frozen", False) or sys.argv[0].lower().endswith(".exe")
+            if expected_digest.startswith("sha256:"):
+                actual_digest = sha256_file(tmp_name)
+                if actual_digest != expected_digest.split(":", 1)[1]:
+                    try:
+                        os.remove(tmp_name)
+                    except OSError:
+                        pass
+                    raise RuntimeError("Downloaded update failed SHA-256 verification")
+            else:
+                logger.warning("Release asset does not expose a SHA-256 digest; integrity was not verified")
             perform_replacement_and_restart(tmp_name, ASSET_NAME, is_frozen)
         except Exception as e:
             logger.error(f"Update failed: {e}")
