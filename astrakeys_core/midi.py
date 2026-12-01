@@ -43,6 +43,8 @@ def recording_events_to_midi_notes(events):
                 continue
             pitches = [key_to_midi(char) for char in chord]
             pitches = [pitch for pitch in pitches if pitch is not None]
+            if event.get("ctrl"):
+                pitches = [min(127, pitch + 1) for pitch in pitches]
             if not pitches:
                 continue
 
@@ -98,5 +100,7 @@ def recording_events_to_midi_notes(events):
         for char in chord:
             pitch = key_to_midi(char)
             if pitch is not None:
+                if event.get("ctrl"):
+                    pitch = min(127, pitch + 1)
                 result.append((pitch, start_time, duration, 100))
     return sorted(result, key=lambda item: (item[1], item[0]))
