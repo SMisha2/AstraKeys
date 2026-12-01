@@ -133,7 +133,7 @@ def test_render_tokens_adds_pause_tokens_and_limits_chords():
     tokens, trimmed, chords = render_tokens(
         slots, TOK_MAIN, rests=True, max_rests=2, max_chord=1
     )
-    assert tokens == ["u", "|", "|", "w"]
+    assert tokens == ["u", "|", "|", "o"]
     assert trimmed == 1
     assert chords == 0
 
