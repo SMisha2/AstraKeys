@@ -1,2 +1,2 @@
 -r requirements-dev.txt
-pyinstaller==6.22.3
+Nuitka[standalone]==4.4
