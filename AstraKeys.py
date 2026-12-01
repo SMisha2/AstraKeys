@@ -2714,8 +2714,9 @@ class RobloxPianoBot(QtCore.QObject):
             time.sleep(0.01)
         # On leaving freeze/stop, never strand a key while the pedal is held.
         if active_delays:
-            for _key in active_delays:
-                self.release_key(_key)
+            self._release_active_chord(
+                list(active_delays), ctrl=bool(with_ctrl)
+            )
         self._force_release_all = False
 
     def _force_release_everything(self):
