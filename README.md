@@ -30,7 +30,7 @@
 
 <sub>
 <!-- ASTRAKEYS:VERSION:START -->
-<img src="https://img.shields.io/badge/v1.3.2-d4af37?style=flat-square&label=version&labelColor=0a0a0a" alt="Version 1.3.2">
+<img src="https://img.shields.io/badge/version-v1.3.2-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.3.2">
 <!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
