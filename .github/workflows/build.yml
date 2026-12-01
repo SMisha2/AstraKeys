@@ -2,6 +2,8 @@ name: Build and Release AstraKeys
 
 on:
   push:
+    branches:
+      - "build/reliable-exe-and-dynamic-readme"
     tags:
       - "v*.*.*"
   workflow_dispatch: {}
