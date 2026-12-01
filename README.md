@@ -431,7 +431,7 @@ python scripts/update_readme.py
 python scripts/build_windows.py
 ```
 
-Files are written to `dist/\`:
+Files are written to `dist/`:
 
 - `AstraKeys.exe` — portable application
 - `AstraKeys.exe.sha256` — SHA-256 checksum
