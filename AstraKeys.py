@@ -2650,6 +2650,18 @@ class RobloxPianoBot(QtCore.QObject):
         for k in reversed(chord):
             self.release_key(k)
 
+    def _release_active_chord(self, chord, ctrl=False):
+        """Emergency/immediate release used by stop, restart and song changes."""
+        if not chord:
+            return
+        if self.mode == 2:
+            for key in chord:
+                self._record_event([key], "release")
+                self.release_key(key)
+        else:
+            self._record_event(chord, "release", ctrl=ctrl)
+            self.release_chord(chord)
+
     def _wait_pedal_release(self, timeout=10.0):
         """Wait for pedal-up; retain its exact edge timestamp for note release."""
         started = time.perf_counter()
@@ -3195,7 +3207,7 @@ class RobloxPianoBot(QtCore.QObject):
     def play_song(self):
         time.sleep(0.5)
         current_chord = None
-        after_pedal_release = False
+        current_note_delays = {}
         while True:
             try:
                 if self.song.startswith(TIMED_MARKER):
@@ -3204,10 +3216,11 @@ class RobloxPianoBot(QtCore.QObject):
 
                 if self.is_playback:
                     if current_chord:
-                        self._record_event(current_chord, "release", ctrl=self._current_chord_ctrl)
-                        self._current_chord_ctrl = False
-                        self.release_chord(current_chord)
+                        self._release_active_chord(
+                            current_chord, ctrl=self._current_chord_ctrl
+                        )
                         current_chord = None
+                        current_note_delays = {}
                     self._release_ctrl()
                     time.sleep(0.05)
                     continue
@@ -3215,15 +3228,15 @@ class RobloxPianoBot(QtCore.QObject):
                     self.overlay_window.update_notes(self.song, self.note_index)
                 if self.restart:
                     self.restart = False
-                    after_pedal_release = False
                     self.note_index = 0
                     self.frozen_note_index = 0
                     self.progress = 0
                     if current_chord:
-                        self._record_event(current_chord, "release", ctrl=self._current_chord_ctrl)
-                        self._current_chord_ctrl = False
-                        self.release_chord(current_chord)
+                        self._release_active_chord(
+                            current_chord, ctrl=self._current_chord_ctrl
+                        )
                         current_chord = None
+                        current_note_delays = {}
                     self.release_all()
                     if self.current_transpose != self.initial_transpose:
                         self._handle_transpose(self.initial_transpose)
@@ -3231,10 +3244,11 @@ class RobloxPianoBot(QtCore.QObject):
                     continue
                 if not self.playing:
                     if current_chord:
-                        self._record_event(current_chord, "release", ctrl=self._current_chord_ctrl)
-                        self._current_chord_ctrl = False
-                        self.release_chord(current_chord)
+                        self._release_active_chord(
+                            current_chord, ctrl=self._current_chord_ctrl
+                        )
                         current_chord = None
+                        current_note_delays = {}
                     self._release_ctrl()
                     time.sleep(0.05)
                     continue
@@ -3242,10 +3256,11 @@ class RobloxPianoBot(QtCore.QObject):
                     self.playing = False
                     self.progress = 100
                     if current_chord:
-                        self._record_event(current_chord, "release", ctrl=self._current_chord_ctrl)
-                        self._current_chord_ctrl = False
-                        self.release_chord(current_chord)
+                        self._release_active_chord(
+                            current_chord, ctrl=self._current_chord_ctrl
+                        )
                         current_chord = None
+                        current_note_delays = {}
                     self._release_ctrl()
                     if self.current_transpose != self.initial_transpose:
                         self._handle_transpose(self.initial_transpose)
@@ -3352,44 +3367,44 @@ class RobloxPianoBot(QtCore.QObject):
                     self._frozen_loop(chord, no_ctrl, with_ctrl)
                     continue
 
-                self._record_event(chord, "press", ctrl=bool(with_ctrl))
+                pedal_was_down = bool(self.hold_star)
                 self._current_chord_ctrl = bool(with_ctrl)
-                delay_scale = 0.5 if after_pedal_release else 1.0
-                if not self._press_chord_groups(
-                    no_ctrl, with_ctrl, delay_scale=delay_scale
-                ):
+                if self.mode != 2:
+                    self._record_event(chord, "press", ctrl=bool(with_ctrl))
+
+                current_note_delays = self._press_chord_groups(
+                    no_ctrl, with_ctrl, pedal_bound=pedal_was_down
+                )
+                if not current_note_delays:
                     if self.freeze_note and self.playing and not self.restart:
                         self._frozen_loop(chord, no_ctrl, with_ctrl)
-                    elif self._force_release_all:
-                        self._force_release_all = False
-                        after_pedal_release = True
-                        self.note_index = next_idx
-                        if self.song:
-                            self.progress = int(self.note_index * 100 / len(self.song))
-                        self._gui_update()
-                    continue
-                after_pedal_release = False
-                current_chord = chord
-
-                # Если педаль отпустили во время нажатия, не добавляем
-                # искусственную выдержку: сразу освобождаем активные клавиши.
-                if self._force_release_all:
-                    for _key in current_chord:
-                        self.release_key(_key)
-                    current_chord = None
-                    self.note_index = next_idx
+                        continue
                     self._force_release_all = False
-                    after_pedal_release = True
+                    self.note_index = next_idx
+                    if self.song:
+                        self.progress = int(self.note_index * 100 / len(self.song))
+                    self._gui_update()
+                    continue
+
+                current_chord = list(current_note_delays)
+                if self._force_release_all:
+                    self._force_release_all = False
+                    self._release_active_chord(
+                        current_chord, ctrl=self._current_chord_ctrl
+                    )
+                    current_chord = None
+                    current_note_delays = {}
+                    self.note_index = next_idx
                     self._gui_update()
                     continue
 
                 self._release_ctrl()
-
+                # A pedal-triggered note cycle is independent of auto-hold,
+                # even if the pedal is released before every note has started.
                 if self.hold_star:
+                    pedal_was_down = True
                     self._wait_pedal_release(timeout=10.0)
-                    if not self.hold_star:
-                        after_pedal_release = True
-                elif self.auto_play_no_pedal:
+                elif self.auto_play_no_pedal and not pedal_was_down:
                     hold_seconds = self._hold_time_seconds()
                     deadline = time.perf_counter() + hold_seconds
                     self._wait_until(
@@ -3399,27 +3414,29 @@ class RobloxPianoBot(QtCore.QObject):
                                 or self._force_release_all,
                     )
                     if self.hold_star:
+                        pedal_was_down = True
                         self._wait_pedal_release(timeout=10.0)
-                        if not self.hold_star:
-                            after_pedal_release = True
 
                 if self._force_release_all:
                     self._force_release_all = False
-                    after_pedal_release = True
 
                 if current_chord:
-                    self._record_event(current_chord, "release")
-                    self.release_chord(current_chord)
-                    for _k in current_chord:
-                        if isinstance(_k, str) and len(_k) == 1:
-                            _base, _ = get_keyboard_parts(_k)
-                            if _base and self.keyboard:
-                                try:
-                                    self.keyboard.release(_base)
-                                except Exception:
-                                    pass
-                            self.active_keys[_k] = False
+                    if self.mode == 2:
+                        release_origin = (
+                            self._pedal_released_at
+                            if pedal_was_down and self._pedal_released_at is not None
+                            else time.perf_counter()
+                        )
+                        self._release_chord_with_delays(
+                            current_note_delays,
+                            release_origin=release_origin,
+                        )
+                    else:
+                        self._release_active_chord(
+                            current_chord, ctrl=self._current_chord_ctrl
+                        )
                     current_chord = None
+                    current_note_delays = {}
                 # F6 нажали посреди аккорда: аккорд доиграл и отпустился,
                 # но позицию НЕ двигаем — входим в ручной режим.
                 if self.freeze_note and self.playing and not self.restart:
@@ -3436,10 +3453,13 @@ class RobloxPianoBot(QtCore.QObject):
                 # Гарантированно отпускаем всё, чтобы не залип ни Ctrl, ни нота
                 if current_chord:
                     try:
-                        self.release_chord(current_chord)
+                        self._release_active_chord(
+                            current_chord, ctrl=self._current_chord_ctrl
+                        )
                     except Exception:
                         pass
                     current_chord = None
+                    current_note_delays = {}
                 self._release_ctrl()
                 time.sleep(0.05)
 
