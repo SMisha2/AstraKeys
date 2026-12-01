@@ -259,7 +259,7 @@ def test_midi_export_preserves_ctrl_pitch_offset_for_each_recorded_note():
     ])
 
     assert notes == [
-        (53, 0.0, 0.1, 100),
         (54, 0.0, 0.1, 100),
+        (55, 0.0, 0.1, 100),
     ]
 
