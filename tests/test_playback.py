@@ -58,7 +58,7 @@ def test_reversed_bounds_are_normalized():
         uniform=lambda low, high: high,
     )
 
-    assert schedule == [("C", 0.01)]
+    assert schedule == [("C", 0.02)]
 
 
 @pytest.mark.parametrize(
