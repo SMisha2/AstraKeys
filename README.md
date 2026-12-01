@@ -324,6 +324,16 @@ graph LR
 
 ---
 
+## 🧩 Internal structure
+
+The reusable core is separated from the desktop interface:
+
+- `astrakeys_core/notes.py` — Roblox notation parsing, note mapping, timed events and transposition helpers.
+- `astrakeys_core/recordings.py` — safe recording ZIP validation and import helpers.
+- `AstraKeys.py` — PyQt6 interface, playback orchestration, Windows keyboard/audio/MIDI adapters.
+
+The core modules use only the Python standard library and can be tested without starting the GUI.
+
 ## ⚙️ How it works
 
 ```text
