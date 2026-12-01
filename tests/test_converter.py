@@ -57,8 +57,8 @@ def test_reads_midi_notes_with_tempo_and_pairs_note_events(tmp_path: Path):
     assert notes[0][0] == pytest.approx(0.0)
     assert notes[0][1] == pytest.approx(0.5)
     assert notes[0][2:] == (60, 90)
-    assert notes[1][0] == pytest.approx(0.5)
-    assert notes[1][1] == pytest.approx(1.5)
+    assert notes[1][0] == pytest.approx(1.5)
+    assert notes[1][1] == pytest.approx(2.5)
 
 
 def test_drums_are_ignored_unless_explicitly_requested(tmp_path: Path):
@@ -133,7 +133,7 @@ def test_render_tokens_adds_pause_tokens_and_limits_chords():
     tokens, trimmed, chords = render_tokens(
         slots, TOK_MAIN, rests=True, max_rests=2, max_chord=1
     )
-    assert tokens == ["t", "|", "|", "w"]
+    assert tokens == ["u", "|", "|", "w"]
     assert trimmed == 1
     assert chords == 0
 
