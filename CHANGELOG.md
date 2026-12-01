@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased — modular core
+## Unreleased — build, release and modular core
 
 - Extract note parsing, key mapping and transposition helpers into `astrakeys_core/notes.py`.
 - Extract safe recording archive validation into `astrakeys_core/recordings.py`.
 - Extract MIDI export event conversion into `astrakeys_core/midi.py`.
 - Extract deterministic stereo synthesis into `astrakeys_core/audio.py`.
 - Add isolated unit tests for MIDI timing, legacy recording import and generated audio samples.
+- Build the Windows executable through a dedicated, repeatable PyInstaller script.
+- Stamp the EXE with the application version and product metadata shown in Windows file properties.
+- Run a self-test against the packaged EXE before the build can be published.
+- Publish a build manifest and SHA-256 checksum with every Windows build.
+- Generate the README version badge and release summary from `CURRENT_VERSION` and this changelog.
 
 ## 1.3.2
 

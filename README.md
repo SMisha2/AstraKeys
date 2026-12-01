@@ -6,7 +6,7 @@
 
 **✨ Play · Record · Edit · Export ✨**
 
-<sub>EN · [RU](README.ru.md) · [UK](README.uk.md)</sub>
+<sub>English / Русский</sub>
 
 <br><br>
 
@@ -29,7 +29,9 @@
 <br><br>
 
 <sub>
-<img src="https://img.shields.io/badge/v1.3.2-d4af37?style=flat-square&label=version&labelColor=0a0a0a" alt="Version 1.3.2">
+<!-- ASTRAKEYS:VERSION:START -->
+<img src="https://img.shields.io/badge/version-v1.3.2-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.3.2">
+<!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
 <img src="https://img.shields.io/badge/MIT-5cb85c?style=flat-square&label=license&labelColor=0a0a0a" alt="MIT license">
@@ -43,7 +45,7 @@
 
 > [!IMPORTANT]
 > **Before you download — read this:**
-> - 🔒 **No injection, no telemetry.** AstraKeys только эмулирует нажатия клавиш и работает как обычный пользователь. Ничего не отправляется на серверы.
+> - 🔒 **No injection or telemetry.** AstraKeys only emulates keyboard input. Personal songs, settings and recordings stay on your PC; the app contacts GitHub only when checking for updates or downloading a release.
 > - 🛡 **Antivirus false positive.** Сборка через PyInstaller — Windows Defender может ругаться. Инструкция в [FAQ](#-faq).
 > - ⚠️ **Use at your own risk.** Автоматизация может нарушать ToS Roblox. Используй в соло-режимах и личных проектах. Подробнее — в [Disclaimer](#-disclaimer).
 
@@ -66,14 +68,35 @@
 
 ---
 
-## 🆕 What's new in v1.3.0
+## 🆕 What's new
 
-- ⏱ **Timed format** — `{1441ms press}` для точного тайминга
-- 🪟 **Notes overlay** — живые ноты поверх игры
-- 🔄 **Auto-update** — обновления прямо из GitHub
-- 🌍 **Localization RU / EN / UK**
+<!-- ASTRAKEYS:CHANGELOG:START -->
+<p><strong>Current version: <code>v1.3.2</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
-→ Full history: [CHANGELOG.md](CHANGELOG.md)
+### 🚧 Unreleased
+
+- Extract note parsing, key mapping and transposition helpers into `astrakeys_core/notes.py`.
+- Extract safe recording archive validation into `astrakeys_core/recordings.py`.
+- Extract MIDI export event conversion into `astrakeys_core/midi.py`.
+- Extract deterministic stereo synthesis into `astrakeys_core/audio.py`.
+- Add isolated unit tests for MIDI timing, legacy recording import and generated audio samples.
+- Build the Windows executable through a dedicated, repeatable PyInstaller script.
+- Stamp the EXE with the application version and product metadata shown in Windows file properties.
+- Run a self-test against the packaged EXE before the build can be published.
+- Publish a build manifest and SHA-256 checksum with every Windows build.
+- Generate the README version badge and release summary from `CURRENT_VERSION` and this changelog.
+
+### v1.3.2
+
+- Store settings, playlists, recordings, logs, and backups in the user's AppData directory.
+- Migrate existing user data from the application directory without deleting the originals.
+- Validate recording ZIP archives before importing; reject unsafe paths and oversized archives.
+- Prevent imported recordings from overwriting existing files.
+- Fix duplicate release events and partial-chord matching in timed notation.
+- Restore the missing ampersand key mapping.
+- Restrict self-updates to packaged EXE builds and verify GitHub SHA-256 asset digests when provided.
+- Add automated regression tests and dependency manifests.
+<!-- ASTRAKEYS:CHANGELOG:END -->
 
 <br>
 
@@ -362,7 +385,7 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 
 
 
-Всё хранится рядом с приложением в JSON:
+Настройки и записи хранятся отдельно от EXE — в `%APPDATA%\\AstraKeys`. Основные файлы представлены ниже:
 
 | 📄 File | 🗂 Contents |
 |:---|:---|
@@ -398,30 +421,23 @@ python AstraKeys.py
 ```
 
 <details>
-<summary><b>🛠️ Build .exe with PyInstaller</b></summary>
+<summary><b>🛠️ Build the Windows .exe</b></summary>
 
-<br>
+Build on Windows with Python 3.11. The script creates the portable one-file executable, writes the current version into Windows file properties, runs a packaged self-test, and generates a SHA-256 checksum and build manifest.
 
 ```bat
-pip install pyinstaller
-
-pyinstaller --noconfirm --clean --onefile --windowed ^
-    --name "AstraKeys" ^
-    --icon "assets/icon.ico" ^
-    --hidden-import pynput.keyboard._win32 ^
-    --hidden-import pynput.mouse._win32 ^
-    --hidden-import sounddevice ^
-    --hidden-import mido.backends.rtmidi ^
-    --hidden-import win32gui ^
-    --hidden-import win32con ^
-    --collect-binaries sounddevice ^
-    --collect-binaries rtmidi ^
-    --collect-submodules pynput ^
-    --collect-data midiutil ^
-    AstraKeys.py
+python -m pip install -r requirements-build.txt
+python scripts/update_readme.py
+python scripts/build_windows.py
 ```
 
-Результат: `dist/AstraKeys.exe`.
+Files are written to `dist/`:
+
+- `AstraKeys.exe` — portable application
+- `AstraKeys.exe.sha256` — SHA-256 checksum
+- `AstraKeys-build.json` — build environment and verification report
+
+The same process runs in GitHub Actions. To publish a release, create a tag matching `CURRENT_VERSION`, for example `v1.3.2`. A mismatched tag is rejected by the build script.
 
 </details>
 
