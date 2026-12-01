@@ -175,7 +175,7 @@ def run() -> None:
         "--include-package=mido",
         "--include-module=mido.backends.rtmidi",
         "--include-package=midiutil",
-        "--include-package=sounddevice",
+        "--include-module=sounddevice",
         "--include-module=rtmidi",
         "--include-module=win32gui",
         "--include-module=win32con",
