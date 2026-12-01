@@ -103,8 +103,23 @@ ASSET_NAME = "AstraKeys.exe"
 
 # Keep user data outside the installation directory. This makes shortcuts and
 # launches from arbitrary working directories behave consistently.
+def _is_packaged_executable():
+    """Detect PyInstaller and Nuitka builds without misclassifying pytest.exe."""
+    if getattr(sys, "frozen", False) or globals().get("__compiled__") is not None:
+        return True
+    executable = os.path.abspath(getattr(sys, "executable", ""))
+    entry_point = os.path.abspath(sys.argv[0]) if sys.argv else ""
+    if not executable.lower().endswith(".exe") or not entry_point:
+        return False
+    try:
+        return os.path.samefile(executable, entry_point)
+    except OSError:
+        return False
+
+
+IS_PACKAGED_EXECUTABLE = _is_packaged_executable()
 APP_DIR = os.path.dirname(os.path.abspath(
-    sys.executable if getattr(sys, "frozen", False) else __file__
+    sys.executable if IS_PACKAGED_EXECUTABLE else __file__
 ))
 APP_DATA_DIR = os.path.join(
     os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
@@ -5130,7 +5145,7 @@ class BotGUI(QtWidgets.QWidget):
                 self.show_message_box(tr('update.error'), tr('update.version_unknown')); return
             if version_tuple(latest_version) <= version_tuple(CURRENT_VERSION):
                 self.show_message_box(tr('settings.update_btn'), tr('update.latest')); return
-            is_frozen = getattr(sys, "frozen", False) or sys.argv[0].lower().endswith(".exe")
+            is_frozen = IS_PACKAGED_EXECUTABLE
             if not is_frozen:
                 self.show_message_box(
                     tr('update.error'),
@@ -5237,10 +5252,10 @@ class BotGUI(QtWidgets.QWidget):
 def _run_packaged_self_test(report_path=None):
     """Check that the frozen application contains the runtime modules it needs."""
     checks = {
-        "frozen_runtime": bool(getattr(sys, "frozen", False)),
+        "frozen_runtime": IS_PACKAGED_EXECUTABLE,
         "bundle_directory": bool(
-            getattr(sys, "_MEIPASS", None)
-            and os.path.isdir(getattr(sys, "_MEIPASS", ""))
+            (getattr(sys, "_MEIPASS", None) and os.path.isdir(getattr(sys, "_MEIPASS", "")))
+            or (IS_PACKAGED_EXECUTABLE and os.path.isfile(sys.executable))
         ),
         "pyqt6": QtWidgets is not None,
         "audio_stack": HAS_AUDIO,
