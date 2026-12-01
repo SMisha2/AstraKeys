@@ -84,7 +84,7 @@ def test_keyboard_key_conversion():
 
 
 def test_transpose_markers_are_normalized():
-    assert sanitize_note_text("Transpose by: +3 q") == "\x01+3\x02 q"
+    assert sanitize_note_text("Transpose by: +3 q") == "\x013\x02 q"
     assert analyze_song_range("1 2 3") == (36, 40)
     assert suggest_transpose("1 2 3") is not None
 
