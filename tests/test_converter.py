@@ -4,9 +4,9 @@ import mido
 import pytest
 
 from astrakeys_core.converter import (
-    ConversionOptions,
     TOK_FULL,
     TOK_MAIN,
+    ConversionOptions,
     build_layout,
     convert_notes,
     fold_pitch,
