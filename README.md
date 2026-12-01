@@ -46,7 +46,7 @@
 > [!IMPORTANT]
 > **Before you download — read this:**
 > - 🔒 **No injection or telemetry.** AstraKeys only emulates keyboard input. Personal songs, settings and recordings stay on your PC; the app contacts GitHub only when checking for updates or downloading a release.
-> - 🛡 **Antivirus false positive.** Сборка через PyInstaller — Windows Defender может ругаться. Инструкция в [FAQ](#-faq).
+> - 🛡 **Security checks.** Windows may warn about a new or unsigned EXE. Download only from the official Releases page and verify its SHA-256 checksum; see [FAQ](#-faq).
 > - ⚠️ **Use at your own risk.** Автоматизация может нарушать ToS Roblox. Используй в соло-режимах и личных проектах. Подробнее — в [Disclaimer](#-disclaimer).
 
 <br>
@@ -75,12 +75,20 @@
 
 ### 🚧 Unreleased
 
+- Replace the PyInstaller one-file packer with Nuitka native compilation for the Windows x64 executable.
+- Keep the EXE self-contained and independent of the Python installation on the target computer.
+- Detect Nuitka-built applications correctly so AppData paths and self-updates continue to work.
+- Verify the packaged executable can load PyQt6, audio, MIDI, keyboard input, Windows APIs, and the modular core.
+- Add optional Authenticode signing through protected GitHub repository secrets.
+- Publish releases automatically for matching semantic-version tags after the Windows build and smoke test pass.
+- Generate a GitHub build-provenance attestation and publish the EXE, SHA-256 checksum, and build manifest.
+
 - Extract note parsing, key mapping and transposition helpers into `astrakeys_core/notes.py`.
 - Extract safe recording archive validation into `astrakeys_core/recordings.py`.
 - Extract MIDI export event conversion into `astrakeys_core/midi.py`.
 - Extract deterministic stereo synthesis into `astrakeys_core/audio.py`.
 - Add isolated unit tests for MIDI timing, legacy recording import and generated audio samples.
-- Build the Windows executable through a dedicated, repeatable PyInstaller script.
+- Build the Windows executable through a dedicated, repeatable Nuitka compiler script.
 - Stamp the EXE with the application version and product metadata shown in Windows file properties.
 - Run a self-test against the packaged EXE before the build can be published.
 - Publish a build manifest and SHA-256 checksum with every Windows build.
@@ -423,7 +431,7 @@ python AstraKeys.py
 <details>
 <summary><b>🛠️ Build the Windows .exe</b></summary>
 
-Build on Windows with Python 3.11. The script creates the portable one-file executable, writes the current version into Windows file properties, runs a packaged self-test, and generates a SHA-256 checksum and build manifest.
+Build on Windows x64 with Python 3.11 and Visual Studio 2022 C++ Build Tools. Nuitka compiles the app into a self-contained one-file executable; users do not need Python installed. The build writes version metadata, runs the packaged self-test, and creates a SHA-256 checksum, build manifest, and compilation report.
 
 ```bat
 python -m pip install -r requirements-build.txt
@@ -437,7 +445,7 @@ Files are written to `dist/`:
 - `AstraKeys.exe.sha256` — SHA-256 checksum
 - `AstraKeys-build.json` — build environment and verification report
 
-The same process runs in GitHub Actions. To publish a release, create a tag matching `CURRENT_VERSION`, for example `v1.3.2`. A mismatched tag is rejected by the build script.
+The same process runs in GitHub Actions. Push a tag matching `CURRENT_VERSION`, for example `v1.3.2`. GitHub Actions runs tests, compiles and launches the EXE in self-test mode, then automatically publishes a GitHub Release with the EXE, checksum, build manifest, and signed build-provenance attestation. A mismatched tag is rejected.
 
 </details>
 
@@ -451,11 +459,13 @@ The same process runs in GitHub Actions. To publish a release, create a tag matc
 <summary><b>🛡 Antivirus deletes AstraKeys.exe</b></summary>
 <br>
 
-PyInstaller false positive. Добавь файл в исключения:
+A new executable can receive a SmartScreen reputation warning, and antivirus vendors can occasionally report false positives for compiled applications. This build uses Nuitka instead of PyInstaller, but no compiler can guarantee zero detections.
 
-**Windows Defender → Virus & threat protection → Exclusions → Add file.**
+1. Download AstraKeys only from the [official GitHub Releases](https://github.com/SMisha2/AstraKeys/releases).
+2. Verify the file with the published `AstraKeys.exe.sha256` checksum. In PowerShell, run `Get-FileHash .\AstraKeys.exe -Algorithm SHA256` and compare the hash.
+3. Do not disable antivirus protection or add exclusions just to run an unknown file. If the warning persists, do not run it; report a suspected false positive to the security vendor.
 
-Если всё равно не запускается — собери `.exe` сам (см. блок выше) или запусти из исходников.
+The release manifest shows whether the executable was Authenticode-signed. Signing requires a trusted code-signing certificate and still does not guarantee that every security product will show no warning.
 
 </details>
 
@@ -535,7 +545,7 @@ pip install sounddevice numpy
 ## ⚠️ Known Issues
 
 - Обновления Roblox иногда ломают эмуляцию — следи за релизами.
-- Windows Defender помечает `.exe` (PyInstaller FP) — добавляй в исключения.
+- Новый неподписанный EXE может вызвать предупреждение SmartScreen или ложное срабатывание антивируса. Проверяй источник и SHA-256; не отключай защиту.
 - На ноутбуках с включённой фильтрацией клавиатуры (некоторые Logitech/HP) нажатия могут не доходить — отключи фильтр в драйвере.
 
 <br>
@@ -553,7 +563,7 @@ pip install sounddevice numpy
 <img src="https://img.shields.io/badge/sounddevice-5cb85c?style=for-the-badge&labelColor=0a0a0a" alt="sounddevice">
 <img src="https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white&labelColor=0a0a0a" alt="NumPy">
 <img src="https://img.shields.io/badge/mido-d4af37?style=for-the-badge&labelColor=0a0a0a" alt="mido">
-<img src="https://img.shields.io/badge/PyInstaller-FFD43B?style=for-the-badge&logo=python&logoColor=0a0a0a&labelColor=0a0a0a" alt="PyInstaller">
+<img src="https://img.shields.io/badge/Nuitka-FFD43B?style=for-the-badge&logo=python&logoColor=0a0a0a&labelColor=0a0a0a" alt="Nuitka">
 </p>
 
 </div>
