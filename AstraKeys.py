@@ -61,7 +61,6 @@ from astrakeys_core.playback import (
     build_note_delay_schedule,
     build_note_release_schedule,
 )
-from astrakeys_core.playback import build_note_delay_schedule
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
 from astrakeys_converter import ConverterDialog
