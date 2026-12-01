@@ -1,29 +1,31 @@
-"""Build, stamp and smoke-test the portable Windows executable."""
+"""Build, optionally sign, and smoke-test the portable Windows executable."""
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.metadata
 import json
 import os
 import platform
+import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
 
-from release_metadata import read_app_version, render_windows_version_info
+from release_metadata import read_app_version
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILE = ROOT / "AstraKeys.py"
 ICON_FILE = ROOT / "assets" / "icon.ico"
 DIST_DIR = ROOT / "dist"
-BUILD_DIR = ROOT / "build" / "pyinstaller"
-SPEC_DIR = ROOT / "build" / "spec"
-VERSION_INFO_FILE = ROOT / "build" / "AstraKeys-version-info.txt"
+BUILD_DIR = ROOT / "build" / "nuitka"
 EXE_FILE = DIST_DIR / "AstraKeys.exe"
 BUILD_INFO_FILE = DIST_DIR / "AstraKeys-build.json"
 CHECKSUM_FILE = DIST_DIR / "AstraKeys.exe.sha256"
-EXPECTED_PYINSTALLER = "6.22.3"
+COMPILATION_REPORT = BUILD_DIR / "nuitka-compilation-report.xml"
+EXPECTED_NUITKA = "4.4"
 
 
 def sha256_file(path: Path) -> str:
@@ -34,12 +36,94 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def find_signtool() -> Path:
+    candidates: list[Path] = []
+    program_files_x86 = os.environ.get("ProgramFiles(x86)")
+    if program_files_x86:
+        kits_bin = Path(program_files_x86) / "Windows Kits" / "10" / "bin"
+        if kits_bin.is_dir():
+            candidates = sorted(
+                kits_bin.glob("*/x64/signtool.exe"),
+                key=lambda path: path.parent.parent.name,
+                reverse=True,
+            )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    on_path = shutil.which("signtool.exe") or shutil.which("signtool")
+    if on_path:
+        return Path(on_path)
+    raise SystemExit(
+        "A signing certificate was supplied, but signtool.exe was not found. "
+        "Install the Windows SDK or remove the signing secrets."
+    )
+
+
+def sign_executable(exe_file: Path) -> bool:
+    """Sign only when a trusted PFX certificate is explicitly configured in CI."""
+    encoded_certificate = os.environ.get("ASTRAKEYS_SIGNING_PFX_BASE64", "").strip()
+    certificate_password = os.environ.get("ASTRAKEYS_SIGNING_PFX_PASSWORD", "")
+
+    if not encoded_certificate and not certificate_password:
+        print("Authenticode signing: skipped (no signing certificate configured).")
+        return False
+    if not encoded_certificate or not certificate_password:
+        raise SystemExit(
+            "Both ASTRAKEYS_SIGNING_PFX_BASE64 and "
+            "ASTRAKEYS_SIGNING_PFX_PASSWORD must be configured."
+        )
+
+    try:
+        certificate_bytes = base64.b64decode(encoded_certificate, validate=True)
+    except ValueError as exc:
+        raise SystemExit("The signing certificate secret is not valid base64.") from exc
+
+    certificate_file = BUILD_DIR / "release-signing.pfx"
+    certificate_file.write_bytes(certificate_bytes)
+    signtool = find_signtool()
+    try:
+        subprocess.run(
+            [
+                str(signtool),
+                "sign",
+                "/fd",
+                "SHA256",
+                "/tr",
+                "http://timestamp.digicert.com",
+                "/td",
+                "SHA256",
+                "/f",
+                str(certificate_file),
+                "/p",
+                certificate_password,
+                str(exe_file),
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+        subprocess.run(
+            [str(signtool), "verify", "/pa", "/v", str(exe_file)],
+            cwd=ROOT,
+            check=True,
+        )
+    finally:
+        certificate_file.unlink(missing_ok=True)
+
+    print("Authenticode signing: verified.")
+    return True
+
+
 def run() -> None:
     if sys.platform != "win32":
         raise SystemExit(
             "A Windows executable must be built on Windows. "
-            "Run this script on Windows or use the GitHub Actions build workflow."
+            "Run this script on Windows or use the GitHub Actions workflow."
         )
+    if struct.calcsize("P") != 8 or platform.machine().lower() not in {
+        "amd64",
+        "x86_64",
+    }:
+        raise SystemExit("The release build requires 64-bit x86 Python on Windows.")
 
     version = read_app_version(APP_FILE)
     tag_name = os.environ.get("GITHUB_REF_NAME", "")
@@ -49,12 +133,12 @@ def run() -> None:
         )
 
     try:
-        pyinstaller_version = importlib.metadata.version("pyinstaller")
+        nuitka_version = importlib.metadata.version("Nuitka")
     except importlib.metadata.PackageNotFoundError as exc:
-        raise SystemExit("PyInstaller is missing. Install requirements-build.txt.") from exc
-    if pyinstaller_version != EXPECTED_PYINSTALLER:
+        raise SystemExit("Nuitka is missing. Install requirements-build.txt.") from exc
+    if nuitka_version != EXPECTED_NUITKA:
         raise SystemExit(
-            f"Expected PyInstaller {EXPECTED_PYINSTALLER}, got {pyinstaller_version}."
+            f"Expected Nuitka {EXPECTED_NUITKA}, got {nuitka_version}."
         )
 
     if not APP_FILE.is_file():
@@ -62,72 +146,52 @@ def run() -> None:
     if not ICON_FILE.is_file():
         raise SystemExit(f"Application icon not found: {ICON_FILE}")
 
+    # Start clean so a stale binary can never pass the post-build checks.
+    shutil.rmtree(DIST_DIR, ignore_errors=True)
+    shutil.rmtree(BUILD_DIR, ignore_errors=True)
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    SPEC_DIR.mkdir(parents=True, exist_ok=True)
-    VERSION_INFO_FILE.parent.mkdir(parents=True, exist_ok=True)
-    VERSION_INFO_FILE.write_text(
-        render_windows_version_info(version), encoding="utf-8", newline="\n"
-    )
-
-    # Remove a previous build first so an old EXE can never pass the post-build checks.
-    for stale_file in (EXE_FILE, BUILD_INFO_FILE, CHECKSUM_FILE):
-        stale_file.unlink(missing_ok=True)
 
     command = [
         sys.executable,
         "-m",
-        "PyInstaller",
-        "--noconfirm",
-        "--clean",
-        "--onefile",
-        "--windowed",
-        "--name",
-        "AstraKeys",
-        "--icon",
-        str(ICON_FILE),
-        "--version-file",
-        str(VERSION_INFO_FILE),
-        "--distpath",
-        str(DIST_DIR),
-        "--workpath",
-        str(BUILD_DIR),
-        "--specpath",
-        str(SPEC_DIR),
-        "--hidden-import",
-        "pynput.keyboard._win32",
-        "--hidden-import",
-        "pynput.mouse._win32",
-        "--hidden-import",
-        "mido.backends.rtmidi",
-        "--hidden-import",
-        "rtmidi",
-        "--hidden-import",
-        "win32gui",
-        "--hidden-import",
-        "win32con",
-        "--hidden-import",
-        "win32api",
-        "--hidden-import",
-        "win32timezone",
-        "--collect-submodules",
-        "pynput",
-        "--collect-submodules",
-        "mido.backends",
-        "--collect-all",
-        "sounddevice",
-        "--collect-all",
-        "rtmidi",
-        "--collect-data",
-        "midiutil",
+        "nuitka",
+        "--mode=onefile",
+        "--enable-plugin=pyqt6",
+        "--msvc=latest",
+        "--assume-yes-for-downloads",
+        "--windows-console-mode=disable",
+        f"--windows-icon-from-ico={ICON_FILE}",
+        "--windows-company-name=AstraKeys",
+        "--windows-product-name=AstraKeys",
+        "--windows-file-description=AstraKeys desktop piano player",
+        f"--windows-file-version={version}",
+        f"--windows-product-version={version}",
+        f"--output-dir={DIST_DIR}",
+        f"--report={COMPILATION_REPORT}",
+        "--include-package=pynput",
+        "--include-module=pynput.keyboard._win32",
+        "--include-module=pynput.mouse._win32",
+        "--include-package=mido",
+        "--include-module=mido.backends.rtmidi",
+        "--include-package=midiutil",
+        "--include-package=sounddevice",
+        "--include-package-data=sounddevice",
+        "--include-module=rtmidi",
+        "--include-module=win32gui",
+        "--include-module=win32con",
+        "--include-module=win32api",
+        "--include-module=win32timezone",
+        "--include-package-data=certifi",
         str(APP_FILE),
     ]
 
-    print(f"Building AstraKeys v{version} with PyInstaller {pyinstaller_version}...")
+    print(f"Building AstraKeys v{version} with Nuitka {nuitka_version}...")
+    print("Target: Windows x64, self-contained one-file executable.")
     subprocess.run(command, cwd=ROOT, check=True)
 
     if not EXE_FILE.is_file():
-        raise SystemExit("PyInstaller finished without producing dist/AstraKeys.exe.")
+        raise SystemExit("Nuitka finished without producing dist/AstraKeys.exe.")
     with EXE_FILE.open("rb") as stream:
         if stream.read(2) != b"MZ":
             raise SystemExit("The generated file does not have a Windows PE header.")
@@ -135,7 +199,7 @@ def run() -> None:
     if size_bytes < 1024 * 1024:
         raise SystemExit(f"The generated EXE is suspiciously small ({size_bytes} bytes).")
 
-    report_file = ROOT / "build" / "packaged-self-test.json"
+    report_file = BUILD_DIR / "packaged-self-test.json"
     report_file.unlink(missing_ok=True)
     print("Running the packaged executable self-test...")
     result = subprocess.run(
@@ -146,10 +210,10 @@ def run() -> None:
             str(report_file),
         ],
         cwd=ROOT,
-        timeout=120,
+        timeout=240,
         check=False,
     )
-    report = {}
+    report: dict = {}
     if report_file.is_file():
         try:
             report = json.loads(report_file.read_text(encoding="utf-8"))
@@ -159,18 +223,25 @@ def run() -> None:
         details = json.dumps(report, ensure_ascii=False, indent=2)
         raise SystemExit(
             "Packaged EXE self-test failed.\n"
-            f"Exit code: {result.returncode}\n{details or 'No self-test report was created.'}"
+            f"Exit code: {result.returncode}\n"
+            f"{details or 'No self-test report was created.'}"
         )
 
+    # Sign before calculating the public checksum and release manifest.
+    signed = sign_executable(EXE_FILE)
     digest = sha256_file(EXE_FILE)
     build_info = {
         "application": "AstraKeys",
         "version": version,
         "file": EXE_FILE.name,
-        "platform": platform.platform(),
+        "target": "windows-x64",
         "architecture": platform.machine(),
-        "python": platform.python_version(),
-        "pyinstaller": pyinstaller_version,
+        "operating_system": platform.platform(),
+        "python_build_runtime": platform.python_version(),
+        "compiler": "Nuitka",
+        "nuitka_version": nuitka_version,
+        "build_mode": "onefile",
+        "authenticode_signed": signed,
         "size_bytes": size_bytes,
         "sha256": digest,
         "self_test": report,
@@ -187,6 +258,7 @@ def run() -> None:
     print(f"Build completed: {EXE_FILE}")
     print(f"Version: {version}")
     print(f"Size: {size_bytes:,} bytes")
+    print(f"Authenticode signed: {signed}")
     print(f"SHA-256: {digest}")
 
 
