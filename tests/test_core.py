@@ -215,6 +215,9 @@ def test_application_module_imports_without_starting_gui():
     assert AstraKeys.IS_PACKAGED_EXECUTABLE is False
     assert callable(AstraKeys.parse_timed_note_text)
     assert callable(AstraKeys.recording_events_to_midi_notes)
+    assert callable(AstraKeys.convert_notes)
+    from astrakeys_converter import ConverterDialog
+    assert ConverterDialog.__name__ == "ConverterDialog"
 
 
 def test_midi_export_writes_a_readable_standard_midi_file(tmp_path):
