@@ -16,7 +16,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.11.9"
 
       - name: Install dependencies
         run: |
@@ -24,12 +24,16 @@ jobs:
           pip install -r requirements-dev.txt
         shell: cmd
 
-      - name: Compile Python sources
-        run: python -m compileall -q AstraKeys.py astrakeys_core tests
+      - name: Verify README metadata
+        run: python scripts/update_readme.py --check
         shell: cmd
 
-      - name: Lint reusable core
-        run: ruff check astrakeys_core tests
+      - name: Compile Python sources
+        run: python -m compileall -q AstraKeys.py astrakeys_core scripts tests
+        shell: cmd
+
+      - name: Lint reusable core and release tools
+        run: ruff check astrakeys_core scripts tests
         shell: cmd
 
       - name: Run tests
