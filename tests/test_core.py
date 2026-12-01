@@ -21,6 +21,7 @@ from astrakeys_core.recordings import (
     _read_recordings_archive,
 )
 
+
 def test_timed_format_emits_explicit_release_only_once():
     events = parse_timed_note_text("q {0ms press} q {300ms release}")
     assert events is not None
