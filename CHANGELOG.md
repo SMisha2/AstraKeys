@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — modular core
+
+- Extract note parsing, key mapping and transposition helpers into `astrakeys_core/notes.py`.
+- Extract safe recording archive validation into `astrakeys_core/recordings.py`.
+- Extract MIDI export event conversion into `astrakeys_core/midi.py`.
+- Extract deterministic stereo synthesis into `astrakeys_core/audio.py`.
+- Add isolated unit tests for MIDI timing, legacy recording import and generated audio samples.
+
 ## 1.3.2
 
 - Store settings, playlists, recordings, logs, and backups in the user's AppData directory.
