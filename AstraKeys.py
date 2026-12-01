@@ -37,6 +37,8 @@ from astrakeys_core.notes import (
     SHARP_ALIASES,
     SHIFT_SYMBOL_MAP,
     TIMED_MARKER,
+    TIMED_NOTE_RE,
+    TRANSPOSE_RE,
     TRANSPOSE_END,
     TRANSPOSE_START,
     analyze_song_range,
