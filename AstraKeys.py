@@ -57,6 +57,7 @@ from astrakeys_core.recordings import (
     _safe_archive_filename,
 )
 from astrakeys_core.midi import recording_events_to_midi_notes
+from astrakeys_core.playback import build_note_delay_schedule
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
 from astrakeys_converter import ConverterDialog
@@ -2271,12 +2272,13 @@ class RobloxPianoBot(QtCore.QObject):
         return random.uniform(self.min_note_delay, self.max_note_delay) / 1000.0
 
     def _wait_until(self, deadline, cancel_fn=None):
+        """Wait for a deadline; return False when playback is cancelled."""
         while True:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
-                return
+                return True
             if cancel_fn and cancel_fn():
-                return
+                return False
             if remaining > 0.05:
                 time.sleep(0.005)
             elif remaining > 0.01:
@@ -2345,11 +2347,9 @@ class RobloxPianoBot(QtCore.QObject):
             try:
                 if needs_shift:
                     self.keyboard.press(Key.shift)
-                    time.sleep(0.0001)
                 self.keyboard.press(base_key)
                 self.active_keys[key] = True
                 if needs_shift:
-                    time.sleep(0.0001)
                     self.keyboard.release(Key.shift)
             except Exception as e:
                 logger.error(f"Press error: {e}")
@@ -2390,52 +2390,117 @@ class RobloxPianoBot(QtCore.QObject):
                 logger.error(f"Press error: {e}")
 
     def _press_chord(self, keys):
-        """
-        Нажимает все ноты аккорда.
-        • Все чёрные ноты — под ОДНИМ зажатым Shift (без per-note циклов).
-        • В mode 2 — случайная задержка 1-8 мс между нотами и случайный порядок,
-            чтобы аккорд звучал «по-человечески», а не детерминированно.
-        """
+        """Press a group immediately, without artificial timing gaps."""
         if not keys:
             return
         whites, blacks = [], []
-        for k in keys:
-            if not k or len(k) != 1:
+        for key in keys:
+            if not key or len(key) != 1:
                 continue
-            _, ns = get_keyboard_parts(k)
-            if ns:
-                blacks.append(k)
-            else:
-                whites.append(k)
+            _, needs_shift = get_keyboard_parts(key)
+            (blacks if needs_shift else whites).append(key)
 
-        humanize = (self.mode == 2 and len(keys) > 1)
+        for key in whites:
+            self._press_key_raw(key)
 
-        if humanize:
-            random.shuffle(whites)
-            random.shuffle(blacks)
-
-        # Белые — сразу, друг за другом
-        for i, k in enumerate(whites):
-            self._press_key_raw(k)
-            if humanize and i < len(whites) - 1:
-                time.sleep(random.uniform(0.001, 0.008))
-
-        # Чёрные — под общим Shift
         if blacks and self.keyboard:
             try:
                 self.keyboard.press(Key.shift)
-                time.sleep(0.0005)
-            except Exception as e:
-                logger.error(f"Shift press error: {e}")
-            for i, k in enumerate(blacks):
-                self._press_key_raw(k)
-                if humanize and i < len(blacks) - 1:
-                    time.sleep(random.uniform(0.001, 0.008))
+            except Exception as exc:
+                logger.error(f"Shift press error: {exc}")
+            for key in blacks:
+                self._press_key_raw(key)
             try:
-                time.sleep(0.0005)
                 self.keyboard.release(Key.shift)
             except Exception:
                 pass
+        else:
+            for key in blacks:
+                self._press_key_raw(key)
+
+    def _press_chord_with_delays(
+        self, no_ctrl, with_ctrl, delay_scale=1.0, cancel_fn=None
+    ):
+        """Press every chord note at its own randomized start offset."""
+        notes = [
+            *((key, False) for key in no_ctrl if isinstance(key, str) and len(key) == 1),
+            *((key, True) for key in with_ctrl if isinstance(key, str) and len(key) == 1),
+        ]
+        schedule = build_note_delay_schedule(
+            notes,
+            self.min_note_delay,
+            self.max_note_delay,
+            scale=delay_scale,
+        )
+        if not schedule:
+            return True
+
+        should_cancel = cancel_fn or (
+            lambda: not self.playing or self.restart
+            or self.freeze_note or self._force_release_all
+        )
+        started_at = time.perf_counter()
+        pressed = []
+
+        for (key, needs_ctrl), offset in schedule:
+            if offset > 0 and not self._wait_until(
+                started_at + offset, should_cancel
+            ):
+                break
+            if should_cancel():
+                break
+
+            if needs_ctrl:
+                if self.keyboard:
+                    try:
+                        self.keyboard.press(Key.ctrl_l)
+                        self._ctrl_active = True
+                    except Exception as exc:
+                        logger.error(f"Ctrl press error: {exc}")
+                        self._ctrl_active = False
+                else:
+                    self._ctrl_active = True
+            else:
+                self._release_ctrl()
+
+            self.press_key(key)
+            pressed.append(key)
+            if needs_ctrl:
+                self._release_ctrl()
+
+        self._release_ctrl()
+        if len(pressed) != len(schedule):
+            for key in reversed(pressed):
+                self.release_key(key)
+            return False
+        return True
+
+    def _press_chord_groups(
+        self, no_ctrl, with_ctrl, delay_scale=1.0, cancel_fn=None
+    ):
+        """Use one timing origin for all chord notes in delay mode."""
+        if self.mode == 2:
+            return self._press_chord_with_delays(
+                no_ctrl, with_ctrl, delay_scale=delay_scale,
+                cancel_fn=cancel_fn,
+            )
+
+        if no_ctrl:
+            self._press_chord(no_ctrl)
+        if with_ctrl:
+            if self.keyboard:
+                try:
+                    self.keyboard.press(Key.ctrl_l)
+                    self._ctrl_active = True
+                    logger.info(f"CTRL↓ for '{''.join(with_ctrl)}'")
+                except Exception as exc:
+                    logger.error(f"Ctrl press error: {exc}")
+                    self._ctrl_active = False
+            else:
+                self._ctrl_active = True
+            self._press_chord(with_ctrl)
+            self._release_ctrl()
+        return True
 
     def release_key(self, key):
         if not key or not isinstance(key, str) or len(key) != 1:
@@ -2554,22 +2619,13 @@ class RobloxPianoBot(QtCore.QObject):
             if self.hold_star and not _was_holding:
                 # фронт: педаль только что нажата
                 self._record_event(chord, "press", ctrl=bool(with_ctrl))
-                if no_ctrl:
-                    self._press_chord(no_ctrl)
-                if with_ctrl:
-                    if self.keyboard:
-                        if no_ctrl:
-                            time.sleep(0.01)
-                        try:
-                            self.keyboard.press(Key.ctrl_l)
-                            self._ctrl_active = True
-                        except Exception:
-                            self._ctrl_active = False
-                    else:
-                        self._ctrl_active = True
-                    self._press_chord(with_ctrl)
-                    self._release_ctrl()
-                _active = True
+                _active = self._press_chord_groups(
+                    no_ctrl,
+                    with_ctrl,
+                    cancel_fn=lambda: (
+                        not self.playing or self.restart or not self.hold_star
+                    ),
+                )
             elif not self.hold_star and _was_holding and _active:
                 # тыл: педаль отпущена → отпускаем аккорд
                 self._record_event(chord, "release", ctrl=bool(with_ctrl))
@@ -3077,6 +3133,7 @@ class RobloxPianoBot(QtCore.QObject):
     def play_song(self):
         time.sleep(0.5)
         current_chord = None
+        after_pedal_release = False
         while True:
             try:
                 if self.song.startswith(TIMED_MARKER):
@@ -3096,6 +3153,7 @@ class RobloxPianoBot(QtCore.QObject):
                     self.overlay_window.update_notes(self.song, self.note_index)
                 if self.restart:
                     self.restart = False
+                    after_pedal_release = False
                     self.note_index = 0
                     self.frozen_note_index = 0
                     self.progress = 0
@@ -3226,72 +3284,49 @@ class RobloxPianoBot(QtCore.QObject):
                     self.note_index = next_idx
                     continue
 
-                # Humanize: случайная задержка ПЕРЕД нажатием ноты.
-                # Отменяется по freeze — иначе аккорд успеет нажаться,
-                # пока пользователь жмёт F6.
-                if self.mode == 2 and self.playing:
-                    _pre = self.get_random_delay()
-                    if _pre > 0:
-                        self._wait_until(
-                            time.perf_counter() + _pre,
-                            lambda: (not self.playing) or self.restart
-                                    or self.hold_star,
-                        )
-
-
                 # F6: не начинаем новый аккорд автоматически,
                 # но даём играть его вручную через педаль.
                 if self.freeze_note and self.playing and not self.restart:
                     self._frozen_loop(chord, no_ctrl, with_ctrl)
-                    continue    
+                    continue
+
                 self._record_event(chord, "press", ctrl=bool(with_ctrl))
                 self._current_chord_ctrl = bool(with_ctrl)
-
-                # ── Волна 1: ноты без Ctrl ──
-                if no_ctrl:
-                    self._press_chord(no_ctrl)
-
-                # ── Волна 2: Ctrl↓ → пауза → ноты с Ctrl → Ctrl↑ ──
-                if with_ctrl:
-                    if self.keyboard:
-                        if no_ctrl:
-                            time.sleep(0.01)
-                        try:
-                            self.keyboard.press(Key.ctrl_l)
-                            self._ctrl_active = True
-                            logger.info(f"CTRL↓ for '{''.join(with_ctrl)}'")
-                        except Exception as e:
-                            logger.error(f"Ctrl press error: {e}")
-                            self._ctrl_active = False
-                    else:
-                        # нет keyboard — но MIDI/audio должны получить sharp
-                        self._ctrl_active = True
-                    self._press_chord(with_ctrl)
-                    if self._ctrl_active:
-                        logger.info("CTRL↑ (right after press)")
-                    self._release_ctrl()
-
+                delay_scale = 0.5 if after_pedal_release else 1.0
+                if not self._press_chord_groups(
+                    no_ctrl, with_ctrl, delay_scale=delay_scale
+                ):
+                    if self.freeze_note and self.playing and not self.restart:
+                        self._frozen_loop(chord, no_ctrl, with_ctrl)
+                    elif self._force_release_all:
+                        self._force_release_all = False
+                        after_pedal_release = True
+                        self.note_index = next_idx
+                        if self.song:
+                            self.progress = int(self.note_index * 100 / len(self.song))
+                        self._gui_update()
+                    continue
+                after_pedal_release = False
                 current_chord = chord
 
-                # Педаль была отпущена до или во время нажатия —
-                # даём ноте прозвучать хотя бы 20 мс (иначе короткий
-                # тап педали вообще не регистрируется в ОС), затем отпускаем.
+                # Если педаль отпустили во время нажатия, не добавляем
+                # искусственную выдержку: сразу освобождаем активные клавиши.
                 if self._force_release_all:
-                    time.sleep(0.02)
-                    for _k in current_chord:
-                        self.release_key(_k)
+                    for _key in current_chord:
+                        self.release_key(_key)
                     current_chord = None
                     self.note_index = next_idx
                     self._force_release_all = False
+                    after_pedal_release = True
                     self._gui_update()
                     continue
-                # Ctrl отпускаем сразу — питч уже зафиксирован на keydown
-                if self._ctrl_active:
-                    logger.info("CTRL↑ (right after press)")
+
                 self._release_ctrl()
 
                 if self.hold_star:
                     self._wait_pedal_release(timeout=10.0)
+                    if not self.hold_star:
+                        after_pedal_release = True
                 elif self.auto_play_no_pedal:
                     hold_seconds = self._hold_time_seconds()
                     deadline = time.perf_counter() + hold_seconds
@@ -3302,6 +3337,8 @@ class RobloxPianoBot(QtCore.QObject):
                     )
                     if self.hold_star:
                         self._wait_pedal_release(timeout=10.0)
+                        if not self.hold_star:
+                            after_pedal_release = True
 
                 if current_chord:
                     self._record_event(current_chord, "release")
@@ -3327,17 +3364,6 @@ class RobloxPianoBot(QtCore.QObject):
                     self.progress = int(self.note_index * 100 / len(self.song))
                 self._gui_update()
 
-                if (self.mode == 2 and self.playing
-                        and not self.restart and not self.freeze_note):
-                    gap = self.get_random_delay()
-                    if gap > 0:
-                        deadline = time.perf_counter() + gap
-                        self._wait_until(
-                            deadline,
-                            lambda: (not self.playing) or self.restart
-                                    or self.freeze_note,
-                        )
-                time.sleep(0.0005)
             except Exception as e:
                 logger.error(f"Main loop error: {e}")
                 # Гарантированно отпускаем всё, чтобы не залип ни Ctrl, ни нота
