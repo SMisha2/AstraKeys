@@ -8,7 +8,12 @@ from pathlib import Path
 
 from PyQt6 import QtCore, QtWidgets
 
-from astrakeys_core.converter import ConversionOptions, ConversionResult, convert_notes, read_midi
+from astrakeys_core.converter import (
+    ConversionOptions,
+    ConversionResult,
+    convert_notes,
+    read_midi,
+)
 from astrakeys_core.transcription import (
     AUDIO_EXTENSIONS,
     VIDEO_EXTENSIONS,
@@ -92,7 +97,7 @@ class _ConversionWorker(QtCore.QObject):
                 raise ValueError("В выбранном файле не найдено нот.")
             self.log.emit(f"Получено нот: {len(notes)}. Конвертирую…")
             self.completed.emit(convert_notes(notes, self.options))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - prevent a worker exception from killing the GUI process
             self.failed.emit(str(exc))
 
 
