@@ -217,8 +217,9 @@ def test_application_module_imports_without_starting_gui():
 
 
 def test_midi_export_writes_a_readable_standard_midi_file(tmp_path):
-    import AstraKeys
     from mido import MidiFile
+
+    import AstraKeys
 
     if not AstraKeys.HAS_MIDI:
         pytest.skip("midiutil is not installed")
