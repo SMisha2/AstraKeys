@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from astrakeys_core.notes import TRANSPOSE_END, TRANSPOSE_START
-from astrakeys_core.vp_sheets import _plain_text, extract_vp_sheet_candidates
+from astrakeys_core.vp_sheets import (
+    _plain_text,
+    extract_vp_sheet_candidates,
+    normalize_vp_sheet_notes,
+)
 
 
 def test_selected_text_is_importable():
@@ -222,3 +226,19 @@ def test_transpose_aliases_with_trans_substring_are_detected():
         assert candidates[0][1].startswith(
             f"{TRANSPOSE_START}{expected}{TRANSPOSE_END}"
         ), instruction
+
+
+
+def test_clipboard_normalizer_preserves_transpose_instructions():
+    notes = normalize_vp_sheet_notes("trans: -3\nq w e r t y u i o p")
+
+    assert notes == f"{TRANSPOSE_START}-3{TRANSPOSE_END} q w e r t y u i o p"
+
+
+def test_clipboard_normalizer_can_remove_title_and_detect_transpose():
+    notes = normalize_vp_sheet_notes(
+        "Clair de Lune\ntranspose: +2\nq w e r t y u i o p",
+        title="Clair de Lune",
+    )
+
+    assert notes == f"{TRANSPOSE_START}2{TRANSPOSE_END} q w e r t y u i o p"
