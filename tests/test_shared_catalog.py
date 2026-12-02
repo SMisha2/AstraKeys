@@ -17,7 +17,7 @@ def test_parse_catalog_payload_keeps_valid_songs_and_deduplicates():
         "songs": [
             {"name": "Theme", "content": "q w e r t y"},
             {"name": "Duplicate", "content": "q w e r t y"},
-            {"name": "Invalid", "content": "not a piano sheet"},
+            {"name": "Invalid", "content": "🎹🎼🎵"},
         ],
     })
 
@@ -57,7 +57,7 @@ def test_submission_url_prefills_issue_and_rights_confirmation():
 
 def test_submission_url_rejects_invalid_notes():
     with pytest.raises(ValueError, match="valid"):
-        build_catalog_submission_url("Bad", "just plain words")
+        build_catalog_submission_url("Bad", "🎹🎼🎵")
 
 
 def test_submission_url_limits_long_notes():
