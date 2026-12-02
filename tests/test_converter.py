@@ -389,3 +389,64 @@ def test_convert_midi_file_uses_sustain_option(tmp_path: Path):
     events = parse_timed_note_text(result.text)
     assert events is not None
     assert max(event["time"] for event in events) == pytest.approx(0.5)
+
+
+
+def test_all_notes_off_respects_held_sustain_pedal(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", control=64, value=127, time=0),
+        mido.Message("note_on", note=60, velocity=100, time=0),
+        mido.Message("control_change", control=123, value=0, time=240),
+        mido.Message("control_change", control=64, value=0, time=240),
+    ])
+    path = tmp_path / "all-notes-off-sustain.mid"
+    midi.save(path)
+
+    legacy = read_midi(path)
+    sustained = read_midi(path, respect_sustain=True)
+
+    assert legacy[0][1] == pytest.approx(0.25)
+    assert sustained[0][1] == pytest.approx(0.5)
+
+
+def test_all_sound_off_closes_sustained_notes_immediately(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", control=64, value=127, time=0),
+        mido.Message("note_on", note=60, velocity=100, time=0),
+        mido.Message("note_off", note=60, velocity=0, time=240),
+        mido.Message("control_change", control=120, value=0, time=240),
+        mido.Message("control_change", control=64, value=0, time=240),
+    ])
+    path = tmp_path / "all-sound-off.mid"
+    midi.save(path)
+
+    notes = read_midi(path, respect_sustain=True)
+
+    assert len(notes) == 1
+    assert notes[0][1] == pytest.approx(0.5)
+
+
+def test_reset_all_controllers_releases_sustain_held_notes(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", control=64, value=127, time=0),
+        mido.Message("note_on", note=60, velocity=100, time=0),
+        mido.Message("note_off", note=60, velocity=0, time=240),
+        mido.Message("control_change", control=121, value=0, time=240),
+        mido.Message("control_change", control=64, value=0, time=240),
+    ])
+    path = tmp_path / "reset-controllers.mid"
+    midi.save(path)
+
+    notes = read_midi(path, respect_sustain=True)
+
+    assert len(notes) == 1
+    assert notes[0][1] == pytest.approx(0.5)
