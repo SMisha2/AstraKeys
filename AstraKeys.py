@@ -4602,6 +4602,151 @@ class _SharedCatalogWorker(QtCore.QObject):
             self.completed.emit([], str(exc))
 
 
+class _ReleaseCatalogWorker(QtCore.QObject):
+    completed = QtCore.pyqtSignal(object, str)
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        try:
+            self.completed.emit(fetch_release_catalog(), "")
+        except Exception as exc:  # noqa: BLE001 - return network/API errors to the UI
+            self.completed.emit([], str(exc))
+
+
+class _UpdateDownloadWorker(QtCore.QObject):
+    progress = QtCore.pyqtSignal(int)
+    completed = QtCore.pyqtSignal(bool, str, str, str)
+
+    def __init__(self, release, flavor):
+        super().__init__()
+        self.release = release
+        self.flavor = flavor
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        temporary_path = ""
+        try:
+            variant = self.release["variants"][self.flavor]
+            filename = variant["filename"]
+            install_dir = os.path.dirname(os.path.abspath(sys.argv[0]))
+            temporary_path = os.path.join(
+                install_dir,
+                f".AstraKeys-{self.flavor}-{os.getpid()}-update.exe",
+            )
+
+            def report_progress(value):
+                self.progress.emit(max(0, min(95, int(value * 0.95))))
+
+            ok, error = download_asset_to_file(
+                variant["url"],
+                temporary_path,
+                progress_callback=report_progress,
+            )
+            if not ok:
+                raise RuntimeError(error or "Could not download the update.")
+
+            checksum_response = requests.get(
+                variant["checksum_url"],
+                timeout=20,
+                headers={"User-Agent": "AstraKeys-updater"},
+            )
+            checksum_response.raise_for_status()
+            expected_digest = parse_checksum_file(
+                checksum_response.text,
+                filename,
+            )
+            actual_digest = sha256_file(temporary_path)
+            if actual_digest != expected_digest:
+                raise RuntimeError(
+                    "The downloaded update failed SHA-256 verification."
+                )
+
+            published_digest = variant.get("digest", "")
+            if published_digest.startswith("sha256:"):
+                published_digest = published_digest.split(":", 1)[1]
+                if actual_digest != published_digest:
+                    raise RuntimeError(
+                        "The GitHub asset digest does not match the downloaded file."
+                    )
+
+            self.progress.emit(100)
+            self.completed.emit(True, temporary_path, filename, "")
+        except Exception as exc:  # noqa: BLE001 - report the failure to the UI
+            if temporary_path and os.path.exists(temporary_path):
+                try:
+                    os.remove(temporary_path)
+                except OSError:
+                    pass
+            self.completed.emit(False, "", "", str(exc))
+
+
+class UpdateSelectionDialog(QtWidgets.QDialog):
+    """Let a user choose a stable release and the Full/Lite edition."""
+
+    def __init__(self, releases, current_flavor, parent=None):
+        super().__init__(parent)
+        self.releases = list(releases)
+        self.current_flavor = current_flavor if current_flavor in UPDATE_FLAVORS else "full"
+        self.setWindowTitle(tr("update.choose_title"))
+        self.setMinimumWidth(420)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        form = QtWidgets.QFormLayout()
+        self.version_combo = QtWidgets.QComboBox()
+        for release in self.releases:
+            published = str(release.get("published_at") or "")[:10]
+            label = f"v{release['version']}"
+            if published:
+                label += f"  ·  {published}"
+            self.version_combo.addItem(label, release)
+        self.flavor_combo = QtWidgets.QComboBox()
+        form.addRow(tr("update.choose_version"), self.version_combo)
+        form.addRow(tr("update.choose_edition"), self.flavor_combo)
+        layout.addLayout(form)
+
+        self.note_label = QtWidgets.QLabel()
+        self.note_label.setWordWrap(True)
+        self.note_label.setObjectName("status_normal")
+        layout.addWidget(self.note_label)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        self.version_combo.currentIndexChanged.connect(self._sync_editions)
+        self._sync_editions()
+
+    def _sync_editions(self):
+        release = self.version_combo.currentData()
+        self.flavor_combo.clear()
+        if not release:
+            self.note_label.setText(tr("update.no_compatible"))
+            return
+        variants = release.get("variants", {})
+        for flavor in UPDATE_FLAVORS:
+            if flavor not in variants:
+                continue
+            label = tr("update.full") if flavor == "full" else tr("update.lite")
+            self.flavor_combo.addItem(label, flavor)
+        preferred_index = self.flavor_combo.findData(self.current_flavor)
+        if preferred_index >= 0:
+            self.flavor_combo.setCurrentIndex(preferred_index)
+        self.note_label.setText(
+            tr("update.selected_edition", version=release["version"])
+        )
+
+    def selected_update(self):
+        release = self.version_combo.currentData()
+        flavor = self.flavor_combo.currentData()
+        if not release or flavor not in release.get("variants", {}):
+            return None, None
+        return release, flavor
+
+
 class VPSheetsBrowserDialog(QtWidgets.QDialog):
     """Embedded official VP Sheets browser with a safe import-to-local action."""
 
