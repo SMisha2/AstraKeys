@@ -2069,6 +2069,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.game_mistake_percent = 0
         self._mistake_key_map = {}
         self._mistake_key_ref_counts = {}
+        self._mistake_stale_releases = {}
         self._mistake_lock = threading.RLock()
         self.min_note_delay = 0
         self.max_note_delay = 10
@@ -2690,6 +2691,13 @@ class RobloxPianoBot(QtCore.QObject):
         if not key or not isinstance(key, str) or len(key) != 1:
             return
         with self._mistake_lock:
+            stale_releases = self._mistake_stale_releases.get(key, 0)
+            if stale_releases:
+                if stale_releases == 1:
+                    self._mistake_stale_releases.pop(key, None)
+                else:
+                    self._mistake_stale_releases[key] = stale_releases - 1
+                return
             targets = self._mistake_key_map.pop(key, (key,))
             for target in targets:
                 references = self._mistake_key_ref_counts.get(target, 0)
@@ -2758,6 +2766,7 @@ class RobloxPianoBot(QtCore.QObject):
         with self._mistake_lock:
             self._mistake_key_map.clear()
             self._mistake_key_ref_counts.clear()
+            self._mistake_stale_releases.clear()
         with self.lock:
             for k in list(self.active_keys.keys()):
                 if self.active_keys.get(k, False) and self.keyboard:
@@ -2884,6 +2893,13 @@ class RobloxPianoBot(QtCore.QObject):
             except Exception:
                 pass
         self._ctrl_active = False
+        with self._mistake_lock:
+            for source_key in self._mistake_key_map:
+                self._mistake_stale_releases[source_key] = (
+                    self._mistake_stale_releases.get(source_key, 0) + 1
+                )
+            self._mistake_key_map.clear()
+            self._mistake_key_ref_counts.clear()
         with self.lock:
             for k in list(self.active_keys.keys()):
                 if self.active_keys.get(k, False) and self.keyboard:
