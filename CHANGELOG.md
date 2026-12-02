@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.5
+
+- Add a public, shared community song catalogue with on-demand refresh and search.
+- Allow users to submit local songs for review; only maintainer-approved, rights-confirmed submissions are published.
+- Keep local playlists isolated from the shared catalogue and preserve VP Sheets search/import.
+
+
 ## 1.4.4
 
 - Release build for AstraKeys v1.4.4.
