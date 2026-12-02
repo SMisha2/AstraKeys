@@ -7,15 +7,15 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from astrakeys_core.notes import TIMED_MARKER, sanitize_note_text  # noqa: E402
-from astrakeys_core.shared_catalog import (  # noqa: E402
+from astrakeys_core.notes import TIMED_MARKER, sanitize_note_text
+from astrakeys_core.shared_catalog import (
     MAX_CATALOG_BYTES,
     RIGHTS_CONFIRMATION,
 )
@@ -55,7 +55,7 @@ def parse_submission_event(event: dict[str, Any]) -> dict[str, str]:
     issue = event.get("issue")
     comment = event.get("comment")
     if not isinstance(issue, dict) or not isinstance(comment, dict):
-        raise ValueError("Missing GitHub issue event data.")
+        raise TypeError("Missing GitHub issue event data.")
     if issue.get("pull_request"):
         raise ValueError("Pull requests cannot be used for song submissions.")
     if comment.get("author_association") not in ALLOWED_APPROVERS:
@@ -88,7 +88,7 @@ def parse_submission_event(event: dict[str, Any]) -> dict[str, str]:
         "content": notes,
         "author": author,
         "source": source,
-        "published_at": datetime.now(timezone.utc).isoformat(),
+        "published_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -107,7 +107,7 @@ def publish_submission(
         raise ValueError("Existing shared catalogue has an unsupported format.")
     songs = payload.setdefault("songs", [])
     if not isinstance(songs, list):
-        raise ValueError("Existing shared catalogue song list is invalid.")
+        raise TypeError("Existing shared catalogue song list is invalid.")
     if any(
         isinstance(item, dict)
         and item.get("id") == song["id"]
