@@ -7,10 +7,10 @@ import zipfile
 import mido
 
 from astrakeys_core.playlist_library import (
+    allocate_unique_song_name,
     load_bundled_playlist,
     load_playlist_sources,
     merge_bundled_songs,
-    allocate_unique_song_name,
     song_fingerprint,
 )
 
@@ -125,3 +125,18 @@ def test_unique_song_name_allocator_handles_existing_numbered_titles():
     assert allocate_unique_song_name("Song", existing, suffixes) == "Song (3)"
     assert allocate_unique_song_name("Song", existing, suffixes) == "Song (4)"
     assert allocate_unique_song_name("Song (2)", existing, suffixes) == "Song (2) (2)"
+
+
+
+def test_bundled_merge_allocates_duplicate_titles_for_large_catalogues():
+    bundled = [
+        ("Repeated title", f"notes-{index}")
+        for index in range(2_000)
+    ]
+
+    merged, _imported, added = merge_bundled_songs([], bundled)
+
+    assert added == 2_000
+    assert merged[0][0] == "Repeated title"
+    assert merged[1][0] == "Repeated title (2)"
+    assert merged[-1][0] == "Repeated title (2000)"
