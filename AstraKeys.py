@@ -29,6 +29,8 @@ from datetime import datetime
 
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
+from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
+from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from astrakeys_core.notes import (
     MIXED_TOKEN_RE,
@@ -68,6 +70,12 @@ from astrakeys_core.converter import convert_notes
 from astrakeys_core.playlist_library import (
     load_bundled_playlist,
     load_playlist_sources,
+)
+from astrakeys_core.vp_sheets import (
+    VP_CAPTURE_PAGE_SCRIPT,
+    VP_RESPONSE_CAPTURE_SCRIPT,
+    VP_SHEETS_URL,
+    extract_vp_sheet_candidates,
 )
 from astrakeys_converter import ConverterDialog
 
@@ -640,10 +648,10 @@ LANGUAGES = {
         'playlist.shared_intro': 'Общая библиотека VP Sheets. На сайте можно искать песни по названию, Trello и меткам. Встроенные в релиз песни также появятся здесь.',
         'playlist.shared_search_placeholder': 'Название песни / Trello / метка',
         'playlist.shared_name_placeholder': 'Название песни для добавления из буфера',
-        'playlist.open_shared': 'Открыть VP Sheets',
+        'playlist.open_shared': 'Искать в VP Sheets',
         'playlist.add_shared_selected': 'Добавить выбранную в локальный',
         'playlist.import_clipboard': 'Добавить ноты из буфера',
-        'playlist.shared_api_note': 'Пока каталог VP Sheets открывается на официальном сайте: публичную схему его API найти не удалось. Скопируй ноты на сайте и добавь их сюда через буфер обмена.',
+        'playlist.shared_api_note': 'Поиск VP Sheets доступен внутри AstraKeys. Открой композицию и нажми «Добавить открытую песню». Если ноты не распознаются автоматически, выдели их на странице и повтори.',
         'playlist.shared_count': 'Встроенных песен: {total} · Показано: {shown}',
         'playlist.shared_open_error': 'Не удалось открыть VP Sheets в браузере.',
         'playlist.shared_query_copied': 'Поисковый запрос скопирован — вставь его в поле поиска на сайте.',
@@ -652,6 +660,24 @@ LANGUAGES = {
         'playlist.clipboard_empty': 'Буфер обмена пуст. Скопируй ноты на сайте VP Sheets и повтори.',
         'playlist.added_to_local': 'Добавлено в локальный плейлист: {name}',
         'playlist.save_failed': 'Не удалось сохранить локальный плейлист.',
+        'vp_browser.title': 'VP Sheets — общий каталог',
+        'vp_browser.back': '← Назад',
+        'vp_browser.reload': 'Обновить',
+        'vp_browser.add': 'Добавить открытую песню',
+        'vp_browser.open_external': 'В отдельном браузере',
+        'vp_browser.loading': 'Загружаю VP Sheets…',
+        'vp_browser.loading_progress': 'Загружаю… {value}%',
+        'vp_browser.ready': 'Готово',
+        'vp_browser.load_failed': 'Не удалось загрузить страницу',
+        'vp_browser.capture': 'Проверяю открытую композицию…',
+        'vp_browser.hint': 'Найди песню через поиск VP Sheets, открой её, затем нажми «Добавить открытую песню». Можно также выделить ноты на странице перед добавлением.',
+        'vp_browser.not_found': 'Ноты не найдены',
+        'vp_browser.not_found_details': 'Не удалось извлечь ноты с этой страницы. Открой композицию полностью; если ноты видны, выдели их мышью и снова нажми «Добавить открытую песню».',
+        'vp_browser.import_title': 'Добавление песни в локальный плейлист',
+        'vp_browser.candidate_label': 'Найденные варианты',
+        'vp_browser.song_name': 'Название песни',
+        'vp_browser.notes': 'Ноты',
+        'vp_browser.add_to_local': 'Добавить в локальный плейлист',
         'playlist.add_tooltip': 'Добавить', 'playlist.remove_tooltip': 'Удалить',
         'playlist.rename_tooltip': 'Переименовать', 'playlist.save_tooltip': 'Сохранить',
         'playlist.load_tooltip': 'Загрузить', 'playlist.bulk_import_tooltip': 'Импортировать много песен', 'playlist.manage_recordings': 'Записи',
@@ -770,10 +796,10 @@ LANGUAGES = {
         'playlist.shared_intro': 'The shared VP Sheets library. Search the website by song title, Trello board, or label. Songs bundled with this release will also appear here.',
         'playlist.shared_search_placeholder': 'Song title / Trello / label',
         'playlist.shared_name_placeholder': 'Song title for clipboard import',
-        'playlist.open_shared': 'Open VP Sheets',
+        'playlist.open_shared': 'Search VP Sheets',
         'playlist.add_shared_selected': 'Add selected to local',
         'playlist.import_clipboard': 'Add notes from clipboard',
-        'playlist.shared_api_note': 'For now, VP Sheets opens on its official website: its public API contract could not be found. Copy a sheet on the website, then add it here from the clipboard.',
+        'playlist.shared_api_note': 'Search VP Sheets inside AstraKeys. Open a song and click “Add current sheet”. If automatic extraction misses the notes, select them on the page and try again.',
         'playlist.shared_count': 'Bundled songs: {total} · Shown: {shown}',
         'playlist.shared_open_error': 'Could not open VP Sheets in your browser.',
         'playlist.shared_query_copied': 'Search query copied. Paste it into the website search field.',
@@ -782,6 +808,24 @@ LANGUAGES = {
         'playlist.clipboard_empty': 'The clipboard is empty. Copy notes on VP Sheets and try again.',
         'playlist.added_to_local': 'Added to local playlist: {name}',
         'playlist.save_failed': 'Could not save the local playlist.',
+        'vp_browser.title': 'VP Sheets — shared catalogue',
+        'vp_browser.back': '← Back',
+        'vp_browser.reload': 'Reload',
+        'vp_browser.add': 'Add current sheet',
+        'vp_browser.open_external': 'Open in browser',
+        'vp_browser.loading': 'Loading VP Sheets…',
+        'vp_browser.loading_progress': 'Loading… {value}%',
+        'vp_browser.ready': 'Ready',
+        'vp_browser.load_failed': 'Could not load the page',
+        'vp_browser.capture': 'Reading the open sheet…',
+        'vp_browser.hint': 'Search VP Sheets, open a song, then click “Add current sheet”. You can also select the notes on the page before importing.',
+        'vp_browser.not_found': 'No notes found',
+        'vp_browser.not_found_details': 'Could not extract notes from this page. Open the full sheet; if the notes are visible, select them with the mouse and click “Add current sheet” again.',
+        'vp_browser.import_title': 'Add song to local playlist',
+        'vp_browser.candidate_label': 'Detected options',
+        'vp_browser.song_name': 'Song title',
+        'vp_browser.notes': 'Notes',
+        'vp_browser.add_to_local': 'Add to local playlist',
         'playlist.add_tooltip': 'Add', 'playlist.remove_tooltip': 'Remove',
         'playlist.rename_tooltip': 'Rename',
         'playlist.save_tooltip': 'Save', 'playlist.load_tooltip': 'Load',
@@ -901,10 +945,10 @@ LANGUAGES = {
         'playlist.shared_intro': 'Спільна бібліотека VP Sheets. На сайті можна шукати пісні за назвою, Trello та мітками. Пісні, додані до релізу, також з’являться тут.',
         'playlist.shared_search_placeholder': 'Назва пісні / Trello / мітка',
         'playlist.shared_name_placeholder': 'Назва пісні для імпорту з буфера',
-        'playlist.open_shared': 'Відкрити VP Sheets',
+        'playlist.open_shared': 'Шукати у VP Sheets',
         'playlist.add_shared_selected': 'Додати вибрану до локального',
         'playlist.import_clipboard': 'Додати ноти з буфера',
-        'playlist.shared_api_note': 'Поки що VP Sheets відкривається на офіційному сайті: публічну схему API знайти не вдалося. Скопіюй ноти на сайті та додай їх сюди через буфер обміну.',
+        'playlist.shared_api_note': 'Пошук VP Sheets доступний усередині AstraKeys. Відкрий композицію та натисни «Додати відкриту пісню». Якщо ноти не розпізнаються автоматично, виділи їх на сторінці й повтори.',
         'playlist.shared_count': 'Вбудованих пісень: {total} · Показано: {shown}',
         'playlist.shared_open_error': 'Не вдалося відкрити VP Sheets у браузері.',
         'playlist.shared_query_copied': 'Пошуковий запит скопійовано — встав його в поле пошуку на сайті.',
@@ -913,6 +957,24 @@ LANGUAGES = {
         'playlist.clipboard_empty': 'Буфер обміну порожній. Скопіюй ноти на VP Sheets і повтори.',
         'playlist.added_to_local': 'Додано до локального плейлиста: {name}',
         'playlist.save_failed': 'Не вдалося зберегти локальний плейлист.',
+        'vp_browser.title': 'VP Sheets — спільний каталог',
+        'vp_browser.back': '← Назад',
+        'vp_browser.reload': 'Оновити',
+        'vp_browser.add': 'Додати відкриту пісню',
+        'vp_browser.open_external': 'В окремому браузері',
+        'vp_browser.loading': 'Завантажую VP Sheets…',
+        'vp_browser.loading_progress': 'Завантажую… {value}%',
+        'vp_browser.ready': 'Готово',
+        'vp_browser.load_failed': 'Не вдалося завантажити сторінку',
+        'vp_browser.capture': 'Перевіряю відкриту композицію…',
+        'vp_browser.hint': 'Знайди пісню через пошук VP Sheets, відкрий її, а потім натисни «Додати відкриту пісню». Також можна виділити ноти на сторінці перед додаванням.',
+        'vp_browser.not_found': 'Ноти не знайдено',
+        'vp_browser.not_found_details': 'Не вдалося отримати ноти з цієї сторінки. Відкрий композицію повністю; якщо ноти видно, виділи їх мишкою та знову натисни «Додати відкриту пісню».',
+        'vp_browser.import_title': 'Додавання пісні до локального плейлиста',
+        'vp_browser.candidate_label': 'Знайдені варіанти',
+        'vp_browser.song_name': 'Назва пісні',
+        'vp_browser.notes': 'Ноти',
+        'vp_browser.add_to_local': 'Додати до локального плейлиста',
         'playlist.add_tooltip': 'Додати',
         'playlist.remove_tooltip': 'Видалити', 'playlist.rename_tooltip': 'Перейменувати',
         'playlist.save_tooltip': 'Зберегти', 'playlist.load_tooltip': 'Завантажити',
@@ -4465,6 +4527,214 @@ class _BulkPlaylistImportWorker(QtCore.QObject):
             self.completed.emit([], [str(exc)])
 
 
+class VPSheetsBrowserDialog(QtWidgets.QDialog):
+    """Embedded official VP Sheets browser with a safe import-to-local action."""
+
+    song_added = QtCore.pyqtSignal(str, str)
+
+    def __init__(self, search_query="", parent=None):
+        super().__init__(parent)
+        self.search_query = str(search_query or "").strip()
+        self._initial_query_applied = False
+        self.setWindowTitle(tr('vp_browser.title'))
+        self.setMinimumSize(780, 620)
+        self.resize(1120, 820)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+
+        toolbar = QtWidgets.QHBoxLayout()
+        self.back_button = QtWidgets.QPushButton(tr('vp_browser.back'))
+        self.back_button.clicked.connect(self._go_back)
+        toolbar.addWidget(self.back_button)
+
+        self.reload_button = QtWidgets.QPushButton(tr('vp_browser.reload'))
+        self.reload_button.clicked.connect(self._reload)
+        toolbar.addWidget(self.reload_button)
+
+        self.page_status = QtWidgets.QLabel(tr('vp_browser.loading'))
+        self.page_status.setObjectName("status_normal")
+        toolbar.addWidget(self.page_status, 1)
+
+        self.add_button = QtWidgets.QPushButton(tr('vp_browser.add'))
+        self.add_button.setProperty("role", "primary")
+        self.add_button.clicked.connect(self.capture_current_sheet)
+        toolbar.addWidget(self.add_button)
+
+        self.external_button = QtWidgets.QPushButton(
+            tr('vp_browser.open_external')
+        )
+        self.external_button.clicked.connect(
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(VP_SHEETS_URL))
+        )
+        toolbar.addWidget(self.external_button)
+        layout.addLayout(toolbar)
+
+        self.view = QWebEngineView(self)
+        self.profile_dir = os.path.join(APP_DATA_DIR, "vp_sheets_browser")
+        self.cache_dir = os.path.join(self.profile_dir, "cache")
+        os.makedirs(self.cache_dir, exist_ok=True)
+
+        self.profile = QWebEngineProfile("AstraKeysVP", self)
+        self.profile.setPersistentStoragePath(self.profile_dir)
+        self.profile.setCachePath(self.cache_dir)
+        self.page = QWebEnginePage(self.profile, self.view)
+        self.view.setPage(self.page)
+
+        capture_script = QWebEngineScript()
+        capture_script.setName("AstraKeysVPResponseCapture")
+        capture_script.setInjectionPoint(
+            QWebEngineScript.InjectionPoint.DocumentCreation
+        )
+        capture_script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        capture_script.setRunsOnSubFrames(False)
+        capture_script.setSourceCode(VP_RESPONSE_CAPTURE_SCRIPT)
+        self.page.scripts().insert(capture_script)
+
+        self.view.loadStarted.connect(
+            lambda: self.page_status.setText(tr('vp_browser.loading'))
+        )
+        self.view.loadProgress.connect(self._update_load_progress)
+        self.view.loadFinished.connect(self._on_load_finished)
+        layout.addWidget(self.view, 1)
+
+        hint = QtWidgets.QLabel(tr('vp_browser.hint'))
+        hint.setWordWrap(True)
+        hint.setObjectName("status_normal")
+        layout.addWidget(hint)
+
+        self.view.setUrl(QtCore.QUrl(VP_SHEETS_URL))
+
+    def _go_back(self):
+        if self.page.history().canGoBack():
+            self.page.back()
+
+    def _reload(self):
+        self.page.reload()
+
+    def _update_load_progress(self, progress):
+        if progress < 100:
+            self.page_status.setText(
+                tr('vp_browser.loading_progress', value=int(progress))
+            )
+
+    def _on_load_finished(self, ok):
+        self.page_status.setText(
+            tr('vp_browser.ready') if ok else tr('vp_browser.load_failed')
+        )
+        if ok and self.search_query and not self._initial_query_applied:
+            self._initial_query_applied = True
+            QtCore.QTimer.singleShot(350, self._apply_initial_search)
+
+    def _apply_initial_search(self):
+        # The site owns its search UI and API. Fill its title search field and
+        # trigger its own Search button instead of guessing backend endpoints.
+        query = json.dumps(self.search_query, ensure_ascii=False)
+        script = f"""
+        (() => {{
+            const query = {query};
+            const input = Array.from(document.querySelectorAll('input'))
+                .find((element) => /title/i.test(
+                    (element.placeholder || '') + ' ' + (element.getAttribute('aria-label') || '')
+                ));
+            if (!input) return false;
+            const setter = Object.getOwnPropertyDescriptor(
+                HTMLInputElement.prototype, 'value'
+            ).set;
+            setter.call(input, query);
+            input.dispatchEvent(new Event('input', {{bubbles: true}}));
+            input.dispatchEvent(new Event('change', {{bubbles: true}}));
+            const button = Array.from(
+                document.querySelectorAll('button, input[type="submit"]')
+            ).find((element) => String(
+                element.innerText || element.value || ''
+            ).trim().toLowerCase() === 'search');
+            if (button) button.click();
+            return true;
+        }})()
+        """
+        self.page.runJavaScript(script)
+
+    def capture_current_sheet(self):
+        self.page_status.setText(tr('vp_browser.capture'))
+        self.page.runJavaScript(
+            VP_CAPTURE_PAGE_SCRIPT,
+            self._handle_page_snapshot,
+        )
+
+    def _handle_page_snapshot(self, snapshot):
+        candidates = extract_vp_sheet_candidates(snapshot)
+        if not candidates:
+            self.page_status.setText(tr('vp_browser.not_found'))
+            QtWidgets.QMessageBox.information(
+                self,
+                tr('ui.info'),
+                tr('vp_browser.not_found_details'),
+            )
+            return
+
+        self._show_import_preview(candidates)
+
+    def _show_import_preview(self, candidates):
+        preview = QtWidgets.QDialog(self)
+        preview.setWindowTitle(tr('vp_browser.import_title'))
+        preview.setMinimumSize(650, 540)
+        layout = QtWidgets.QVBoxLayout(preview)
+
+        layout.addWidget(QtWidgets.QLabel(tr('vp_browser.candidate_label')))
+        candidate_combo = QtWidgets.QComboBox()
+        for name, content in candidates:
+            candidate_combo.addItem(
+                f"{name} · {len(content):,}",
+                len(layout) + candidate_combo.count(),
+            )
+        layout.addWidget(candidate_combo)
+
+        layout.addWidget(QtWidgets.QLabel(tr('vp_browser.song_name')))
+        name_input = QtWidgets.QLineEdit(candidates[0][0])
+        layout.addWidget(name_input)
+
+        layout.addWidget(QtWidgets.QLabel(tr('vp_browser.notes')))
+        notes_input = QtWidgets.QPlainTextEdit()
+        notes_input.setPlainText(candidates[0][1])
+        layout.addWidget(notes_input, 1)
+
+        def select_candidate(index):
+            if 0 <= index < len(candidates):
+                name, content = candidates[index]
+                name_input.setText(name)
+                notes_input.setPlainText(content)
+
+        candidate_combo.currentIndexChanged.connect(select_candidate)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch()
+        cancel_button = QtWidgets.QPushButton(tr('ui.cancel'))
+        cancel_button.clicked.connect(preview.reject)
+        buttons.addWidget(cancel_button)
+
+        add_button = QtWidgets.QPushButton(tr('vp_browser.add_to_local'))
+        add_button.setProperty("role", "primary")
+
+        def confirm_import():
+            name = name_input.text().strip() or "VP Sheets"
+            content = notes_input.toPlainText().strip()
+            if not content:
+                QtWidgets.QMessageBox.warning(
+                    preview, tr('ui.warning'), tr('recording.empty')
+                )
+                return
+            self.song_added.emit(name, content)
+            preview.accept()
+            self.accept()
+
+        add_button.clicked.connect(confirm_import)
+        buttons.addWidget(add_button)
+        layout.addLayout(buttons)
+        preview.exec()
+
+
 class BotGUI(QtWidgets.QWidget):
     _update_requested = QtCore.pyqtSignal()
 
@@ -5551,23 +5821,12 @@ class BotGUI(QtWidgets.QWidget):
         )
 
     def open_shared_catalog(self):
-        search_text = self.shared_search_input.text().strip()
-        if search_text:
-            QtWidgets.QApplication.clipboard().setText(search_text)
-
-        opened = QtGui.QDesktopServices.openUrl(
-            QtCore.QUrl("https://vp-sheets.arijan.dev/")
+        dialog = VPSheetsBrowserDialog(
+            search_query=self.shared_search_input.text(),
+            parent=self,
         )
-        if not opened:
-            QtWidgets.QMessageBox.warning(
-                self,
-                tr('ui.warning'),
-                tr('playlist.shared_open_error'),
-            )
-            return
-
-        if search_text:
-            self.status_label.setText(tr('playlist.shared_query_copied'))
+        dialog.song_added.connect(self._add_song_to_local)
+        dialog.exec()
     
     def _add_song_to_local(self, raw_name, raw_content):
         sanitized = self.bot.sanitize_song(raw_content)
