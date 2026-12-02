@@ -170,8 +170,7 @@ def load_playlist_sources(
 
         if total_bytes > MAX_IMPORT_TOTAL_BYTES:
             return [], errors + [
-                "Общий размер коллекции превышает допустимый лимит "
-                f"{MAX_IMPORT_TOTAL_BYTES // (1024 * 1024)} МБ."
+                f"Общий размер коллекции превышает допустимый лимит {MAX_IMPORT_TOTAL_BYTES // (1024 * 1024)} МБ."
             ]
         if len(jobs) > MAX_IMPORT_SONGS:
             return [], errors + [
