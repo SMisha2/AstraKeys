@@ -6072,7 +6072,7 @@ class BotGUI(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(
                 self,
                 tr('ui.info'),
-                tr('playlist.publish_started') + "\\nURL copied to clipboard.",
+                tr('playlist.publish_started') + "\nURL copied to clipboard.",
             )
 
     def add_shared_selected_to_local(self):
