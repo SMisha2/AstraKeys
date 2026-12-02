@@ -160,14 +160,32 @@ def _title_transpose(value: str) -> int | None:
     return _safe_transpose(match.group(1).replace(" ", ""))
 
 
-def normalize_vp_sheet_title(value: str) -> str:
-    """Remove title decoration (transpose prefix, markdown and HTML) safely."""
+def normalize_vp_sheet_title(value: str, *, artist: str = "") -> str:
+    """Remove title decoration and separate a note glued to the artist name."""
     title = _plain_text(str(value or ""))
     # VP Sheets sometimes exposes markdown emphasis in copied/API titles.
     title = re.sub(r"[*_~]+", "", title)
     title = _TRANSPOSE_DISPLAY_RE.sub(" ", title, count=1)
     title = _TRANSPOSE_INTERNAL_RE.sub(" ", title, count=1)
-    title = re.sub(r"\s+", " ", title)
+    title = re.sub(r"\s+", " ", title).strip()
+
+    # Some pages concatenate the first QWERTY note directly to the artist
+    # (e.g. "Tony AnnX"). If the structured artist field exactly matches the
+    # title suffix and one legal piano key follows it, move that key into notes.
+    artist_text = _plain_text(str(artist or ""))
+    artist_text = re.sub(r"[*_~]+", "", artist_text).strip()
+    artist_key = _fingerprint(artist_text)
+    title_key = _fingerprint(title)
+    if (
+        artist_key
+        and len(title_key) == len(artist_key) + 1
+        and title_key.endswith(artist_key)
+        and title_key[-1] in ROBLOX_KEYS.lower()
+    ):
+        positions = [index for index, char in enumerate(title) if char.isalnum()]
+        if positions:
+            title = title[:positions[-1]].rstrip()
+
     return title.strip(" \t\r\n:：|•·—–-")
 
 
@@ -261,7 +279,7 @@ def _normalize_notes(
     if raw.startswith(TIMED_MARKER):
         return raw, 1.0
 
-    clean_title = normalize_vp_sheet_title(title)
+    clean_title = normalize_vp_sheet_title(title, artist=artist)
     title_transpose = _title_transpose(title)
     if title_transpose is not None and transpose is None:
         transpose = title_transpose
@@ -400,7 +418,7 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
         if not isinstance(raw, str) or not raw.strip():
             return
         raw_title = str(name).strip() if name else "VP Sheets"
-        title = normalize_vp_sheet_title(raw_title) or "VP Sheets"
+        title = normalize_vp_sheet_title(raw_title, artist=artist) or "VP Sheets"
         title_shift = _title_transpose(raw_title)
         if transpose is None:
             transpose = title_shift
