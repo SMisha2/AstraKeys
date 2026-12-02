@@ -1409,7 +1409,7 @@ def download_asset_to_file(
                 except (TypeError, ValueError) as exc:
                     raise RuntimeError("The update server returned an invalid Content-Length.") from exc
 
-                if declared_size is not None and declared_size < 0:
+                if declared_size is not None and declared_size <= 0:
                     raise RuntimeError("The update server returned an invalid Content-Length.")
                 if expected_size is not None and declared_size is not None:
                     if declared_size != expected_size:
