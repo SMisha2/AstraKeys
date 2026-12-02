@@ -5461,6 +5461,7 @@ class RecordingEditorDialog(QtWidgets.QDialog):
         self.save_as_btn.setEnabled(bool(self._working_events))
 
     def _refresh_note_list(self, preserve_index=None):
+        """Rebuild the event pairing cache, then render only the current page."""
         if not hasattr(self, "notes_list"):
             return
         if preserve_index is None:
@@ -5475,6 +5476,13 @@ class RecordingEditorDialog(QtWidgets.QDialog):
             for index, event in enumerate(events)
             if event["action"] == "press" or index not in self._working_pairs
         ]
+        self._note_total = len(self._note_indices)
+        self._note_press_count = sum(
+            event["action"] == "press" for event in events
+        )
+        self._recording_duration = max(
+            (event["time"] for event in events), default=0.0
+        )
 
         if preserve_index is not None and preserve_index >= 0:
             try:
@@ -5484,9 +5492,15 @@ class RecordingEditorDialog(QtWidgets.QDialog):
             if selected_position is not None:
                 self._note_page = selected_position // self._note_page_size
 
+        self._render_note_page(preserve_index)
+
+    def _render_note_page(self, preserve_index=None):
+        """Render a bounded page using the cached note/event index."""
+        events = self._working_events or []
+        pairs = self._working_pairs
         page_count = max(
             1,
-            (len(self._note_indices) + self._note_page_size - 1)
+            (self._note_total + self._note_page_size - 1)
             // self._note_page_size,
         )
         self._note_page = max(0, min(self._note_page, page_count - 1))
@@ -5504,7 +5518,7 @@ class RecordingEditorDialog(QtWidgets.QDialog):
                 event = events[index]
                 start = event["time"]
                 note_number = page_start + page_offset + 1
-                partner_index = self._working_pairs.get(index)
+                partner_index = pairs.get(index)
 
                 if event["action"] == "press" and partner_index is not None:
                     duration = max(
@@ -5542,13 +5556,12 @@ class RecordingEditorDialog(QtWidgets.QDialog):
             self.notes_list.blockSignals(blocked)
             self.notes_list.setUpdatesEnabled(True)
 
-        starts = sum(event["action"] == "press" for event in events)
         self.notes_count.setText(
             tr(
                 "editor.notes_count_detail",
-                notes=starts,
+                notes=self._note_press_count,
                 events=len(events),
-                duration=max((event["time"] for event in events), default=0.0),
+                duration=self._recording_duration,
             )
         )
         self.notes_page_label.setText(
@@ -5556,9 +5569,9 @@ class RecordingEditorDialog(QtWidgets.QDialog):
                 "editor.page_label",
                 page=self._note_page + 1,
                 pages=page_count,
-                first=page_start + 1 if self._note_indices else 0,
+                first=page_start + 1 if self._note_total else 0,
                 last=page_start + len(page_indices),
-                total=len(self._note_indices),
+                total=self._note_total,
             )
         )
         self.notes_page_previous.setEnabled(self._note_page > 0)
@@ -5574,18 +5587,18 @@ class RecordingEditorDialog(QtWidgets.QDialog):
         if self._note_page <= 0:
             return
         self._note_page -= 1
-        self._refresh_note_list(preserve_index=-1)
+        self._render_note_page(preserve_index=-1)
 
     def _next_note_page(self):
         page_count = max(
             1,
-            (len(self._note_indices) + self._note_page_size - 1)
+            (self._note_total + self._note_page_size - 1)
             // self._note_page_size,
         )
         if self._note_page + 1 >= page_count:
             return
         self._note_page += 1
-        self._refresh_note_list(preserve_index=-1)
+        self._render_note_page(preserve_index=-1)
 
     def _selected_event_index(self):
         row = self.notes_list.currentRow()
