@@ -50,14 +50,14 @@ jobs:
             echo "RUN_WF=true — release automation is enabled."
             {
               echo "### Release automation enabled"
-              echo "Repository variable `RUN_WF` is `true`."
+              echo "Repository variable RUN_WF is true."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::notice::RUN_WF is not true. The release build is skipped."
             {
               echo "### Release automation skipped"
-              echo "Set repository variable `RUN_WF` to `true` to enable automatic builds and releases."
+              echo "Set repository variable RUN_WF to true to enable automatic builds and releases."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
