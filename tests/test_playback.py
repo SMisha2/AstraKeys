@@ -5,6 +5,8 @@ import pytest
 from astrakeys_core.playback import (
     build_note_delay_schedule,
     choose_keyboard_mistake_keys,
+    normalize_bpm,
+    should_show_bpm_controls,
     white_key_neighbors,
 )
 
@@ -206,3 +208,16 @@ def test_mistake_percentage_is_applied_as_a_per_note_probability():
     assert choose_keyboard_mistake_keys(
         "q", 50, rng=_FixedRandom(roll=0.50, count=1)
     ) == ("q",)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(120, 120), (0, 120), (-5, 120), ("0", 120), ("90", 90), (2000, 1000), ("bad", 120)],
+)
+def test_normalize_bpm_removes_auto_hold_zero_mode(value, expected):
+    assert normalize_bpm(value) == expected
+
+
+def test_tempo_controls_are_visible_only_without_pedal():
+    assert should_show_bpm_controls(False) is True
+    assert should_show_bpm_controls(True) is False
