@@ -385,3 +385,40 @@ def test_updater_download_rejects_oversized_file_and_removes_partial(
     assert not success
     assert "exceeds" in error
     assert not target.exists()
+
+
+
+def test_updater_download_rejects_zero_content_length(tmp_path, monkeypatch):
+    import AstraKeys
+
+    class Response:
+        def __init__(self):
+            self.headers = {"content-length": "0"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, _chunk_size):
+            yield from ()
+
+    monkeypatch.setattr(
+        AstraKeys.requests, "get", lambda *_args, **_kwargs: Response()
+    )
+    target = tmp_path / "empty.exe"
+
+    success, error = AstraKeys.download_asset_to_file(
+        "https://example.invalid/update.exe",
+        str(target),
+        expected_size=None,
+        max_retries=1,
+    )
+
+    assert not success
+    assert "Content-Length" in error
+    assert not target.exists()
