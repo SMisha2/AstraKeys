@@ -666,6 +666,9 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свой цвет',
         'playlist.section': 'ЛОКАЛЬНЫЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальный',
+        'playlist.action_add': 'Добавить', 'playlist.action_remove': 'Удалить',
+        'playlist.action_rename': 'Имя', 'playlist.action_save': 'Экспорт',
+        'playlist.action_load': 'Открыть', 'playlist.action_bulk': 'Импорт',
         'playlist.shared_tab': 'Общий каталог',
         'playlist.shared_intro': 'Общий каталог AstraKeys: одобренные песни сообщества. Свои композиции можно отправить на проверку. VP Sheets открывается отдельно.',
         'playlist.shared_search_placeholder': 'Введите запрос для поиска…',
@@ -760,6 +763,8 @@ LANGUAGES = {
         'overlay.target_tooltip': 'Выбрать приложение, над которым показывать ноты',
         'overlay.select_title': 'Поверх какого приложения показывать ноты?',
         'overlay.select_window': 'Приложение', 'overlay.desktop': 'Свободно — поверх рабочего стола',
+        'overlay.select_hint': 'Окно будет отслеживаться: заметки останутся поверх него при перемещении и изменении размера.',
+        'overlay.windows_unavailable': 'Выбор окна доступен только в Windows.',
         'overlay.position': 'Положение', 'overlay.top_left': 'Сверху слева',
         'overlay.top_right': 'Сверху справа', 'overlay.bottom_left': 'Снизу слева',
         'overlay.bottom_right': 'Снизу справа',
@@ -840,6 +845,9 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Custom color',
         'playlist.section': 'LOCAL PLAYLIST',
         'playlist.local_tab': 'Local',
+        'playlist.action_add': 'Add', 'playlist.action_remove': 'Remove',
+        'playlist.action_rename': 'Rename', 'playlist.action_save': 'Export',
+        'playlist.action_load': 'Open', 'playlist.action_bulk': 'Import',
         'playlist.shared_tab': 'Shared catalogue',
         'playlist.shared_intro': 'AstraKeys community catalogue with reviewed songs. You can submit your own arrangements for review. VP Sheets opens separately.',
         'playlist.shared_search_placeholder': 'Enter your search…',
@@ -935,6 +943,8 @@ LANGUAGES = {
         'overlay.target_tooltip': 'Choose the app window for the notes overlay',
         'overlay.select_title': 'Choose which app should appear behind the notes?',
         'overlay.select_window': 'Application', 'overlay.desktop': 'Free — over the desktop',
+        'overlay.select_hint': 'The overlay follows this window when it moves or changes size.',
+        'overlay.windows_unavailable': 'Window selection is available on Windows only.',
         'overlay.position': 'Position', 'overlay.top_left': 'Top left',
         'overlay.top_right': 'Top right', 'overlay.bottom_left': 'Bottom left',
         'overlay.bottom_right': 'Bottom right',
@@ -1015,6 +1025,9 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свій колір',
         'playlist.section': 'ЛОКАЛЬНИЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальний',
+        'playlist.action_add': 'Додати', 'playlist.action_remove': 'Видалити',
+        'playlist.action_rename': 'Назва', 'playlist.action_save': 'Експорт',
+        'playlist.action_load': 'Відкрити', 'playlist.action_bulk': 'Імпорт',
         'playlist.shared_tab': 'Спільний каталог',
         'playlist.shared_intro': 'Спільний каталог AstraKeys із перевіреними піснями спільноти. Власні композиції можна надіслати на перевірку. VP Sheets відкривається окремо.',
         'playlist.shared_search_placeholder': 'Введіть запит для пошуку…',
@@ -1107,6 +1120,8 @@ LANGUAGES = {
         'overlay.target_tooltip': 'Вибрати програму, над якою показувати ноти',
         'overlay.select_title': 'Поверх якої програми показувати ноти?',
         'overlay.select_window': 'Програма', 'overlay.desktop': 'Вільно — поверх робочого столу',
+        'overlay.select_hint': 'Вікно відстежуватиметься: нотатки залишатимуться поверх нього під час переміщення та зміни розміру.',
+        'overlay.windows_unavailable': 'Вибір вікна доступний лише у Windows.',
         'overlay.position': 'Положення', 'overlay.top_left': 'Зверху ліворуч',
         'overlay.top_right': 'Зверху праворуч', 'overlay.bottom_left': 'Знизу ліворуч',
         'overlay.bottom_right': 'Знизу праворуч',
@@ -1631,6 +1646,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
     def __init__(self, bot=None, parent_gui=None):
         super().__init__(parent_gui)
         self.bot = bot
+        self.parent_gui = parent_gui
         self.setWindowFlags(QtCore.Qt.WindowType.WindowStaysOnTopHint |
                             QtCore.Qt.WindowType.FramelessWindowHint |
                             QtCore.Qt.WindowType.Tool)
@@ -1948,7 +1964,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(
                 self,
                 tr("overlay.select_title"),
-                "Выбор окна доступен только в Windows.",
+                tr("overlay.windows_unavailable"),
             )
             return
 
@@ -1992,7 +2008,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         layout.addWidget(position_combo)
 
         note = QtWidgets.QLabel(
-            "Окно будет отслеживаться: заметки останутся поверх него при перемещении и изменении размера."
+            tr("overlay.select_hint")
         )
         note.setWordWrap(True)
         note.setObjectName("status_normal")
@@ -5465,24 +5481,50 @@ class BotGUI(QtWidgets.QWidget):
         self.song_list.currentRowChanged.connect(self._on_song_selected)
         local_layout.addWidget(self.song_list, 1)
 
-        pl_btns = QtWidgets.QHBoxLayout()
+        pl_btns = (
+            QtWidgets.QVBoxLayout()
+            if BUILD_FLAVOR == "lite"
+            else QtWidgets.QHBoxLayout()
+        )
         pl_btns.setSpacing(4)
-        for sym, key, cb in [
-            ("＋", 'playlist.add_tooltip', self.add_song),
-            ("🗑", 'playlist.remove_tooltip', self.remove_song),
-            ("✏", 'playlist.rename_tooltip', self.rename_song),
-            ("💾", 'playlist.save_tooltip', self.save_playlist),
-            ("📂", 'playlist.load_tooltip', self.load_playlist_dialog),
-            ("📚", 'playlist.bulk_import_tooltip', self.import_songs_bulk),
-        ]:
-            button = self._icon_btn(sym, key)
-            button.clicked.connect(cb)
-            pl_btns.addWidget(button)
+        playlist_actions = [
+            ("＋", 'playlist.add_tooltip', 'playlist.action_add', self.add_song),
+            ("🗑", 'playlist.remove_tooltip', 'playlist.action_remove', self.remove_song),
+            ("✏", 'playlist.rename_tooltip', 'playlist.action_rename', self.rename_song),
+            ("💾", 'playlist.save_tooltip', 'playlist.action_save', self.save_playlist),
+            ("📂", 'playlist.load_tooltip', 'playlist.action_load', self.load_playlist_dialog),
+            ("📚", 'playlist.bulk_import_tooltip', 'playlist.action_bulk', self.import_songs_bulk),
+        ]
+        lite_action_row = None
+        for index, (symbol, tip_key, label_key, callback) in enumerate(playlist_actions):
+            button = self._icon_btn(symbol, tip_key)
+            button.clicked.connect(callback)
+            if BUILD_FLAVOR == "lite":
+                button.setText(tr(label_key))
+                button.setFixedSize(96, 32)
+                self._i18n_widgets.setdefault(label_key, []).append(('text', button))
+                if index % 3 == 0:
+                    lite_action_row = QtWidgets.QHBoxLayout()
+                    lite_action_row.setSpacing(5)
+                    pl_btns.addLayout(lite_action_row)
+                lite_action_row.addWidget(button)
+            else:
+                pl_btns.addWidget(button)
         self.publish_song_btn = self._icon_btn("☁", 'playlist.publish_tooltip')
         self.publish_song_btn.clicked.connect(self.publish_selected_song)
-        pl_btns.addWidget(self.publish_song_btn)
+        if BUILD_FLAVOR == "lite":
+            self.publish_song_btn.hide()
+        else:
+            pl_btns.addWidget(self.publish_song_btn)
         pl_btns.addStretch()
         local_layout.addLayout(pl_btns)
+        if BUILD_FLAVOR == "lite":
+            lite_import_row = QtWidgets.QHBoxLayout()
+            self.lite_vp_button = self._tr_btn('playlist.open_shared', lite_import_row)
+            self.lite_vp_button.clicked.connect(self.open_shared_catalog)
+            self.lite_clipboard_button = self._tr_btn('playlist.import_clipboard', lite_import_row)
+            self.lite_clipboard_button.clicked.connect(self.import_shared_song_from_clipboard)
+            local_layout.addLayout(lite_import_row)
         self.playlist_tabs.addTab(local_page, tr('playlist.local_tab'))
 
         shared_page = QtWidgets.QWidget()
@@ -5683,6 +5725,46 @@ class BotGUI(QtWidgets.QWidget):
         self.hint.setContentsMargins(18, 3, 18, 8)
         self.hint.setWordWrap(True)
         root.addWidget(self.hint)
+        self._configure_edition_ui()
+
+    def _configure_edition_ui(self):
+        """Keep Lite focused on playlist, playback and essential game controls."""
+        # Mode is already selectable in Settings; the extra toolbar toggle did
+        # the same thing and created a second place to change the same setting.
+        self.next_mode_btn.hide()
+        if BUILD_FLAVOR != "lite":
+            return
+
+        self.custom_theme_btn.hide()
+        self.log_btn.hide()
+        if self.playlist_tabs.count() > 1:
+            self.playlist_tabs.removeTab(1)
+        if self.tabs.count() > 1:
+            self.tabs.removeTab(1)
+
+        for widget in (
+            self.manage_btn,
+            self.history_btn,
+            self.hotkeys_btn,
+            self.profile_btn,
+            self.converter_btn,
+            self.rec_btn,
+            self.playback_btn,
+            self.stop_btn,
+            self.pause_btn,
+            self.game_mistakes_check,
+            self.mistakes_hint,
+            self.mistake_slider,
+            self.mistake_percent_lbl,
+            self.audio_enable_check,
+            self.hint,
+            self.mode_lbl,
+            self.spd_lbl,
+            self.auto_lbl,
+        ):
+            widget.hide()
+
+        self.publish_song_btn.hide()
 
     def _settings_tab(self):
         w = QtWidgets.QWidget()
@@ -5703,10 +5785,10 @@ class BotGUI(QtWidgets.QWidget):
         self.game_mistakes_check = self._tr_chk('settings.game_mistakes', v)
         self.game_mistakes_check.setChecked(self.bot.game_mistakes_enabled)
         self.game_mistakes_check.toggled.connect(self._on_game_mistakes_toggled)
-        mistakes_hint = self._lbl(
+        self.mistakes_hint = self._lbl(
             'settings.game_mistakes_hint', v, obj_name='status_normal'
         )
-        mistakes_hint.setWordWrap(True)
+        self.mistakes_hint.setWordWrap(True)
         self.mistake_slider, self.mistake_percent_lbl = self._slider_row(
             v,
             'settings.mistake_percent',
