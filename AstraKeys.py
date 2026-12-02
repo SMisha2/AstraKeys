@@ -1558,9 +1558,18 @@ def load_profiles():
     try:
         if os.path.exists(SONG_PROFILES_FILE):
             with open(SONG_PROFILES_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-    except Exception:
-        pass
+                profiles = json.load(f)
+            changed = False
+            if isinstance(profiles, dict):
+                for profile in profiles.values():
+                    if isinstance(profile, dict) and "transpose" in profile:
+                        profile.pop("transpose", None)
+                        changed = True
+                if changed:
+                    save_profiles(profiles)
+                return profiles
+    except Exception as exc:
+        logger.warning("Could not load song profiles: %s", exc)
     return {}
 
 
@@ -2507,7 +2516,7 @@ class SongProfileDialog(QtWidgets.QDialog):
         self.bot = bot
         self.song_name = song_name
         self.setWindowTitle(tr('profile.title'))
-        self.setMinimumSize(360, 300)
+        self.setMinimumSize(360, 260)
         v = QtWidgets.QVBoxLayout(self)
         self.use_chk = QtWidgets.QCheckBox(tr('profile.use'))
         v.addWidget(self.use_chk)
@@ -2517,8 +2526,6 @@ class SongProfileDialog(QtWidgets.QDialog):
         form.addRow(tr('settings.mode_label'), self.mode_cb)
         self.bpm = QtWidgets.QSpinBox(); self.bpm.setRange(0, 1000)
         form.addRow(tr('settings.bpm'), self.bpm)
-        self.transpose = QtWidgets.QSpinBox(); self.transpose.setRange(-24, 24)
-        form.addRow(tr('settings.transpose_initial'), self.transpose)
         self.speed = QtWidgets.QDoubleSpinBox()
         self.speed.setRange(0.5, 2.0); self.speed.setSingleStep(0.05); self.speed.setDecimals(2)
         form.addRow(tr('settings.speed'), self.speed)
@@ -2543,11 +2550,9 @@ class SongProfileDialog(QtWidgets.QDialog):
             self.use_chk.setChecked(True)
             self.mode_cb.setCurrentIndex(max(0, min(1, p.get("mode", 1) - 1)))
             self.bpm.setValue(p.get("bpm", self.bot.bpm))
-            self.transpose.setValue(p.get("transpose", self.bot.initial_transpose))
             self.speed.setValue(p.get("speed", self.bot.speed))
         else:
             self.bpm.setValue(self.bot.bpm)
-            self.transpose.setValue(self.bot.initial_transpose)
             self.speed.setValue(self.bot.speed)
 
     def _save(self):
@@ -2555,7 +2560,6 @@ class SongProfileDialog(QtWidgets.QDialog):
             self.bot.song_profiles[self.song_name] = {
                 "mode": self.mode_cb.currentIndex() + 1,
                 "bpm": self.bpm.value(),
-                "transpose": self.transpose.value(),
                 "speed": self.speed.value(),
             }
         else:
@@ -2702,7 +2706,7 @@ class RobloxPianoBot(QtCore.QObject):
                 self.audio_volume = float(s.get("audio_volume", 0.7))
                 self.auto_play_no_pedal = _to_bool(s.get("auto_play_no_pedal"), default=True)
                 self.auto_hold_ms = int(s.get("auto_hold_ms", 180))
-                self.initial_transpose = int(s.get("initial_transpose", 0))
+                self.initial_transpose = 0
                 self.bpm = int(s.get("bpm", 120))
                 self.speed = float(s.get("speed", 1.0))
                 if self.audio_player:
@@ -2732,10 +2736,10 @@ class RobloxPianoBot(QtCore.QObject):
                 "audio_volume": self.audio_volume,
                 "auto_play_no_pedal": bool(self.auto_play_no_pedal),
                 "auto_hold_ms": self.auto_hold_ms,
-                "initial_transpose": self.initial_transpose,
                 "bpm": self.bpm,
                 "speed": self.speed,
             })
+            s.pop("initial_transpose", None)
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(s, f, indent=2, ensure_ascii=False)
         except Exception as e:
@@ -3608,13 +3612,11 @@ class RobloxPianoBot(QtCore.QObject):
 
     def _apply_song_profile(self):
         p = self.song_profiles.get(self.song_name)
+        self.initial_transpose = 0
         if not p:
-            # Нет профиля — сбрасываем транспоз к глобальному дефолту (0)
-            self.initial_transpose = 0
             return
         self.mode = int(p.get("mode", self.mode))
         self.bpm = int(p.get("bpm", self.bpm))
-        self.initial_transpose = int(p.get("transpose", self.initial_transpose))
         self.speed = float(p.get("speed", self.speed))
         # Не трогаем current_transpose — он отражает состояние игры
         
