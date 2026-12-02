@@ -1,2 +1,3 @@
 -r requirements-dev.txt
+-r requirements-full.txt
 Nuitka[standalone]==4.4
