@@ -6669,7 +6669,7 @@ class BotGUI(QtWidgets.QWidget):
         if error:
             logger.warning("Could not check AstraKeys updates: %s", error)
             self._finish_update(
-                tr("update.error",) + ": " + str(error),
+                tr("update.error") + ": " + str(error),
                 show_message=not self._update_automatic,
             )
             return
@@ -6855,6 +6855,10 @@ def _run_packaged_self_test(report_path=None):
         ),
         "pyqt6": QtWidgets is not None,
         "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
+        "exe_filename_matches_flavor": (
+            os.path.basename(APP_EXECUTABLE_PATH).casefold()
+            == f"AstraKeys-{BUILD_FLAVOR}.exe".casefold()
+        ),
         "webengine_matches_edition": (
             HAS_WEBENGINE if BUILD_FLAVOR == "full" else not HAS_WEBENGINE
         ),
