@@ -63,3 +63,33 @@ def build_note_release_schedule(
     schedule.sort(key=lambda item: item[1])
     return schedule
 
+def delayed_note_deadlines(
+    press_origin: float,
+    press_delay_seconds: float,
+    release_origin: float | None = None,
+) -> tuple[float, float | None] | None:
+    """Return absolute key-down/key-up times for one delayed note.
+
+    A note starts at pedal-down + x and ends at pedal-up + x/2.
+    If key-up would happen before or exactly when key-down does, the note
+    has no positive hold duration and must not be pressed.
+    """
+    press_start = float(press_origin)
+    delay = float(press_delay_seconds)
+    if not math.isfinite(press_start):
+        raise ValueError("Press origin must be a finite number.")
+    if not math.isfinite(delay) or delay < 0:
+        raise ValueError("Per-note delays must be non-negative finite numbers.")
+
+    press_deadline = press_start + delay
+    if release_origin is None:
+        return press_deadline, None
+
+    release_start = float(release_origin)
+    if not math.isfinite(release_start):
+        raise ValueError("Release origin must be a finite number.")
+    release_deadline = release_start + delay / 2.0
+    if release_deadline <= press_deadline:
+        return None
+    return press_deadline, release_deadline
+
