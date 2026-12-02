@@ -58,9 +58,10 @@ def test_batch_import_converts_midi(tmp_path):
 def test_load_bundled_playlist_and_digest(tmp_path):
     path = tmp_path / "catalog.json.gz"
     payload = {"schema_version": 1, "songs": [{"name": "Theme", "content": "1 2"}]}
-    with path.open("wb") as output:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
-            compressed.write(json.dumps(payload).encode("utf-8"))
+    with path.open("wb") as output, gzip.GzipFile(
+        filename="", mode="wb", fileobj=output, mtime=0
+    ) as compressed:
+        compressed.write(json.dumps(payload).encode("utf-8"))
 
     songs, digest = load_bundled_playlist(path)
 

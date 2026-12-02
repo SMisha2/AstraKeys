@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from astrakeys_core.playlist_library import (  # noqa: E402
+from astrakeys_core.playlist_library import (
     SUPPORTED_EXTENSIONS,
     load_playlist_sources,
     merge_bundled_songs,
@@ -63,15 +63,14 @@ def build() -> int:
 
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     temporary = OUTPUT_FILE.with_suffix(OUTPUT_FILE.suffix + ".tmp")
-    with temporary.open("wb") as target:
-        with gzip.GzipFile(
-            filename="",
-            mode="wb",
-            compresslevel=9,
-            fileobj=target,
-            mtime=0,
-        ) as compressed:
-            compressed.write(payload)
+    with temporary.open("wb") as target, gzip.GzipFile(
+        filename="",
+        mode="wb",
+        compresslevel=9,
+        fileobj=target,
+        mtime=0,
+    ) as compressed:
+        compressed.write(payload)
     temporary.replace(OUTPUT_FILE)
 
     print(

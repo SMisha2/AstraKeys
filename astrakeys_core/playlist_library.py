@@ -8,7 +8,7 @@ import json
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 from .converter import ConversionOptions, convert_midi_file
 
@@ -33,10 +33,10 @@ def _json_songs(data: bytes, fallback_name: str) -> list[tuple[str, str]]:
     elif isinstance(payload, list):
         items = payload
     else:
-        raise ValueError("JSON playlist must be a list or an object containing songs.")
+        raise TypeError("JSON playlist must be a list or an object containing songs.")
 
     if not isinstance(items, list):
-        raise ValueError("JSON playlist songs must be a list.")
+        raise TypeError("JSON playlist songs must be a list.")
 
     result: list[tuple[str, str]] = []
     for index, item in enumerate(items, start=1):
@@ -217,7 +217,7 @@ def load_bundled_playlist(path: str | Path) -> tuple[list[tuple[str, str]], str]
         raise ValueError("Unsupported bundled playlist catalogue format.")
     items = payload.get("songs")
     if not isinstance(items, list):
-        raise ValueError("Bundled playlist catalogue does not contain a songs list.")
+        raise TypeError("Bundled playlist catalogue does not contain a songs list.")
 
     songs: list[tuple[str, str]] = []
     for item in items:
