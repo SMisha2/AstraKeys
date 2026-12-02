@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add separate AstraKeys Full and Lite Windows executables; Lite excludes Qt WebEngine to reduce download size.
+- Keep playlists, MIDI, the online community catalogue and automatic updates available in both editions.
+- Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
+- Publish both editions, checksums and per-edition build manifests in one release.
+
 ## 1.4.5
 
 - Add a public, shared community song catalogue with on-demand refresh and search.
