@@ -274,7 +274,8 @@ def test_updater_download_uses_release_size_when_content_length_is_missing(
     import AstraKeys
 
     class Response:
-        headers = {}
+        def __init__(self):
+            self.headers = {}
 
         def __enter__(self):
             return self
@@ -316,7 +317,8 @@ def test_updater_download_rejects_truncated_file_without_content_length(
     import AstraKeys
 
     class Response:
-        headers = {}
+        def __init__(self):
+            self.headers = {}
 
         def __enter__(self):
             return self
@@ -353,7 +355,8 @@ def test_updater_download_rejects_oversized_file_and_removes_partial(
     import AstraKeys
 
     class Response:
-        headers = {}
+        def __init__(self):
+            self.headers = {}
 
         def __enter__(self):
             return self
