@@ -646,7 +646,10 @@ LANGUAGES = {
         'playlist.local_tab': 'Локальный',
         'playlist.shared_tab': 'Общий каталог',
         'playlist.shared_intro': 'Общая библиотека VP Sheets. На сайте можно искать песни по названию, Trello и меткам. Встроенные в релиз песни также появятся здесь.',
-        'playlist.shared_search_placeholder': 'Название песни / Trello / метка',
+        'playlist.shared_search_placeholder': 'Введите запрос для поиска…',
+        'playlist.search_title': 'Название',
+        'playlist.search_trello': 'Доска Trello',
+        'playlist.search_label': 'Метка',
         'playlist.shared_name_placeholder': 'Название песни для добавления из буфера',
         'playlist.open_shared': 'Искать в VP Sheets',
         'playlist.add_shared_selected': 'Добавить выбранную в локальный',
@@ -794,7 +797,10 @@ LANGUAGES = {
         'playlist.local_tab': 'Local',
         'playlist.shared_tab': 'Shared catalogue',
         'playlist.shared_intro': 'The shared VP Sheets library. Search the website by song title, Trello board, or label. Songs bundled with this release will also appear here.',
-        'playlist.shared_search_placeholder': 'Song title / Trello / label',
+        'playlist.shared_search_placeholder': 'Enter your search…',
+        'playlist.search_title': 'Title',
+        'playlist.search_trello': 'Trello board',
+        'playlist.search_label': 'Label',
         'playlist.shared_name_placeholder': 'Song title for clipboard import',
         'playlist.open_shared': 'Search VP Sheets',
         'playlist.add_shared_selected': 'Add selected to local',
@@ -943,7 +949,10 @@ LANGUAGES = {
         'playlist.local_tab': 'Локальний',
         'playlist.shared_tab': 'Спільний каталог',
         'playlist.shared_intro': 'Спільна бібліотека VP Sheets. На сайті можна шукати пісні за назвою, Trello та мітками. Пісні, додані до релізу, також з’являться тут.',
-        'playlist.shared_search_placeholder': 'Назва пісні / Trello / мітка',
+        'playlist.shared_search_placeholder': 'Введіть запит для пошуку…',
+        'playlist.search_title': 'Назва',
+        'playlist.search_trello': 'Дошка Trello',
+        'playlist.search_label': 'Мітка',
         'playlist.shared_name_placeholder': 'Назва пісні для імпорту з буфера',
         'playlist.open_shared': 'Шукати у VP Sheets',
         'playlist.add_shared_selected': 'Додати вибрану до локального',
@@ -4532,9 +4541,10 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
 
     song_added = QtCore.pyqtSignal(str, str)
 
-    def __init__(self, search_query="", parent=None):
+    def __init__(self, search_query="", search_field="title", parent=None):
         super().__init__(parent)
         self.search_query = str(search_query or "").strip()
+        self.search_field = search_field if search_field in {"title", "trello", "label"} else "title"
         self._initial_query_applied = False
         self.setWindowTitle(tr('vp_browser.title'))
         self.setMinimumSize(780, 620)
@@ -4628,16 +4638,20 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
             QtCore.QTimer.singleShot(350, self._apply_initial_search)
 
     def _apply_initial_search(self):
-        # The site owns its search UI and API. Fill its title search field and
-        # trigger its own Search button instead of guessing backend endpoints.
+        # Fill the selected field in VP Sheets' own search UI. The site
+        # currently exposes separate title, Trello and label inputs.
         query = json.dumps(self.search_query, ensure_ascii=False)
+        search_field = json.dumps(self.search_field)
         script = f"""
         (() => {{
             const query = {query};
+            const searchField = {search_field};
+            const expectedPlaceholder = 'search by ' + searchField;
             const input = Array.from(document.querySelectorAll('input'))
-                .find((element) => /title/i.test(
-                    (element.placeholder || '') + ' ' + (element.getAttribute('aria-label') || '')
-                ));
+                .find((element) => String(
+                    (element.placeholder || '') + ' ' +
+                    (element.getAttribute('aria-label') || '')
+                ).toLowerCase().includes(expectedPlaceholder));
             if (!input) return false;
             const setter = Object.getOwnPropertyDescriptor(
                 HTMLInputElement.prototype, 'value'
@@ -4735,6 +4749,19 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
 class BotGUI(QtWidgets.QWidget):
     _update_requested = QtCore.pyqtSignal()
 
+
+    def _fill_shared_search_types(self):
+        if not hasattr(self, "shared_search_type"):
+            return
+        selected = self.shared_search_type.currentData()
+        self.shared_search_type.blockSignals(True)
+        self.shared_search_type.clear()
+        self.shared_search_type.addItem(tr('playlist.search_title'), "title")
+        self.shared_search_type.addItem(tr('playlist.search_trello'), "trello")
+        self.shared_search_type.addItem(tr('playlist.search_label'), "label")
+        index = self.shared_search_type.findData(selected)
+        self.shared_search_type.setCurrentIndex(index if index >= 0 else 0)
+        self.shared_search_type.blockSignals(False)
 
     def _build_help_text(self):
         hk = self.bot.hotkeys
@@ -4994,13 +5021,20 @@ class BotGUI(QtWidgets.QWidget):
         )
         shared_intro.setWordWrap(True)
 
+        search_row = QtWidgets.QHBoxLayout()
+        self.shared_search_type = QtWidgets.QComboBox()
+        self._fill_shared_search_types()
+        self.shared_search_type.setMinimumWidth(128)
+        search_row.addWidget(self.shared_search_type)
+
         self.shared_search_input = QtWidgets.QLineEdit()
         self.shared_search_input.setPlaceholderText(tr('playlist.shared_search_placeholder'))
         self._i18n_widgets.setdefault(
             'playlist.shared_search_placeholder', []
         ).append(('placeholder', self.shared_search_input))
         self.shared_search_input.textChanged.connect(self.refresh_shared_catalog)
-        shared_layout.addWidget(self.shared_search_input)
+        search_row.addWidget(self.shared_search_input, 1)
+        shared_layout.addLayout(search_row)
 
         self.shared_catalog_info = QtWidgets.QLabel()
         self.shared_catalog_info.setObjectName("status_normal")
@@ -5324,6 +5358,7 @@ class BotGUI(QtWidgets.QWidget):
         self.tabs.setTabText(1, tr('settings.tab_midi'))
         self.playlist_tabs.setTabText(0, tr('playlist.local_tab'))
         self.playlist_tabs.setTabText(1, tr('playlist.shared_tab'))
+        self._fill_shared_search_types()
         self.refresh_shared_catalog()
         self._refresh_midi_ports()
         if hasattr(self, 'overlay_window') and self.overlay_window:
@@ -5820,6 +5855,7 @@ class BotGUI(QtWidgets.QWidget):
     def open_shared_catalog(self):
         dialog = VPSheetsBrowserDialog(
             search_query=self.shared_search_input.text(),
+            search_field=self.shared_search_type.currentData() or "title",
             parent=self,
         )
         dialog.song_added.connect(self._add_song_to_local)
