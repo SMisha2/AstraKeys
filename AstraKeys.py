@@ -2516,6 +2516,7 @@ class RobloxPianoBot(QtCore.QObject):
         cancelled = False
         for (key, needs_ctrl), offset in schedule:
             press_deadline = press_origin + offset
+            skip_current = False
 
             # Poll briefly while waiting. If the pedal is released while later
             # notes are pending, earlier notes still receive their own key-up
@@ -2526,6 +2527,19 @@ class RobloxPianoBot(QtCore.QObject):
                     break
 
                 release_due_notes()
+                release_origin = (
+                    self._get_pedal_release_time(pedal_generation)
+                    if pedal_bound else None
+                )
+                if (
+                    release_origin is not None
+                    and delayed_note_deadlines(
+                        press_origin, offset, release_origin
+                    ) is None
+                ):
+                    skip_current = True
+                    break
+
                 now = time.perf_counter()
                 if now >= press_deadline:
                     break
@@ -2549,6 +2563,8 @@ class RobloxPianoBot(QtCore.QObject):
 
             if cancelled:
                 break
+            if skip_current:
+                continue
 
             release_origin = (
                 self._get_pedal_release_time(pedal_generation)
