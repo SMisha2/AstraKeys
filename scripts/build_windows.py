@@ -25,6 +25,29 @@ BUILD_CONFIG_FILE = ROOT / "astrakeys_core" / "build_config.py"
 BUNDLED_CATALOG_FILE = ROOT / "assets" / "bundled_playlist.json.gz"
 EXPECTED_NUITKA = "4.4"
 FLAVORS = ("full", "lite")
+MAX_ICON_BYTES = 20 * 1024 * 1024
+
+
+def icon_option(icon_file: Path = ICON_FILE, max_bytes: int = MAX_ICON_BYTES) -> list[str]:
+    """Return a Nuitka icon option only for a safe, reasonably small ICO file."""
+    try:
+        if not icon_file.is_file():
+            print(f"Application icon not found; building without it: {icon_file}")
+            return []
+        size = icon_file.stat().st_size
+    except OSError as exc:
+        print(f"Could not inspect application icon; building without it: {exc}")
+        return []
+
+    if size > max_bytes:
+        print(
+            f"Application icon is {size:,} bytes (limit {max_bytes:,}); "
+            "building without the icon."
+        )
+        return []
+    return [f"--windows-icon-from-ico={icon_file}"]
+
+
 
 
 def sha256_file(path: Path) -> str:
@@ -139,7 +162,6 @@ def _build_command(
         "--msvc=latest",
         "--assume-yes-for-downloads",
         "--windows-console-mode=disable",
-        f"--windows-icon-from-ico={ICON_FILE}",
         "--company-name=AstraKeys",
         "--product-name=AstraKeys",
         (
@@ -168,6 +190,7 @@ def _build_command(
         "--include-module=win32timezone",
         "--include-package-data=certifi",
     ]
+    command.extend(icon_option())
     if flavor == "lite":
         # WebEngine is the Chromium-heavy optional component. The Lite build
         # deliberately leaves it out; AstraKeys falls back to the system browser.
