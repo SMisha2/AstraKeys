@@ -90,3 +90,55 @@ def test_corrupt_recording_index_is_backed_up_before_reset(tmp_path, monkeypatch
     assert bot.recordings_index == []
     assert len(backups) == 1
     assert backups[0].read_text(encoding="utf-8") == "{ broken json"
+
+
+def test_editing_without_midi_support_detaches_and_removes_stale_sidecar(
+    tmp_path, monkeypatch
+):
+    bot, recordings_dir, index_path, _old_data = _recording_bot(tmp_path, monkeypatch)
+    stale_midi = recordings_dir / "recording.mid"
+    stale_midi.write_bytes(b"old MIDI data")
+    bot.recordings_index[0]["midi_file"] = stale_midi.name
+    index_path.write_text(json.dumps(bot.recordings_index), encoding="utf-8")
+
+    changed = [
+        {"time": 0.2, "key": "w", "action": "press"},
+        {"time": 0.7, "key": "w", "action": "release"},
+    ]
+
+    assert bot.update_recording_events("recording.json", changed) is True
+
+    saved_index = json.loads(index_path.read_text(encoding="utf-8"))
+    saved_recording = json.loads(
+        (recordings_dir / "recording.json").read_text(encoding="utf-8")
+    )
+    assert saved_index[0]["midi_file"] is None
+    assert saved_recording["events"] == changed
+    assert not stale_midi.exists()
+
+
+def test_failed_edit_keeps_existing_midi_sidecar_when_index_commit_fails(
+    tmp_path, monkeypatch
+):
+    bot, recordings_dir, index_path, old_data = _recording_bot(tmp_path, monkeypatch)
+    stale_midi = recordings_dir / "recording.mid"
+    original_midi = b"original MIDI data"
+    stale_midi.write_bytes(original_midi)
+    bot.recordings_index[0]["midi_file"] = stale_midi.name
+    index_path.write_text(json.dumps(bot.recordings_index), encoding="utf-8")
+    original_entry = dict(bot.recordings_index[0])
+    bot.save_recordings_index = lambda: False
+
+    changed = [
+        {"time": 0.4, "key": "e", "action": "press"},
+        {"time": 0.9, "key": "e", "action": "release"},
+    ]
+
+    assert bot.update_recording_events("recording.json", changed) is False
+
+    saved_recording = json.loads(
+        (recordings_dir / "recording.json").read_text(encoding="utf-8")
+    )
+    assert saved_recording["events"] == old_data["events"]
+    assert bot.recordings_index[0] == original_entry
+    assert stale_midi.read_bytes() == original_midi
