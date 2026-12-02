@@ -8,6 +8,7 @@ import mido
 
 from astrakeys_core.playlist_library import (
     allocate_unique_song_name,
+    filter_playlist_indices,
     load_bundled_playlist,
     load_playlist_sources,
     merge_bundled_songs,
@@ -140,3 +141,21 @@ def test_bundled_merge_allocates_duplicate_titles_for_large_catalogues():
     assert merged[0][0] == "Repeated title"
     assert merged[1][0] == "Repeated title (2)"
     assert merged[-1][0] == "Repeated title (2000)"
+
+
+
+def test_playlist_title_filter_is_case_insensitive_and_keeps_original_indices():
+    names = ["Moonlight", "River Flows", "MOON Theme", "Another"]
+
+    assert filter_playlist_indices(names, "moon") == {0, 2}
+    assert filter_playlist_indices(names, " RIVER ") == {1}
+
+
+def test_playlist_title_filter_returns_all_indices_for_empty_query():
+    assert filter_playlist_indices(["One", "Two", "Three"], "   ") == {0, 1, 2}
+
+
+def test_playlist_title_filter_handles_generators_and_empty_names():
+    names = (name for name in ["", "Song", None, "Long song"])
+
+    assert filter_playlist_indices(names, "song") == {1, 3}
