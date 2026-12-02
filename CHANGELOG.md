@@ -17,6 +17,18 @@
 
 ## Unreleased
 
+- Paginate the recording editor in 500-note pages and cache note-pair indexes between page changes, so large recordings do not create a huge widget list or repeatedly rebuild event pairs.
+- Preserve legacy recording note durations up to the supported 24-hour limit instead of truncating long notes at one minute.
+
+- Rework recording capture to be thread-safe and finalize real press/release pairs at stop time, including repeated and still-held notes.
+- Add a pair-aware recording editor: edit the note key and start time, preserve note duration, delete both press/release events together, quantize without changing note lengths, undo/redo, preview, save changes in place, or save a separate copy.
+- Save recording JSON and its index atomically, roll back failed edits, normalize damaged legacy index entries, and use unique case-insensitive recording names.
+- Fix recording ZIP export so its archive layout round-trips through the built-in importer; skip unsafe paths and unrelated temporary files.
+- Add a one-click in-app bug report shortcut (Ctrl+Shift+B) that opens a prefilled public GitHub issue; diagnostics are optional and limited to app/system versions and feature availability.
+- Keep only Russian and English UI translations, align translation keys and placeholders, and localize bulk-import progress.
+- Skip oversized application icons during packaging; the icon must not exceed 20 MB.
+- Improve recording management with case-insensitive search, shown/total count, batched rendering, responsive selection, and rollback when index updates fail.
+
 - Normalize blank or missing legacy playlist titles so search, rename and duplicate-name handling remain safe.
 
 - Keep local search results synchronized after manual add, VP Sheets import, delete and rename; preserve the selected song when deleting or reordering, stop playback when deleting the active song, and persist drag order.

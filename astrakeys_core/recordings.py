@@ -7,6 +7,7 @@ import json
 import math
 import os
 import stat
+import tempfile
 import zipfile
 
 
@@ -20,9 +21,107 @@ def _safe_archive_filename(value, extension):
     return value
 
 
+
+def atomic_write_json(file_path, data):
+    """Write JSON to a unique sibling temp file and atomically replace the old file."""
+    destination = os.path.abspath(os.fspath(file_path))
+    directory = os.path.dirname(destination)
+    os.makedirs(directory, exist_ok=True)
+    file_descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{os.path.basename(destination)}.",
+        suffix=".tmp",
+        dir=directory,
+    )
+    try:
+        with os.fdopen(
+            file_descriptor, "w", encoding="utf-8", newline="\n"
+        ) as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, destination)
+        return True
+    except Exception:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def write_recordings_archive(file_path, index_path, recordings_dir):
+    """Create a safe ZIP containing only files referenced by the recordings index."""
+    max_entries = 2100
+    max_file_size = 50 * 1024 * 1024
+    max_total_size = 250 * 1024 * 1024
+    max_index_size = 4 * 1024 * 1024
+
+    if not os.path.isfile(index_path) or os.path.islink(index_path):
+        raise FileNotFoundError("The recordings index is missing or unsafe.")
+    if os.path.getsize(index_path) > max_index_size:
+        raise ValueError("The recordings index is too large.")
+
+    with open(index_path, "r", encoding="utf-8") as source:
+        index_data = json.load(source)
+    if not isinstance(index_data, list) or not index_data:
+        raise ValueError("There are no recordings to export.")
+    if len(index_data) > 1000:
+        raise ValueError("The recordings index contains too many entries.")
+
+    members: list[tuple[str, str, int]] = []
+    used_names = set()
+    total_size = os.path.getsize(index_path)
+
+    for entry in index_data:
+        if not isinstance(entry, dict):
+            raise TypeError("The recordings index contains an invalid entry.")
+        json_name = _safe_archive_filename(entry.get("json_file"), ".json")
+        if json_name.casefold() in used_names:
+            raise ValueError("The recordings index contains duplicate filenames.")
+        used_names.add(json_name.casefold())
+
+        json_path = os.path.join(recordings_dir, json_name)
+        if not os.path.isfile(json_path) or os.path.islink(json_path):
+            raise FileNotFoundError(f"Recording file is missing or unsafe: {json_name}")
+        json_size = os.path.getsize(json_path)
+        if json_size > max_file_size:
+            raise ValueError(f"Recording file is too large: {json_name}")
+        total_size += json_size
+        members.append((json_path, f"recordings/{json_name}", json_size))
+
+        midi_name = entry.get("midi_file")
+        if midi_name:
+            midi_name = _safe_archive_filename(midi_name, ".mid")
+            if midi_name.casefold() not in used_names:
+                used_names.add(midi_name.casefold())
+                midi_path = os.path.join(recordings_dir, midi_name)
+                if os.path.isfile(midi_path) and not os.path.islink(midi_path):
+                    midi_size = os.path.getsize(midi_path)
+                    if midi_size > max_file_size:
+                        raise ValueError(f"MIDI file is too large: {midi_name}")
+                    total_size += midi_size
+                    members.append((
+                        midi_path,
+                        f"recordings/{midi_name}",
+                        midi_size,
+                    ))
+
+        if total_size > max_total_size:
+            raise ValueError("The recordings archive would be too large.")
+
+    if len(members) + 1 > max_entries:
+        raise ValueError("The recordings archive would contain too many files.")
+
+    with zipfile.ZipFile(file_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.write(index_path, "recordings_index.json")
+        for source_path, archive_name, _size in members:
+            archive.write(source_path, archive_name)
+
+
 def _read_recordings_archive(file_path):
     """Read and validate a recordings ZIP without extracting arbitrary paths."""
-    max_entries = 2000
+    max_entries = 2100
     max_file_size = 50 * 1024 * 1024
     max_total_size = 250 * 1024 * 1024
     max_index_size = 4 * 1024 * 1024
