@@ -11,7 +11,7 @@
 <br><br>
 
 <a href="https://github.com/SMisha2/AstraKeys/releases/latest">
-  <img src="https://img.shields.io/badge/⬇_Download_AstraKeys.exe-d4af37?style=for-the-badge&labelColor=0a0a0a&logo=windows&logoColor=d4af37" alt="Download AstraKeys.exe (portable, no install)">
+  <img src="https://img.shields.io/badge/⬇_Download_Full_%2F_Lite-d4af37?style=for-the-badge&labelColor=0a0a0a&logo=windows&logoColor=d4af37" alt="Download AstraKeys Full or Lite from Releases">
 </a>
 <a href="#-quick-start">
   <img src="https://img.shields.io/badge/⚡_Quick_Start-5cb85c?style=for-the-badge&labelColor=0a0a0a" alt="Quick start">
@@ -179,10 +179,12 @@ graph LR
     classDef final fill:#1a1a1a,stroke:#5cb85c,color:#5cb85c,stroke-width:2px
 ```
 
-1. Открой [**Releases**](https://github.com/SMisha2/AstraKeys/releases/latest) → скачай `AstraKeys.exe`
-2. Запусти **от имени администратора** (иначе Roblox не увидит нажатия)
+1. Открой [**Releases**](https://github.com/SMisha2/AstraKeys/releases/latest) и выбери `AstraKeys-full.exe` или `AstraKeys-lite.exe`.
+2. Запусти **от имени администратора** (иначе Roblox не увидит нажатия).
 3. Вставь ноты в поле ввода → открой Roblox Piano → нажми <kbd>F1</kbd>
 
+> 💡 **Full** содержит встроенный браузер VP Sheets. **Lite** компактнее: встроенный браузер исключён, VP Sheets открывается во внешнем браузере. В обеих редакциях работают плеер, плейлисты, MIDI, общий онлайн-каталог и автообновления.
+>
 > 💡 Первый запуск? Вставь свои ноты в поле ввода или открой MIDI-конвертер.
 
 <br>
@@ -447,11 +449,13 @@ python scripts/build_windows.py
 
 Files are written to `dist/`:
 
-- `AstraKeys.exe` — portable application
-- `AstraKeys.exe.sha256` — SHA-256 checksum
-- `AstraKeys-build.json` — build environment and verification report
+- `AstraKeys-full.exe`, `AstraKeys-lite.exe` — the two portable editions
+- `AstraKeys-full.exe.sha256`, `AstraKeys-lite.exe.sha256` — per-file SHA-256 checksums
+- `AstraKeys-full-build.json`, `AstraKeys-lite-build.json` — build environment and self-test reports
 
-The same process runs in GitHub Actions. Push a tag matching `CURRENT_VERSION`, for example `v1.4.0`. GitHub Actions runs tests, compiles and launches the EXE in self-test mode, then automatically publishes a GitHub Release with the EXE, checksum, build manifest, and signed build-provenance attestation. A mismatched tag is rejected.
+The Full build includes Qt WebEngine for the embedded VP Sheets browser. Lite excludes the Chromium-based WebEngine packages; its VP Sheets button opens the official site in the system browser. The Lite self-test verifies that WebEngine was not bundled.
+
+The same process runs in GitHub Actions. After changes are merged to `main`, CI tests the code, builds both editions, launches each EXE in self-test mode and publishes one GitHub Release containing both executables, both checksums, both build manifests and separate build-provenance attestations. A release is not published if either edition fails.
 
 </details>
 
@@ -467,11 +471,22 @@ The same process runs in GitHub Actions. Push a tag matching `CURRENT_VERSION`, 
 
 A new executable can receive a SmartScreen reputation warning, and antivirus vendors can occasionally report false positives for compiled applications. This build uses Nuitka instead of PyInstaller, but no compiler can guarantee zero detections.
 
-1. Download AstraKeys only from the [official GitHub Releases](https://github.com/SMisha2/AstraKeys/releases).
-2. Verify the file with the published `AstraKeys.exe.sha256` checksum. In PowerShell, run `Get-FileHash .\AstraKeys.exe -Algorithm SHA256` and compare the hash.
+1. Download either Full or Lite only from the [official GitHub Releases](https://github.com/SMisha2/AstraKeys/releases).
+2. Verify the matching sidecar checksum. For Full, run `Get-FileHash .\\AstraKeys-full.exe -Algorithm SHA256` in PowerShell and compare it with `AstraKeys-full.exe.sha256`. For Lite, use the corresponding `lite` names.
 3. Do not disable antivirus protection or add exclusions just to run an unknown file. If the warning persists, do not run it; report a suspected false positive to the security vendor.
 
 The release manifest shows whether the executable was Authenticode-signed. Signing requires a trusted code-signing certificate and still does not guarantee that every security product will show no warning.
+
+</details>
+
+<details>
+<summary><b>🔄 How do auto-updates work?</b></summary>
+<br>
+
+- The **Updates** button lets you choose a compatible release version and the Full/Lite edition.
+- The **Check updates** setting checks on startup and updates the same edition currently installed.
+- Lite has the same updater as Full. Updating Lite does not install WebEngine or silently change the app to Full.
+- A release is offered only when it contains the selected edition and its SHA-256 checksum.
 
 </details>
 
