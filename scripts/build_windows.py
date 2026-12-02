@@ -171,10 +171,11 @@ def _build_command(
     if flavor == "lite":
         # WebEngine is the Chromium-heavy optional component. The Lite build
         # deliberately leaves it out; AstraKeys falls back to the system browser.
-        command.append(
-            "--nofollow-import-to=PyQt6.QtWebEngine,"
-            "PyQt6.QtWebEngineCore,PyQt6.QtWebEngineWidgets"
-        )
+        command.extend([
+            "--nofollow-import-to=PyQt6.QtWebEngine",
+            "--nofollow-import-to=PyQt6.QtWebEngineCore",
+            "--nofollow-import-to=PyQt6.QtWebEngineWidgets",
+        ])
     elif BUNDLED_CATALOG_FILE.is_file():
         relative_target = BUNDLED_CATALOG_FILE.relative_to(ROOT).as_posix()
         command.append(
