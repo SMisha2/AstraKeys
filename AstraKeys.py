@@ -4684,11 +4684,8 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.candidate_label')))
         candidate_combo = QtWidgets.QComboBox()
-        for name, content in candidates:
-            candidate_combo.addItem(
-                f"{name} · {len(content):,}",
-                len(layout) + candidate_combo.count(),
-            )
+        for index, (name, content) in enumerate(candidates):
+            candidate_combo.addItem(f"{name} · {len(content):,}", index)
         layout.addWidget(candidate_combo)
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.song_name')))
