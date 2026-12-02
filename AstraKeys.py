@@ -5825,7 +5825,11 @@ class BotGUI(QtWidgets.QWidget):
         bl = QtWidgets.QHBoxLayout(body)
         bl.setContentsMargins(16, 14, 16, 14); bl.setSpacing(16)
 
-        left = QtWidgets.QVBoxLayout(); left.setSpacing(8)
+        left_panel = QtWidgets.QWidget(body)
+        left_panel.setMinimumWidth(280)
+        left = QtWidgets.QVBoxLayout(left_panel)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(8)
 
         self.playlist_tabs = QtWidgets.QTabWidget()
 
@@ -5988,9 +5992,12 @@ class BotGUI(QtWidgets.QWidget):
         self.profile_btn.clicked.connect(self.open_song_profile)
         self.converter_btn = self._tr_btn('converter.open', left)
         self.converter_btn.clicked.connect(self.open_converter)
-        bl.addLayout(left, 3)
 
-        right = QtWidgets.QVBoxLayout(); right.setSpacing(8)
+        right_panel = QtWidgets.QWidget(body)
+        right_panel.setMinimumWidth(360)
+        right = QtWidgets.QVBoxLayout(right_panel)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(8)
         self._lbl('player.section', right, obj_name='section_label')
         self.song_input = QtWidgets.QTextEdit()
         self.song_input.setPlaceholderText(tr('player.input_placeholder'))
@@ -6073,7 +6080,21 @@ class BotGUI(QtWidgets.QWidget):
         self.tabs.addTab(self._settings_tab(), tr('settings.tab_params'))
         self.tabs.addTab(self._midi_tab(), tr('settings.tab_midi'))
         right.addWidget(self.tabs, 1)
-        bl.addLayout(right, 5)
+
+        # A splitter makes the playlist and player independently resizable.
+        # The right-hand player receives more space by default, while the
+        # minimum widths keep controls readable on compact desktop windows.
+        self.main_splitter = QtWidgets.QSplitter(
+            QtCore.Qt.Orientation.Horizontal, body
+        )
+        self.main_splitter.setHandleWidth(6)
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.addWidget(left_panel)
+        self.main_splitter.addWidget(right_panel)
+        self.main_splitter.setStretchFactor(0, 3)
+        self.main_splitter.setStretchFactor(1, 5)
+        self.main_splitter.setSizes([380, 620])
+        bl.addWidget(self.main_splitter, 1)
         root.addWidget(body, 1)
 
         sb = QtWidgets.QFrame(); sb.setFixedHeight(26)
