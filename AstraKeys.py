@@ -646,7 +646,7 @@ LANGUAGES = {
     'ru': {
         'app.title': 'AstraKeys',
         'app.about_title': 'О программе',
-        'app.about_text': ('AstraKeys v{version}\nАвтор: SMisha2\n\nПианино для Roblox.'),
+        'app.about_text': ('AstraKeys v{version} · {flavor}\nАвтор: SMisha2\n\nПианино для Roblox.'),
         'ui.ok': 'OK', 'ui.cancel': 'Отмена', 'ui.close': 'Закрыть',
         'ui.yes': 'Да', 'ui.no': 'Нет', 'ui.add': 'Добавить',
         'ui.remove': 'Удалить', 'ui.save': 'Сохранить', 'ui.load': 'Загрузить',
@@ -783,8 +783,17 @@ LANGUAGES = {
         'editor.undo': 'Отменить', 'editor.redo': 'Вернуть',
         'editor.delete_note': 'Удалить ноту', 'editor.save_changes': 'Сохранить',
         'log.title': 'Лог', 'log.copy': 'Копировать', 'log.close': 'Закрыть',
-        'update.error': 'Ошибка', 'update.latest': 'Последняя версия',
+        'update.error': 'Ошибка', 'update.latest': 'Установлена последняя версия',
         'update.asset_missing': 'Файл не найден', 'update.version_unknown': 'Неизвестная версия',
+        'update.choose_title': 'Выбор обновления AstraKeys',
+        'update.choose_version': 'Версия',
+        'update.choose_edition': 'Редакция',
+        'update.full': 'Full — полная, со встроенным VP Sheets',
+        'update.lite': 'Lite — облегчённая, без встроенного браузера',
+        'update.no_compatible': 'Нет релизов с подходящими файлами автообновления.',
+        'update.selected_edition': 'Выбрана версия v{version}. Перед заменой файл будет проверен по SHA-256.',
+        'update.downgrade': 'Установить v{selected} вместо текущей v{current}?',
+        'vp_browser.lite_notice': 'В Lite встроенный браузер отключён для уменьшения размера. VP Sheets откроется во внешнем браузере. Для импорта песни скопируй ноты и используй импорт из буфера обмена.',
         'songs.name_title': 'Название', 'songs.name_label': 'Введите:',
         'songs.new_name': 'Новое имя:', 'songs.delete_title': 'Удаление',
         'songs.delete_text': 'Удалить "{name}"?', 'songs.default_name': 'Песня {n}',
@@ -809,7 +818,7 @@ LANGUAGES = {
     },
     'en': {
         'app.title': 'AstraKeys', 'app.about_title': 'About',
-        'app.about_text': ('AstraKeys v{version}\nAuthor: SMisha2\n\nPiano for Roblox.'),
+        'app.about_text': ('AstraKeys v{version} · {flavor}\nAuthor: SMisha2\n\nPiano for Roblox.'),
         'ui.ok': 'OK', 'ui.cancel': 'Cancel', 'ui.close': 'Close',
         'ui.yes': 'Yes', 'ui.no': 'No', 'ui.add': 'Add', 'ui.remove': 'Remove',
         'ui.save': 'Save', 'ui.load': 'Load', 'ui.import': 'Import',
@@ -943,8 +952,17 @@ LANGUAGES = {
         'editor.undo': 'Undo', 'editor.redo': 'Redo',
         'editor.delete_note': 'Delete note', 'editor.save_changes': 'Save',
         'log.title': 'Log', 'log.copy': 'Copy', 'log.close': 'Close',
-        'update.error': 'Error', 'update.latest': 'Latest version',
+        'update.error': 'Error', 'update.latest': 'The latest version is installed',
         'update.asset_missing': 'Asset missing', 'update.version_unknown': 'Unknown version',
+        'update.choose_title': 'Choose AstraKeys update',
+        'update.choose_version': 'Version',
+        'update.choose_edition': 'Edition',
+        'update.full': 'Full — includes the built-in VP Sheets browser',
+        'update.lite': 'Lite — smaller build without the embedded browser',
+        'update.no_compatible': 'No releases with compatible auto-update files were found.',
+        'update.selected_edition': 'Selected v{version}. The downloaded file will be verified with SHA-256 before replacement.',
+        'update.downgrade': 'Install v{selected} instead of the current v{current}?',
+        'vp_browser.lite_notice': 'The embedded browser is disabled in Lite to keep the download smaller. VP Sheets will open in your default browser. Copy the notes there and use Import from clipboard in AstraKeys.',
         'songs.name_title': 'Name', 'songs.name_label': 'Enter:',
         'songs.new_name': 'New name:', 'songs.delete_title': 'Delete',
         'songs.delete_text': 'Delete "{name}"?', 'songs.default_name': 'Song {n}',
@@ -969,7 +987,7 @@ LANGUAGES = {
     },
     'uk': {
         'app.title': 'AstraKeys', 'app.about_title': 'Про програму',
-        'app.about_text': ('AstraKeys v{version}\nАвтор: SMisha2\n\nПіаніно для Roblox.'),
+        'app.about_text': ('AstraKeys v{version} · {flavor}\nАвтор: SMisha2\n\nПіаніно для Roblox.'),
         'ui.ok': 'OK', 'ui.cancel': 'Скасувати', 'ui.close': 'Закрити',
         'ui.yes': 'Так', 'ui.no': 'Ні', 'ui.add': 'Додати', 'ui.remove': 'Видалити',
         'ui.save': 'Зберегти', 'ui.load': 'Завантажити', 'ui.import': 'Імпорт',
@@ -1100,8 +1118,17 @@ LANGUAGES = {
         'editor.undo': 'Скасувати', 'editor.redo': 'Повернути',
         'editor.delete_note': 'Видалити ноту', 'editor.save_changes': 'Зберегти',
         'log.title': 'Лог', 'log.copy': 'Копіювати', 'log.close': 'Закрити',
-        'update.error': 'Помилка', 'update.latest': 'Остання версія',
+        'update.error': 'Помилка', 'update.latest': 'Встановлено останню версію',
         'update.asset_missing': 'Файл не знайдено', 'update.version_unknown': 'Невідома версія',
+        'update.choose_title': 'Вибір оновлення AstraKeys',
+        'update.choose_version': 'Версія',
+        'update.choose_edition': 'Редакція',
+        'update.full': 'Full — повна, із вбудованим VP Sheets',
+        'update.lite': 'Lite — полегшена, без вбудованого браузера',
+        'update.no_compatible': 'Не знайдено релізів із сумісними файлами автооновлення.',
+        'update.selected_edition': 'Вибрано версію v{version}. Перед заміною файл буде перевірено за SHA-256.',
+        'update.downgrade': 'Встановити v{selected} замість поточної v{current}?',
+        'vp_browser.lite_notice': 'У Lite вбудований браузер вимкнено, щоб зменшити розмір. VP Sheets відкриється у зовнішньому браузері. Скопіюй ноти та скористайся імпортом з буфера обміну.',
         'songs.name_title': 'Назва', 'songs.name_label': 'Введіть:',
         'songs.new_name': 'Нова назва:', 'songs.delete_title': 'Видалення',
         'songs.delete_text': 'Видалити "{name}"?', 'songs.default_name': 'Пісня {n}',
@@ -6138,6 +6165,14 @@ class BotGUI(QtWidgets.QWidget):
         )
 
     def open_shared_catalog(self):
+        if not HAS_WEBENGINE:
+            QtWidgets.QMessageBox.information(
+                self,
+                tr("playlist.shared_tab"),
+                tr("vp_browser.lite_notice"),
+            )
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(VP_SHEETS_URL))
+            return
         dialog = VPSheetsBrowserDialog(
             search_query=self.shared_search_input.text(),
             search_field=self.shared_search_type.currentData() or "title",
@@ -6544,8 +6579,12 @@ class BotGUI(QtWidgets.QWidget):
             self.song_display.setPlainText(disp)
 
     def show_about(self):
-        QtWidgets.QMessageBox.about(self, tr('app.about_title'),
-                                        tr('app.about_text', version=CURRENT_VERSION))
+        flavor_label = tr("update.full") if BUILD_FLAVOR == "full" else tr("update.lite")
+        QtWidgets.QMessageBox.about(
+            self,
+            tr('app.about_title'),
+            tr('app.about_text', version=CURRENT_VERSION, flavor=flavor_label),
+        )
 
     def _refresh_midi_ports(self):
         ports = self.bot.list_midi_ports()
@@ -6815,6 +6854,10 @@ def _run_packaged_self_test(report_path=None):
             or (IS_PACKAGED_EXECUTABLE and os.path.isfile(APP_EXECUTABLE_PATH))
         ),
         "pyqt6": QtWidgets is not None,
+        "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
+        "webengine_matches_edition": (
+            HAS_WEBENGINE if BUILD_FLAVOR == "full" else not HAS_WEBENGINE
+        ),
         "audio_stack": HAS_AUDIO,
         "midi_export": HAS_MIDI,
         "midi_output": HAS_MIDI_OUT,
@@ -6830,6 +6873,7 @@ def _run_packaged_self_test(report_path=None):
     report = {
         "application": "AstraKeys",
         "version": CURRENT_VERSION,
+        "flavor": BUILD_FLAVOR,
         "ok": all(checks.values()),
         "checks": checks,
     }
