@@ -3467,6 +3467,7 @@ class RobloxPianoBot(QtCore.QObject):
 
                 pedal_was_down = bool(self.hold_star)
                 pedal_generation = self._pedal_generation
+                pedal_cycle_generation = pedal_generation if pedal_was_down else None
                 self._current_chord_ctrl = bool(with_ctrl)
                 if self.mode != 2:
                     self._record_event(chord, "press", ctrl=bool(with_ctrl))
@@ -3503,6 +3504,8 @@ class RobloxPianoBot(QtCore.QObject):
                 if self.hold_star and not (
                     pedal_was_down and self._pedal_generation != pedal_generation
                 ):
+                    if not pedal_was_down:
+                        pedal_cycle_generation = self._pedal_pressed_generation
                     pedal_was_down = True
                     self._wait_pedal_release(timeout=10.0)
                 elif self.auto_play_no_pedal and not pedal_was_down:
@@ -3516,12 +3519,14 @@ class RobloxPianoBot(QtCore.QObject):
                                 or self._pedal_generation != pedal_generation,
                     )
                     if self.hold_star:
+                        pedal_cycle_generation = self._pedal_pressed_generation
                         pedal_was_down = True
                         self._wait_pedal_release(timeout=10.0)
                     elif (
                         self._pedal_generation != pedal_generation
                         and self._pedal_released_at is not None
                     ):
+                        pedal_cycle_generation = self._pedal_pressed_generation
                         pedal_was_down = True
 
                 if self._force_release_all:
@@ -3530,8 +3535,9 @@ class RobloxPianoBot(QtCore.QObject):
                 if current_chord:
                     if self.mode == 2:
                         release_origin = (
-                            self._get_pedal_release_time(pedal_generation)
-                            if pedal_was_down else None
+                            self._get_pedal_release_time(pedal_cycle_generation)
+                            if pedal_was_down and pedal_cycle_generation is not None
+                            else None
                         )
                         if release_origin is None:
                             release_origin = time.perf_counter()
