@@ -639,7 +639,7 @@ LANGUAGES = {
         'playlist.section': 'ПЛЕЙЛИСТ',
         'playlist.add_tooltip': 'Добавить', 'playlist.remove_tooltip': 'Удалить',
         'playlist.rename_tooltip': 'Переименовать', 'playlist.save_tooltip': 'Сохранить',
-        'playlist.load_tooltip': 'Загрузить', 'playlist.manage_recordings': 'Записи',
+        'playlist.load_tooltip': 'Загрузить', 'playlist.bulk_import_tooltip': 'Импортировать много песен', 'playlist.manage_recordings': 'Записи',
         'playlist.overlay': 'Ноты', 'playlist.history': 'История',
         'playlist.hotkeys': 'Хоткеи', 'playlist.profile': 'Профиль песни',
         'converter.open': '🎼 MIDI-конвертер',
@@ -752,6 +752,7 @@ LANGUAGES = {
         'playlist.section': 'PLAYLIST', 'playlist.add_tooltip': 'Add',
         'playlist.remove_tooltip': 'Remove', 'playlist.rename_tooltip': 'Rename',
         'playlist.save_tooltip': 'Save', 'playlist.load_tooltip': 'Load',
+        'playlist.bulk_import_tooltip': 'Bulk import songs',
         'playlist.manage_recordings': 'Recordings', 'playlist.overlay': 'Notes',
         'playlist.history': 'History', 'playlist.hotkeys': 'Hotkeys',
         'playlist.profile': 'Profile',
@@ -864,6 +865,7 @@ LANGUAGES = {
         'playlist.section': 'ПЛЕЙЛИСТ', 'playlist.add_tooltip': 'Додати',
         'playlist.remove_tooltip': 'Видалити', 'playlist.rename_tooltip': 'Перейменувати',
         'playlist.save_tooltip': 'Зберегти', 'playlist.load_tooltip': 'Завантажити',
+        'playlist.bulk_import_tooltip': 'Імпортувати багато пісень',
         'playlist.manage_recordings': 'Записи', 'playlist.overlay': 'Ноти',
         'playlist.history': 'Історія', 'playlist.hotkeys': 'Хоткеї',
         'playlist.profile': 'Профіль',
@@ -5223,6 +5225,9 @@ class BotGUI(QtWidgets.QWidget):
             dialog.close()
             self._bulk_import_dialog = None
 
+        self.bot.playlist = [
+            (name, content) for name, content in self.bot.playlist if content.strip()
+        ]
         existing_contents = {
             content.strip()
             for _name, content in self.bot.playlist
@@ -5344,10 +5349,15 @@ class BotGUI(QtWidgets.QWidget):
         try:
             backup_playlist()
             data = [{"name": n, "content": c} for n, c in self.bot.playlist]
-            with open(PLAYLIST_FILE, 'w', encoding='utf-8') as f:
+            temporary = PLAYLIST_FILE + ".tmp"
+            with open(temporary, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(temporary, PLAYLIST_FILE)
+            return True
         except Exception as e:
             logger.error(f"save playlist: {e}")
+            return False
 
     def save_playlist(self):
         try:
@@ -5380,8 +5390,8 @@ class BotGUI(QtWidgets.QWidget):
                 state.get("imported_fingerprints", []),
             )
             self.bot.playlist = merged
-            if added:
-                self._save_playlist_silent()
+            if added and not self._save_playlist_silent():
+                return 0
 
             os.makedirs(os.path.dirname(BUNDLED_PLAYLIST_STATE_FILE), exist_ok=True)
             temporary = BUNDLED_PLAYLIST_STATE_FILE + ".tmp"
@@ -5422,7 +5432,10 @@ class BotGUI(QtWidgets.QWidget):
                 self.bot.song_name, self.bot.song = self.bot.playlist[0]
             else:
                 self.bot.song_name = ""; self.bot.song = ""
-            if self.bot.playlist and not os.path.exists(PLAYLIST_FILE):
+            if (
+                any(content.strip() for _name, content in self.bot.playlist)
+                and not os.path.exists(PLAYLIST_FILE)
+            ):
                 self._save_playlist_silent()
             self.refresh_list()
         except Exception as e:

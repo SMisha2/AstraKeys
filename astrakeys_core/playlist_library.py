@@ -190,9 +190,11 @@ def load_playlist_sources(
                     _songs_from_bytes(name, suffix, data, conversion_options)
                 )
                 if len(songs) > MAX_IMPORT_SONGS:
-                    raise ValueError(
-                        f"Результат содержит больше {MAX_IMPORT_SONGS:,} песен."
+                    del songs[MAX_IMPORT_SONGS:]
+                    errors.append(
+                        f"{name}: импорт ограничен {MAX_IMPORT_SONGS:,} песнями."
                     )
+                    break
             except Exception as exc:  # noqa: BLE001 - report per-file failures, continue the import
                 errors.append(f"{name}: {exc}")
             if progress is not None:
@@ -240,7 +242,9 @@ def merge_bundled_songs(
     imported_fingerprints: Iterable[str] = (),
 ) -> tuple[list[tuple[str, str]], set[str], int]:
     """Merge newly bundled songs without replacing or resurrecting user songs."""
-    merged = list(existing)
+    merged = [
+        (name, content) for name, content in existing if content.strip()
+    ]
     imported = set(imported_fingerprints)
     existing_content = {content.strip() for _name, content in merged if content.strip()}
     existing_names = {name.casefold() for name, _content in merged}

@@ -69,7 +69,7 @@ def test_load_bundled_playlist_and_digest(tmp_path):
 
 
 def test_merge_bundled_songs_preserves_user_playlist_and_deduplicates():
-    existing = [("My song", "a b c"), ("Keep this", "q w e")]
+    existing = [("Empty", ""), ("My song", "a b c"), ("Keep this", "q w e")]
     bundled = [
         ("My song renamed", "a b c"),
         ("Theme", "1 2 3"),
@@ -78,7 +78,7 @@ def test_merge_bundled_songs_preserves_user_playlist_and_deduplicates():
 
     merged, imported, added = merge_bundled_songs(existing, bundled)
 
-    assert merged == existing + [("Theme", "1 2 3")]
+    assert merged == [("My song", "a b c"), ("Keep this", "q w e"), ("Theme", "1 2 3")]
     assert added == 1
     assert song_fingerprint("1 2 3") in imported
 
