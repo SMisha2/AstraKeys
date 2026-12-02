@@ -2,11 +2,12 @@
 
 ## 1.4.7
 
-- Show the BPM control only in no-pedal playback; remove the auto-hold slider and legacy setting.
-- Make the shared catalogue retry GitHub Raw through public CDN mirrors and show a clear message when the approved catalogue is empty.
-- Fall back to the public Releases Atom feed when the GitHub Releases API is rate-limited.
-
-- Release build for AstraKeys v1.4.7.
+- Keep BPM controls limited to no-pedal playback. BPM now sets the interval between notes; notes are released after a short tap instead of being held for a full beat.
+- Remove the obsolete automatic-hold timer and retain pedal-controlled note duration only in pedal mode.
+- Make the embedded VP Sheets browser more reliable with JavaScript/local storage, a normalized browser user agent and an automatic external-browser fallback if the embedded page fails.
+- Retry the AstraKeys community catalogue through public CDN mirrors and clearly distinguish its approved-song list from VP Sheets.
+- Prefer GitHub's public Releases Atom feed for update checks, verify EXE downloads against SHA-256 sidecars and cache release metadata to avoid REST API rate limits.
+- Fix the same-version release workflow so it can safely replace the existing v1.4.7 assets after a successful Windows build.
 
 
 ## 1.4.6
