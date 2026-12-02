@@ -73,6 +73,13 @@
 <!-- ASTRAKEYS:CHANGELOG:START -->
 <p><strong>Current version: <code>v1.4.5</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
+### 🚧 Unreleased
+
+- Add separate AstraKeys Full and Lite Windows executables; Lite excludes Qt WebEngine to reduce download size.
+- Keep playlists, MIDI, the online community catalogue and automatic updates available in both editions.
+- Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
+- Publish both editions, checksums and per-edition build manifests in one release.
+
 ### v1.4.5
 
 - Add a public, shared community song catalogue with on-demand refresh and search.
@@ -430,7 +437,7 @@ git clone https://github.com/SMisha2/AstraKeys.git
 cd AstraKeys
 
 # 2. Install dependencies
-pip install -r requirements.txt
+pip install -r requirements-full.txt  # Full source build with embedded VP Sheets browser
 
 # 3. Run
 python AstraKeys.py
