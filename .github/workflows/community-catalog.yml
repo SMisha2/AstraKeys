@@ -52,5 +52,5 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           SONG_ID: ${{ steps.publish.outputs.song_id }}
         run: |
-          gh issue comment "$ISSUE_NUMBER" --body "Published to the AstraKeys shared catalogue (ID: `$SONG_ID`)."
+          gh issue comment "$ISSUE_NUMBER" --body "Published to the AstraKeys shared catalogue (ID: ${SONG_ID})."
           gh issue close "$ISSUE_NUMBER" --reason completed
