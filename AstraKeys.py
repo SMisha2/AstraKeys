@@ -892,6 +892,8 @@ LANGUAGES = {
         'playlist.bulk_added': 'Добавлено песен: {count}',
 
         'recordings.count': 'Показано: {shown} из {total}',
+        'recordings.actions': 'Действия с записью',
+        'recordings.file_actions': 'Файлы и перенос',
         'recordings.file_missing': 'Файл записи не найден. Возможно, он был перемещён или удалён.',
         'recordings.preview_failed': 'Не удалось запустить предпрослушивание.',
         'recordings.index_save_failed': 'Не удалось сохранить список записей. Изменения отменены.',
@@ -1160,6 +1162,8 @@ LANGUAGES = {
         'settings.bpm_interval': 's / note',
         'playlist.bulk_added': 'Songs added: {count}',
 'recordings.count': 'Showing {shown} of {total}',
+ 'recordings.actions': 'Recording actions',
+ 'recordings.file_actions': 'Files and transfer',
         'recordings.file_missing': 'The recording file could not be found. It may have been moved or deleted.',
         'recordings.preview_failed': 'Could not start the recording preview.',
         'recordings.index_save_failed': 'Could not save the recordings list. Changes were rolled back.',
@@ -4666,31 +4670,51 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
         layout.addWidget(self.list_widget, 1)
 
         self.action_buttons = []
-        action_row = QtWidgets.QHBoxLayout()
-        for label, slot in (
+        action_group = QtWidgets.QGroupBox(tr("recordings.actions"))
+        action_grid = QtWidgets.QGridLayout(action_group)
+        action_grid.setContentsMargins(10, 12, 10, 10)
+        action_grid.setHorizontalSpacing(8)
+        action_grid.setVerticalSpacing(8)
+        action_items = (
             (tr("recordings.preview"), self.preview_selected),
             (tr("recordings.favorite"), self.toggle_favorite),
             (tr("recordings.rename"), self.rename_selected),
             (tr("recordings.editor"), self.open_editor),
             (tr("recordings.delete"), self.delete_selected),
-        ):
+        )
+        for position, (label, slot) in enumerate(action_items):
             button = HoverButton(label)
+            button.setMinimumHeight(34)
+            button.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Expanding,
+                QtWidgets.QSizePolicy.Policy.Fixed,
+            )
             button.clicked.connect(slot)
-            action_row.addWidget(button)
+            action_grid.addWidget(button, position // 3, position % 3)
             self.action_buttons.append(button)
-        layout.addLayout(action_row)
+        layout.addWidget(action_group)
 
-        file_row = QtWidgets.QHBoxLayout()
-        for label, slot in (
+        file_group = QtWidgets.QGroupBox(tr("recordings.file_actions"))
+        file_grid = QtWidgets.QGridLayout(file_group)
+        file_grid.setContentsMargins(10, 12, 10, 10)
+        file_grid.setHorizontalSpacing(8)
+        file_grid.setVerticalSpacing(8)
+        file_items = (
             (tr("recordings.export_zip"), self.export_recordings_zip),
             (tr("recordings.import_zip"), self.import_recordings_zip),
             (tr("recordings.open_folder"), self.open_recordings_folder),
             (tr("recordings.clean"), self.clean_non_favorite),
-        ):
+        )
+        for position, (label, slot) in enumerate(file_items):
             button = HoverButton(label)
+            button.setMinimumHeight(32)
+            button.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Expanding,
+                QtWidgets.QSizePolicy.Policy.Fixed,
+            )
             button.clicked.connect(slot)
-            file_row.addWidget(button)
-        layout.addLayout(file_row)
+            file_grid.addWidget(button, position // 2, position % 2)
+        layout.addWidget(file_group)
 
         close_box = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.StandardButton.Close
@@ -4863,7 +4887,15 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
             )
 
     def open_editor(self):
-        RecordingEditorDialog(self.bot, self).exec()
+        index = self.get_selected_index()
+        initial_file = (
+            self.bot.recordings_index[index].get("json_file")
+            if index is not None
+            else None
+        )
+        RecordingEditorDialog(
+            self.bot, self, initial_json_file=initial_file
+        ).exec()
         self.refresh_list()
 
     def open_recordings_folder(self):
@@ -5092,9 +5124,10 @@ class RecordingsManagerDialog(QtWidgets.QDialog):
 class RecordingEditorDialog(QtWidgets.QDialog):
     """Pair-aware recording editor with safe undo, preview and save operations."""
 
-    def __init__(self, bot, parent=None):
+    def __init__(self, bot, parent=None, initial_json_file=None):
         super().__init__(parent)
         self.bot = bot
+        self.initial_json_file = initial_json_file
         self.setWindowTitle(tr("editor.title"))
         self.setMinimumSize(940, 680)
         self.resize(1080, 760)
@@ -5151,6 +5184,10 @@ class RecordingEditorDialog(QtWidgets.QDialog):
         self.edit_combo = QtWidgets.QComboBox()
         self.edit_combo.setMinimumWidth(280)
         self._fill_combo(self.edit_combo)
+        if self.initial_json_file:
+            requested_index = self.edit_combo.findData(self.initial_json_file)
+            if requested_index >= 0:
+                self.edit_combo.setCurrentIndex(requested_index)
         self.edit_combo.currentIndexChanged.connect(self._on_edit_changed)
         header.addWidget(self.edit_combo, 1)
 
