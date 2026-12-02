@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -197,20 +198,123 @@ def parse_release_atom_feed(payload: str | bytes) -> list[dict[str, Any]]:
     return releases
 
 
+def _fetch_atom_release_catalog(
+    owner: str,
+    repo: str,
+    timeout: tuple[float, float],
+) -> list[dict[str, Any]]:
+    """Read public release tags from Atom, then verify executable checksums."""
+    base_url = f"https://github.com/{owner}/{repo}"
+    atom_response = requests.get(
+        f"{base_url}/releases.atom",
+        timeout=timeout,
+        headers={
+            "Accept": "application/atom+xml, application/xml;q=0.9",
+            "User-Agent": "AstraKeys-updater",
+        },
+    )
+    atom_response.raise_for_status()
+    atom_releases = parse_release_atom_feed(atom_response.content)
+    verified_releases: list[dict[str, Any]] = []
+
+    for release in atom_releases[:MAX_ATOM_RELEASES]:
+        tag = release["tag_name"]
+        assets: list[dict[str, Any]] = []
+        for flavor in FLAVORS:
+            names = asset_names(flavor)
+            executable_url = f"{base_url}/releases/download/{tag}/{names['executable']}"
+            checksum_url = f"{base_url}/releases/download/{tag}/{names['checksum']}"
+            try:
+                checksum_response = requests.get(
+                    checksum_url,
+                    timeout=timeout,
+                    headers={"User-Agent": "AstraKeys-updater"},
+                )
+                checksum_response.raise_for_status()
+                digest = parse_checksum_file(
+                    checksum_response.text, names["executable"]
+                )
+            except (requests.RequestException, ValueError):
+                continue
+
+            assets.extend([
+                {
+                    "name": names["executable"],
+                    "browser_download_url": executable_url,
+                    "size": None,
+                    "digest": f"sha256:{digest}",
+                },
+                {
+                    "name": names["checksum"],
+                    "browser_download_url": checksum_url,
+                },
+            ])
+
+        if assets:
+            verified_releases.append({**release, "assets": assets})
+
+    catalog = parse_release_catalog(verified_releases)
+    if not catalog:
+        raise RuntimeError(
+            "The public Releases feed loaded, but no Full or Lite executable "
+            "has a valid SHA-256 checksum."
+        )
+    return catalog
+
+
+def _copy_release_catalog(
+    releases: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return a shallow defensive copy of cached release metadata."""
+    copied: list[dict[str, Any]] = []
+    for release in releases:
+        variants = {
+            flavor: dict(variant)
+            for flavor, variant in release.get("variants", {}).items()
+        }
+        copied.append({**release, "variants": variants})
+    return copied
+
+
+RELEASE_CATALOG_CACHE_SECONDS = 600.0
+_RELEASE_CATALOG_CACHE: dict[
+    tuple[str, str], tuple[float, list[dict[str, Any]]]
+] = {}
+
+
 def fetch_release_catalog(
     owner: str = "SMisha2",
     repo: str = "AstraKeys",
     timeout: tuple[float, float] = (5.0, 15.0),
+    *,
+    force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
-    """Fetch compatible releases; fall back to Atom when GitHub API is rate-limited.
+    """Fetch updates without normally querying the rate-limited GitHub REST API.
 
-    Atom contains release tags, not asset metadata. In fallback mode, the
-    checksum sidecars are checked directly before a release edition is offered.
+    GitHub's public Releases Atom feed is preferred. It does not consume the
+    REST API request quota. Each offered EXE is paired with its published
+    SHA-256 sidecar. A short in-memory cache avoids repeated catalogue loads.
     """
-    base_url = f"https://github.com/{owner}/{repo}"
-    api_url = f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=50"
-    api_error: Exception | None = None
+    cache_key = (str(owner), str(repo))
+    now = time.monotonic()
+    cached = _RELEASE_CATALOG_CACHE.get(cache_key)
+    if (
+        not force_refresh
+        and cached is not None
+        and now - cached[0] < RELEASE_CATALOG_CACHE_SECONDS
+    ):
+        return _copy_release_catalog(cached[1])
 
+    atom_error: Exception | None = None
+    try:
+        catalog = _fetch_atom_release_catalog(owner, repo, timeout)
+        _RELEASE_CATALOG_CACHE[cache_key] = (time.monotonic(), catalog)
+        return _copy_release_catalog(catalog)
+    except Exception as exc:  # noqa: BLE001 - attempt the REST fallback below
+        atom_error = exc
+
+    # Last-resort compatibility path for networks that block the Atom feed.
+    api_url = f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=20"
     try:
         response = requests.get(
             api_url,
@@ -221,67 +325,14 @@ def fetch_release_catalog(
             },
         )
         response.raise_for_status()
-        return parse_release_catalog(response.json())
-    except (requests.RequestException, TypeError, ValueError) as exc:
-        api_error = exc
-
-    try:
-        atom_response = requests.get(
-            f"{base_url}/releases.atom",
-            timeout=timeout,
-            headers={
-                "Accept": "application/atom+xml, application/xml;q=0.9",
-                "User-Agent": "AstraKeys-updater",
-                "Cache-Control": "no-cache",
-            },
-        )
-        atom_response.raise_for_status()
-        atom_releases = parse_release_atom_feed(atom_response.content)
-        verified_releases: list[dict[str, Any]] = []
-
-        for release in atom_releases[:MAX_ATOM_RELEASES]:
-            tag = release["tag_name"]
-            assets: list[dict[str, Any]] = []
-            for flavor in FLAVORS:
-                names = asset_names(flavor)
-                executable_url = f"{base_url}/releases/download/{tag}/{names['executable']}"
-                checksum_url = f"{base_url}/releases/download/{tag}/{names['checksum']}"
-                try:
-                    checksum_response = requests.get(
-                        checksum_url,
-                        timeout=timeout,
-                        headers={
-                            "User-Agent": "AstraKeys-updater",
-                            "Cache-Control": "no-cache",
-                        },
-                    )
-                    checksum_response.raise_for_status()
-                    digest = parse_checksum_file(checksum_response.text, names["executable"])
-                except (requests.RequestException, ValueError):
-                    continue
-
-                assets.extend([
-                    {
-                        "name": names["executable"],
-                        "browser_download_url": executable_url,
-                        "size": None,
-                        "digest": f"sha256:{digest}",
-                    },
-                    {"name": names["checksum"], "browser_download_url": checksum_url},
-                ])
-
-            if assets:
-                verified_releases.append({**release, "assets": assets})
-
-        catalog = parse_release_catalog(verified_releases)
-        if catalog:
-            return catalog
+        catalog = parse_release_catalog(response.json())
+        if not catalog:
+            raise RuntimeError("GitHub returned no compatible AstraKeys releases.")
+        _RELEASE_CATALOG_CACHE[cache_key] = (time.monotonic(), catalog)
+        return _copy_release_catalog(catalog)
+    except (requests.RequestException, TypeError, ValueError, RuntimeError) as api_error:
         raise RuntimeError(
-            "The Releases Atom feed loaded, but no release has a valid "
-            "Full or Lite executable checksum."
-        )
-    except Exception as atom_error:
-        raise RuntimeError(
-            "Could not load AstraKeys updates. GitHub Releases API failed "
-            f"({api_error}); the Atom fallback also failed ({atom_error})."
-        ) from atom_error
+            "Could not load AstraKeys updates. The public Releases feed failed "
+            f"({atom_error}); the REST API fallback failed ({api_error}). "
+            "Try again later or open the GitHub Releases page in a browser."
+        ) from api_error

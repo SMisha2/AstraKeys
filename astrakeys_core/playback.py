@@ -191,6 +191,25 @@ def normalize_bpm(value: object, default: int = 120) -> int:
     return min(1000, bpm)
 
 
+
+NO_PEDAL_TAP_SECONDS = 0.035
+
+
+def no_pedal_timing(bpm: object, speed: object = 1.0) -> tuple[float, float]:
+    """Return (interval between notes, short key-down pulse) for no-pedal mode."""
+    normalized_bpm = normalize_bpm(bpm)
+    try:
+        playback_speed = float(speed)
+    except (TypeError, ValueError, OverflowError):
+        playback_speed = 1.0
+    if not math.isfinite(playback_speed) or playback_speed <= 0:
+        playback_speed = 1.0
+    playback_speed = max(0.1, playback_speed)
+
+    interval = 60.0 / normalized_bpm / playback_speed
+    return interval, min(NO_PEDAL_TAP_SECONDS, interval)
+
+
 def should_show_bpm_controls(play_with_pedal: bool) -> bool:
     """Tempo controls belong to no-pedal playback, not pedal playback."""
     return not bool(play_with_pedal)

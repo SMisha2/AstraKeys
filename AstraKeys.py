@@ -35,11 +35,12 @@ try:
         QWebEnginePage,
         QWebEngineProfile,
         QWebEngineScript,
+        QWebEngineSettings,
     )
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     HAS_WEBENGINE = True
 except ImportError:
-    QWebEnginePage = QWebEngineProfile = QWebEngineScript = QWebEngineView = None
+    QWebEnginePage = QWebEngineProfile = QWebEngineScript = QWebEngineSettings = QWebEngineView = None
     HAS_WEBENGINE = False
 
 from astrakeys_core.notes import (
@@ -75,6 +76,7 @@ from astrakeys_core.playback import (
     choose_keyboard_mistake_keys,
     delayed_note_deadlines,
     normalize_bpm,
+    no_pedal_timing,
     should_show_bpm_controls,
 )
 from astrakeys_core.audio import synthesize_audio_block
@@ -700,7 +702,7 @@ LANGUAGES = {
         'playlist.publish_tooltip': 'Поделиться выбранной песней',
         'playlist.online_loading': 'Загружаю общий каталог…',
         'playlist.online_ready': 'Общий каталог: {count} песен',
-        'playlist.online_empty': 'Каталог загружен, но одобренных песен пока нет. Они появятся после проверки публикаций.',
+        'playlist.online_empty': 'В каталоге AstraKeys пока нет одобренных песен. Для поиска композиций открой VP Sheets — кнопка ниже.',
         'playlist.online_failed': 'Не удалось загрузить каталог: {error}',
         'playlist.publish_confirm': 'Отправить «{name}»? Ноты станут видны публично в GitHub сразу после отправки. Отправляй только собственную композицию, общественное достояние или ноты, на публикацию которых у тебя есть разрешение.',
         'playlist.publish_started': 'Открыл форму GitHub. Перед отправкой заполни поле «Source» (источник композиции). После проверки администратора песня появится в общем каталоге у всех пользователей.',
@@ -715,6 +717,7 @@ LANGUAGES = {
         'vp_browser.loading_progress': 'Загружаю… {value}%',
         'vp_browser.ready': 'Готово',
         'vp_browser.load_failed': 'Не удалось загрузить страницу',
+        'vp_browser.fallback_external': 'Встроенное окно не ответило — открываю VP Sheets в браузере',
         'vp_browser.capture': 'Проверяю открытую композицию…',
         'vp_browser.hint': 'Найди песню через поиск VP Sheets, открой её, затем нажми «Добавить открытую песню». Можно также выделить ноты на странице перед добавлением.',
         'vp_browser.not_found': 'Ноты не найдены',
@@ -898,7 +901,7 @@ LANGUAGES = {
         'playlist.publish_tooltip': 'Share the selected song',
         'playlist.online_loading': 'Loading shared catalogue…',
         'playlist.online_ready': 'Shared catalogue: {count} songs',
-        'playlist.online_empty': 'The catalogue loaded, but no songs have been approved yet. New songs will appear after review.',
+        'playlist.online_empty': 'There are no approved AstraKeys community songs yet. Use the VP Sheets button below to browse songs.',
         'playlist.online_failed': 'Could not load catalogue: {error}',
         'playlist.publish_confirm': 'Submit “{name}”? Its notes will be visible in a public GitHub issue immediately. Only submit your own arrangement, public-domain material, or notes you have permission to publish.',
         'playlist.publish_started': 'Opened the GitHub submission form. Fill in the Source field before submitting. After maintainer review, the song will appear in the shared catalogue for everyone.',
@@ -913,6 +916,7 @@ LANGUAGES = {
         'vp_browser.loading_progress': 'Loading… {value}%',
         'vp_browser.ready': 'Ready',
         'vp_browser.load_failed': 'Could not load the page',
+        'vp_browser.fallback_external': 'Embedded view did not respond — opening VP Sheets in your browser',
         'vp_browser.capture': 'Reading the open sheet…',
         'vp_browser.hint': 'Search VP Sheets, open a song, then click “Add current sheet”. You can also select the notes on the page before importing.',
         'vp_browser.not_found': 'No notes found',
@@ -1097,7 +1101,7 @@ LANGUAGES = {
         'playlist.publish_tooltip': 'Поділитися вибраною піснею',
         'playlist.online_loading': 'Завантажую спільний каталог…',
         'playlist.online_ready': 'Спільний каталог: {count} пісень',
-        'playlist.online_empty': 'Каталог завантажено, але схвалених пісень поки немає. Вони з’являться після перевірки публікацій.',
+        'playlist.online_empty': 'У каталозі AstraKeys поки немає схвалених пісень. Для пошуку композицій відкрий VP Sheets — кнопка нижче.',
         'playlist.online_failed': 'Не вдалося завантажити каталог: {error}',
         'playlist.publish_confirm': 'Надіслати «{name}»? Ноти одразу стануть видимими у публічному GitHub issue. Надсилай лише власну композицію, суспільне надбання або ноти, на публікацію яких маєш дозвіл.',
         'playlist.publish_started': 'Відкрито форму GitHub. Перед надсиланням заповни поле «Source» (джерело композиції). Після перевірки адміністратора пісня з’явиться у спільному каталозі для всіх.',
@@ -1112,6 +1116,7 @@ LANGUAGES = {
         'vp_browser.loading_progress': 'Завантажую… {value}%',
         'vp_browser.ready': 'Готово',
         'vp_browser.load_failed': 'Не вдалося завантажити сторінку',
+        'vp_browser.fallback_external': 'Вбудоване вікно не відповіло — відкриваю VP Sheets у браузері',
         'vp_browser.capture': 'Перевіряю відкриту композицію…',
         'vp_browser.hint': 'Знайди пісню через пошук VP Sheets, відкрий її, а потім натисни «Додати відкриту пісню». Також можна виділити ноти на сторінці перед додаванням.',
         'vp_browser.not_found': 'Ноти не знайдено',
@@ -2572,8 +2577,13 @@ class SongProfileDialog(QtWidgets.QDialog):
         self.mode_cb = QtWidgets.QComboBox()
         self.mode_cb.addItems([tr('settings.mode1'), tr('settings.mode2')])
         form.addRow(tr('settings.mode_label'), self.mode_cb)
-        self.bpm = QtWidgets.QSpinBox(); self.bpm.setRange(1, 1000)
-        form.addRow(tr('settings.bpm'), self.bpm)
+        self.bpm = QtWidgets.QSpinBox()
+        self.bpm.setRange(1, 1000)
+        self.bpm_label = QtWidgets.QLabel(tr('settings.bpm'))
+        form.addRow(self.bpm_label, self.bpm)
+        bpm_visible = bool(getattr(bot, "auto_play_no_pedal", True))
+        self.bpm_label.setVisible(bpm_visible)
+        self.bpm.setVisible(bpm_visible)
         self.speed = QtWidgets.QDoubleSpinBox()
         self.speed.setRange(0.5, 2.0); self.speed.setSingleStep(0.05); self.speed.setDecimals(2)
         form.addRow(tr('settings.speed'), self.speed)
@@ -3978,12 +3988,6 @@ class RobloxPianoBot(QtCore.QObject):
             return start if start != -1 else i
         return i
 
-    def _hold_time_seconds(self):
-        base = 60.0 / float(normalize_bpm(self.bpm))
-        base /= max(0.1, self.speed)
-        return max(0.02, base)
-
-
 
 
     def play_song(self):
@@ -4152,6 +4156,13 @@ class RobloxPianoBot(QtCore.QObject):
                 pedal_was_down = bool(self.hold_star)
                 pedal_generation = self._pedal_generation
                 pedal_cycle_generation = self._pedal_pressed_generation if pedal_was_down else None
+                no_pedal_deadline = None
+                no_pedal_tap_seconds = None
+                if self.auto_play_no_pedal and not pedal_was_down:
+                    beat_interval, no_pedal_tap_seconds = no_pedal_timing(
+                        self.bpm, self.speed
+                    )
+                    no_pedal_deadline = time.perf_counter() + beat_interval
                 self._current_chord_ctrl = bool(with_ctrl)
                 if self.mode != 2:
                     self._record_event(chord, "press", ctrl=bool(with_ctrl))
@@ -4184,6 +4195,12 @@ class RobloxPianoBot(QtCore.QObject):
 
                 self._release_ctrl()
                 # Pedal-triggered note timing is independent of the no-pedal BPM timer.
+                wait_cancelled = lambda: (
+                    (not self.playing) or self.restart
+                    or self.freeze_note or self.hold_star
+                    or self._force_release_all
+                    or self._pedal_generation != pedal_generation
+                )
                 if self.hold_star and not (
                     pedal_was_down and self._pedal_generation != pedal_generation
                 ):
@@ -4192,15 +4209,20 @@ class RobloxPianoBot(QtCore.QObject):
                     pedal_was_down = True
                     self._wait_pedal_release(timeout=10.0)
                 elif self.auto_play_no_pedal and not pedal_was_down:
-                    hold_seconds = self._hold_time_seconds()
-                    deadline = time.perf_counter() + hold_seconds
-                    self._wait_until(
-                        deadline,
-                        lambda: (not self.playing) or self.restart
-                                or self.freeze_note or self.hold_star
-                                or self._force_release_all
-                                or self._pedal_generation != pedal_generation,
+                    if no_pedal_deadline is None:
+                        beat_interval, no_pedal_tap_seconds = no_pedal_timing(
+                            self.bpm, self.speed
+                        )
+                        no_pedal_deadline = time.perf_counter() + beat_interval
+
+                    # BPM sets the gap between note starts. It must not hold
+                    # the keyboard key for the whole beat.
+                    tap_deadline = min(
+                        no_pedal_deadline,
+                        time.perf_counter() + float(no_pedal_tap_seconds or 0.0),
                     )
+                    self._wait_until(tap_deadline, wait_cancelled)
+
                     if self.hold_star:
                         pedal_cycle_generation = self._pedal_pressed_generation
                         pedal_was_down = True
@@ -4211,6 +4233,27 @@ class RobloxPianoBot(QtCore.QObject):
                     ):
                         pedal_cycle_generation = self._pedal_pressed_generation
                         pedal_was_down = True
+                    else:
+                        if current_chord:
+                            self._release_active_chord(
+                                current_chord, ctrl=self._current_chord_ctrl
+                            )
+                            current_chord = None
+                            current_note_delays = {}
+
+                        # Wait the remainder of the beat only after releasing
+                        # the note, so the tempo controls rhythm rather than hold.
+                        self._wait_until(no_pedal_deadline, wait_cancelled)
+                        if self.hold_star:
+                            pedal_cycle_generation = self._pedal_pressed_generation
+                            pedal_was_down = True
+                            self._wait_pedal_release(timeout=10.0)
+                        elif (
+                            self._pedal_generation != pedal_generation
+                            and self._pedal_released_at is not None
+                        ):
+                            pedal_cycle_generation = self._pedal_pressed_generation
+                            pedal_was_down = True
 
                 if self._force_release_all:
                     self._force_release_all = False
@@ -5256,8 +5299,24 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self.profile = QWebEngineProfile("AstraKeysVP", self)
         self.profile.setPersistentStoragePath(self.profile_dir)
         self.profile.setCachePath(self.cache_dir)
+        # VP Sheets is a normal web app; strip QtWebEngine's token so strict
+        # edge/CDN rules do not mistake the embedded browser for an old client.
+        user_agent = re.sub(
+            r"\s+QtWebEngine/\S+", "",
+            self.profile.httpUserAgent(),
+            flags=re.IGNORECASE,
+        )
+        self.profile.setHttpUserAgent(user_agent)
+        self.profile.setHttpAcceptLanguage("en-US,en;q=0.9")
         self.page = QWebEnginePage(self.profile, self.view)
         self.view.setPage(self.page)
+        self.page.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.JavascriptEnabled, True
+        )
+        self.page.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.LocalStorageEnabled, True
+        )
+        self._external_fallback_opened = False
 
         capture_script = QWebEngineScript()
         capture_script.setName("AstraKeysVPResponseCapture")
@@ -5297,9 +5356,18 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
             )
 
     def _on_load_finished(self, ok):
-        self.page_status.setText(
-            tr('vp_browser.ready') if ok else tr('vp_browser.load_failed')
-        )
+        if not ok:
+            self.page_status.setText(tr('vp_browser.load_failed'))
+            if not self._external_fallback_opened:
+                self._external_fallback_opened = True
+                self.page_status.setText(tr('vp_browser.fallback_external'))
+                target = self.view.url()
+                if not target.isValid() or target.isEmpty():
+                    target = QtCore.QUrl(VP_SHEETS_URL)
+                QtGui.QDesktopServices.openUrl(target)
+            return
+
+        self.page_status.setText(tr('vp_browser.ready'))
         if ok and not self._initial_query_applied:
             self._initial_query_applied = True
             if self.search_query:
@@ -6740,10 +6808,12 @@ class BotGUI(QtWidgets.QWidget):
 
     def _update_pedal_bpm_visibility(self):
         widget = getattr(self, "bpm_controls_widget", None)
-        checkbox = getattr(self, "play_with_pedal_check", None)
-        if widget is not None and checkbox is not None:
+        if widget is not None:
+            play_with_pedal = not bool(
+                getattr(self.bot, "auto_play_no_pedal", True)
+            )
             widget.setVisible(
-                should_show_bpm_controls(checkbox.isChecked())
+                should_show_bpm_controls(play_with_pedal)
             )
 
     def _refresh_bpm_label(self, v):

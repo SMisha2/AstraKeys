@@ -157,9 +157,10 @@ def test_parse_release_atom_feed_extracts_only_stable_semver_tags():
     assert parsed[0]["published_at"] == "2026-12-02T13:05:41Z"
 
 
-def test_fetch_release_catalog_falls_back_to_atom_when_api_is_rate_limited(monkeypatch):
+def test_fetch_release_catalog_prefers_atom_and_never_uses_rate_limited_api(monkeypatch):
     from astrakeys_core import update_manager
 
+    update_manager._RELEASE_CATALOG_CACHE.clear()
     atom = b"""<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title>AstraKeys v1.4.7</title>
@@ -174,25 +175,91 @@ def test_fetch_release_catalog_falls_back_to_atom_when_api_is_rate_limited(monke
     calls = []
 
     class FakeResponse:
-        def __init__(self, *, status=200, content=b"", text=""):
-            self.status, self.content, self.text = status, content, text
+        def __init__(self, *, content=b"", text=""):
+            self.content, self.text = content, text
         def raise_for_status(self):
-            if self.status >= 400:
-                raise requests.HTTPError(f"HTTP {self.status}")
+            return None
 
     def fake_get(url, **kwargs):
         calls.append(url)
-        if "api.github.com" in url:
-            return FakeResponse(status=403)
         if url.endswith("/releases.atom"):
             return FakeResponse(content=atom)
+        if "api.github.com" in url:
+            raise AssertionError("Updater should not call the REST API on a normal check")
         return FakeResponse(text=checksums[url.rsplit("/", 1)[-1]])
 
     monkeypatch.setattr(update_manager.requests, "get", fake_get)
     releases = fetch_release_catalog()
+
     assert releases[0]["version"] == "1.4.7"
     assert set(releases[0]["variants"]) == {"full", "lite"}
     assert releases[0]["variants"]["full"]["size"] is None
     assert releases[0]["variants"]["lite"]["digest"] == "sha256:" + "b" * 64
-    assert calls[0].startswith("https://api.github.com/")
-    assert any(url.endswith("/releases.atom") for url in calls)
+    assert calls[0].endswith("/releases.atom")
+    assert not any("api.github.com" in url for url in calls)
+
+
+def test_fetch_release_catalog_caches_the_verified_atom_result(monkeypatch):
+    from astrakeys_core import update_manager
+
+    update_manager._RELEASE_CATALOG_CACHE.clear()
+    atom = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>AstraKeys v1.4.7</title>
+        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.4.7"/>
+        <published>2026-12-02T13:05:41Z</published>
+      </entry>
+    </feed>"""
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, *, content=b"", text=""):
+            self.content, self.text = content, text
+        def raise_for_status(self):
+            return None
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if url.endswith("/releases.atom"):
+            return FakeResponse(content=atom)
+        filename = url.rsplit("/", 1)[-1]
+        digest = "a" * 64 if "full" in filename else "b" * 64
+        return FakeResponse(text=f"{digest}  {filename[:-7]}\n")
+
+    monkeypatch.setattr(update_manager.requests, "get", fake_get)
+    first = fetch_release_catalog()
+    call_count = len(calls)
+    second = fetch_release_catalog()
+
+    assert first == second
+    assert len(calls) == call_count
+
+
+def test_fetch_release_catalog_uses_rest_only_when_atom_is_unavailable(monkeypatch):
+    from astrakeys_core import update_manager
+
+    update_manager._RELEASE_CATALOG_CACHE.clear()
+    release = _release("1.4.7")
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, *, status=200, payload=None):
+            self.status, self.payload = status, payload
+        def raise_for_status(self):
+            if self.status >= 400:
+                raise requests.HTTPError(f"HTTP {self.status}")
+        def json(self):
+            return self.payload
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if url.endswith("/releases.atom"):
+            raise requests.ConnectionError("Atom unavailable")
+        return FakeResponse(payload=[release])
+
+    monkeypatch.setattr(update_manager.requests, "get", fake_get)
+    releases = fetch_release_catalog()
+
+    assert releases[0]["version"] == "1.4.7"
+    assert calls[0].endswith("/releases.atom")
+    assert any("api.github.com" in url for url in calls)
