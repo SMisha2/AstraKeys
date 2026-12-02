@@ -223,3 +223,21 @@ def test_legacy_recording_reconstruction_preserves_long_note_durations():
         {"time": 60.0, "key": "q", "action": "press", "duration": 120.0},
         {"time": 180.0, "key": "q", "action": "release", "duration": 120.0},
     ]
+
+
+
+def test_normalizing_recording_events_does_not_mutate_the_caller_data():
+    original = {
+        "time": 0.1234,
+        "key": "q",
+        "action": "press",
+        "custom": {"kept": True},
+    }
+    source = [original]
+
+    normalized = normalize_recording_events(source)
+
+    assert original["time"] == 0.1234
+    assert original["custom"] == {"kept": True}
+    assert normalized[0]["time"] == 0.123
+    assert normalized[0]["custom"] is original["custom"]
