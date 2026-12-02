@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 import gzip
 import hashlib
 import json
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
-from collections.abc import Callable, Iterable
 
 from .converter import ConversionOptions, convert_midi_file
 
