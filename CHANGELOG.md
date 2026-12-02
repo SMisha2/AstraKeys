@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Normalize blank or missing legacy playlist titles so search, rename and duplicate-name handling remain safe.
+
 - Keep local search results synchronized after manual add, VP Sheets import, delete and rename; preserve the selected song when deleting or reordering and persist drag order.
 
 - Add debounced, case-insensitive local playlist title search with a live shown/total count; pause drag reordering while the list is filtered.
