@@ -7,6 +7,13 @@
 
 ## Unreleased
 
+- Repair VP Sheets imports when song titles contain transpose prefixes or partial Markdown emphasis; clean the playlist title and move transpose into the note stream.
+- Prefer actual sheet/editor/API data over selected page text so a song heading is not imported as a sequence of playable keys.
+- Add a direct search bar and focused title search to the embedded VP Sheets browser, while keeping an external-browser fallback.
+- Add a note editor with a clickable note list for choosing the playback start position.
+- Add a themed, pausable and cancellable update progress window with checksum verification.
+- Match the native Windows title bar to the selected application theme.
+- Show F6 freeze and play-with-mistakes controls in Lite; streamline pedal/BPM controls, remove Initial Transpose and remove the Check Updates option.
 - Add separate AstraKeys Full and Lite Windows executables. Lite excludes Qt WebEngine and uses a simpler game-focused interface.
 - Keep local playlists, playback, speed and transpose controls, pedal/auto-play settings, the app-following notes overlay, external VP Sheets import and automatic updates in Lite.
 - Keep advanced recording, recording history, MIDI tools, the converter and the shared community catalogue in Full.
