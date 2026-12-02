@@ -2479,7 +2479,7 @@ class RobloxPianoBot(QtCore.QObject):
 
         if pedal_bound is None:
             pedal_bound = bool(self.hold_star)
-        pedal_generation = self._pedal_generation if pedal_bound else None
+        pedal_generation = self._pedal_pressed_generation if pedal_bound else None
         if press_origin is None:
             press_origin = (
                 self._pedal_pressed_at
@@ -2787,7 +2787,7 @@ class RobloxPianoBot(QtCore.QObject):
                 and self.song is _song
                 and self.note_index == _idx):
             if self.hold_star and not _was_holding:
-                press_generation = self._pedal_generation
+                press_generation = self._pedal_pressed_generation
                 if self.mode != 2:
                     self._record_event(chord, "press", ctrl=bool(with_ctrl))
                 active_delays = self._press_chord_groups(
@@ -3483,7 +3483,7 @@ class RobloxPianoBot(QtCore.QObject):
 
                 pedal_was_down = bool(self.hold_star)
                 pedal_generation = self._pedal_generation
-                pedal_cycle_generation = pedal_generation if pedal_was_down else None
+                pedal_cycle_generation = self._pedal_pressed_generation if pedal_was_down else None
                 self._current_chord_ctrl = bool(with_ctrl)
                 if self.mode != 2:
                     self._record_event(chord, "press", ctrl=bool(with_ctrl))
