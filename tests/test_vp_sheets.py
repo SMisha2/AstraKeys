@@ -139,7 +139,7 @@ def test_import_removes_song_title_and_artist_and_moves_early_transpose():
     assert candidates
     name, notes = candidates[0]
     assert name == "Golden Brown x Love Story"
-    assert notes == f"{TRANSPOSE_START}1{TRANSPOSE_END} X6 [qwe] r t y u i o"
+    assert notes == f"{TRANSPOSE_START}1{TRANSPOSE_END} X 6 [qwe] r t y u i o"
 
 
 def test_transpose_by_header_is_applied_before_first_note():
