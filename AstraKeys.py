@@ -651,6 +651,7 @@ LANGUAGES = {
         'playlist.select_shared_song': 'Сначала выбери песню во встроенном каталоге.',
         'playlist.clipboard_empty': 'Буфер обмена пуст. Скопируй ноты на сайте VP Sheets и повтори.',
         'playlist.added_to_local': 'Добавлено в локальный плейлист: {name}',
+        'playlist.save_failed': 'Не удалось сохранить локальный плейлист.',
         'playlist.add_tooltip': 'Добавить', 'playlist.remove_tooltip': 'Удалить',
         'playlist.rename_tooltip': 'Переименовать', 'playlist.save_tooltip': 'Сохранить',
         'playlist.load_tooltip': 'Загрузить', 'playlist.bulk_import_tooltip': 'Импортировать много песен', 'playlist.manage_recordings': 'Записи',
@@ -780,6 +781,7 @@ LANGUAGES = {
         'playlist.select_shared_song': 'Select a song in the built-in catalogue first.',
         'playlist.clipboard_empty': 'The clipboard is empty. Copy notes on VP Sheets and try again.',
         'playlist.added_to_local': 'Added to local playlist: {name}',
+        'playlist.save_failed': 'Could not save the local playlist.',
         'playlist.add_tooltip': 'Add', 'playlist.remove_tooltip': 'Remove',
         'playlist.rename_tooltip': 'Rename',
         'playlist.save_tooltip': 'Save', 'playlist.load_tooltip': 'Load',
@@ -910,6 +912,7 @@ LANGUAGES = {
         'playlist.select_shared_song': 'Спочатку вибери пісню у вбудованому каталозі.',
         'playlist.clipboard_empty': 'Буфер обміну порожній. Скопіюй ноти на VP Sheets і повтори.',
         'playlist.added_to_local': 'Додано до локального плейлиста: {name}',
+        'playlist.save_failed': 'Не вдалося зберегти локальний плейлист.',
         'playlist.add_tooltip': 'Додати',
         'playlist.remove_tooltip': 'Видалити', 'playlist.rename_tooltip': 'Перейменувати',
         'playlist.save_tooltip': 'Зберегти', 'playlist.load_tooltip': 'Завантажити',
@@ -5502,7 +5505,7 @@ class BotGUI(QtWidgets.QWidget):
         """Load release-bundled songs into the shared catalogue, never the local playlist."""
         self.shared_catalog = []
         if not os.path.isfile(BUNDLED_PLAYLIST_FILE):
-            self._refresh_shared_catalog()
+            self.refresh_shared_catalog()
             return 0
 
         try:
@@ -5514,7 +5517,7 @@ class BotGUI(QtWidgets.QWidget):
                 for name, content in bundled_songs
                 if isinstance(content, str) and content.strip()
             ]
-            self._refresh_shared_catalog()
+            self.refresh_shared_catalog()
             logger.info(
                 "Loaded %s songs into the shared catalogue.",
                 len(self.shared_catalog),
@@ -5522,7 +5525,7 @@ class BotGUI(QtWidgets.QWidget):
             return len(self.shared_catalog)
         except Exception as exc:
             logger.error("Could not load the bundled shared catalogue: %s", exc)
-            self._refresh_shared_catalog()
+            self.refresh_shared_catalog()
             return 0
 
     def refresh_shared_catalog(self):
@@ -5605,7 +5608,17 @@ class BotGUI(QtWidgets.QWidget):
             self.bot._reset_ctrl_state()
             self.bot._apply_song_profile()
 
-        self._save_playlist_silent()
+        if not self._save_playlist_silent():
+            self.bot.playlist.pop()
+            if was_empty:
+                self.bot.song_index = 0
+                self.bot.song_name = ""
+                self.bot.song = ""
+            QtWidgets.QMessageBox.warning(
+                self, tr('ui.error'), tr('playlist.save_failed')
+            )
+            return False
+
         self.refresh_list()
         self.playlist_tabs.setCurrentIndex(0)
         if was_empty:
