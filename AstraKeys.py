@@ -6953,7 +6953,18 @@ class BotGUI(QtWidgets.QWidget):
             for existing_name, _content in self.bot.playlist
         }
         unique_name = allocate_unique_song_name(name.strip(), existing_names)
+        was_empty = not self.bot.playlist
         self.bot.playlist.append((unique_name, sanitized))
+        if was_empty:
+            self.bot.song_index = 0
+            self.bot.song_name = unique_name
+            self.bot.song = sanitized
+            self.bot.note_index = 0
+            self.bot.frozen_note_index = 0
+            self.bot.playback_start_index = 0
+            self.bot.progress = 0
+            self.bot._reset_ctrl_state()
+            self.bot._apply_song_profile()
         self.local_search_input.clear()
         self._local_playlist_search_timer.stop()
         self.refresh_list()
