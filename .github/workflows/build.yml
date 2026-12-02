@@ -4,27 +4,67 @@ on:
   push:
     branches:
       - main
-    tags:
-      - "v*.*.*"
-  pull_request:
-    branches:
-      - main
+    paths:
+      - "**.py"
+      - "**.yml"
+      - "**.yaml"
+      - "**.ps1"
+      - "**.bat"
+      - "requirements*.txt"
+      - "assets/**"
   workflow_dispatch:
     inputs:
       version:
-        description: "Номер новой версии без префикса v, например 1.4.2"
-        required: true
+        description: "Необязательно: версия вручную. Оставьте пустым для автоматического увеличения от последнего релиза."
+        required: false
+        default: ""
         type: string
-  release:
-    types: [published]
+
+# Prevent two pushes from trying to publish the same next version at once.
+concurrency:
+  group: astrakeys-release
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  gate:
+    name: Check RUN_WF switch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      enabled: ${{ steps.flag.outputs.enabled }}
+    steps:
+      - name: Read repository variable RUN_WF
+        id: flag
+        shell: bash
+        env:
+          RUN_WF: ${{ vars.RUN_WF }}
+        run: |
+          run_flag="${RUN_WF,,}"
+          run_flag="${run_flag//[[:space:]]/}"
+
+          if [[ "$run_flag" == "true" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "RUN_WF=true — release automation is enabled."
+            {
+              echo "### Release automation enabled"
+              echo "Repository variable `RUN_WF` is `true`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::RUN_WF is not true. The release build is skipped."
+            {
+              echo "### Release automation skipped"
+              echo "Set repository variable `RUN_WF` to `true` to enable automatic builds and releases."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   prepare_release:
-    name: Update version and prepare release
-    if: github.event_name == 'workflow_dispatch'
+    name: Calculate version and prepare release
+    needs: gate
+    if: ${{ needs.gate.outputs.enabled == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -32,62 +72,67 @@ jobs:
     outputs:
       release_sha: ${{ steps.prepare.outputs.release_sha }}
       release_tag: ${{ steps.prepare.outputs.release_tag }}
+      previous_tag: ${{ steps.prepare.outputs.previous_tag }}
     steps:
-      - name: Checkout main
+      - name: Checkout latest main
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: main
+          fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Update version, changelog, and README
+      - name: Calculate next version and update metadata
         id: prepare
         shell: bash
         env:
-          RELEASE_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_OVERRIDE: ${{ inputs.version || '' }}
         run: |
           set -euo pipefail
 
           if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::Release workflow must be started from the main branch."
-            exit 1
-          fi
-
-          if ! [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Version must use MAJOR.MINOR.PATCH, for example 1.4.2."
-            exit 1
-          fi
-
-          tag="v$RELEASE_VERSION"
-          existing_tag="$(git ls-remote --tags --refs origin "refs/tags/$tag")"
-          if [[ -n "$existing_tag" ]]; then
-            echo "::error::Tag $tag already exists. Choose a new version."
+            echo "::error::Run this workflow from the main branch."
             exit 1
           fi
 
           git fetch origin +refs/heads/main:refs/remotes/origin/main
-          remote_main="$(git rev-parse origin/main)"
-          if [[ "$remote_main" != "$GITHUB_SHA" ]]; then
-            echo "::error::main changed after this workflow was started. Run the workflow again from the latest main."
+          git checkout -B main origin/main
+
+          latest_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          if ! [[ "$latest_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The latest published release tag is invalid: $latest_tag"
             exit 1
           fi
+          latest_version="${latest_tag#v}"
 
-          python3 - <<'PY'
+          if [[ -n "$VERSION_OVERRIDE" ]]; then
+            release_version="$VERSION_OVERRIDE"
+          else
+            release_version="$(python -c 'from scripts.release_metadata import next_release_version; import sys; print(next_release_version(sys.argv[1]))' "$latest_version")"
+          fi
+
+          RELEASE_VERSION="$release_version" LATEST_VERSION="$latest_version" python - <<'PY'
           import os
-          import re
           from pathlib import Path
 
           from scripts.release_metadata import read_app_version, version_tuple
 
           version = os.environ["RELEASE_VERSION"]
-          app_path = Path("AstraKeys.py")
-          source = app_path.read_text(encoding="utf-8")
-          current = read_app_version(app_path)
-
-          if version_tuple(version) < version_tuple(current):
+          latest = os.environ["LATEST_VERSION"]
+          if version_tuple(version) <= version_tuple(latest):
               raise SystemExit(
-                  f"Release version {version} cannot be lower than current version {current}."
+                  f"New version {version} must be greater than latest release {latest}."
               )
 
+          app_path = Path("AstraKeys.py")
+          current = read_app_version(app_path)
+          if version_tuple(version) < version_tuple(current):
+              raise SystemExit(
+                  f"New version {version} cannot be lower than source version {current}."
+              )
+
+          import re
+          source = app_path.read_text(encoding="utf-8")
           pattern = re.compile(
               r"(?m)^CURRENT_VERSION\s*=\s*[\"']\d+\.\d+\.\d+[\"']\s*$"
           )
@@ -96,7 +141,6 @@ jobs:
               raise SystemExit(
                   f"Expected exactly one CURRENT_VERSION assignment; found {len(matches)}."
               )
-
           updated = pattern.sub(f'CURRENT_VERSION = "{version}"', source, count=1)
           if updated != source:
               app_path.write_text(updated, encoding="utf-8", newline="\n")
@@ -116,8 +160,15 @@ jobs:
               changelog_path.write_text(changelog, encoding="utf-8", newline="\n")
           PY
 
-          python3 scripts/update_readme.py
+          python scripts/update_readme.py
           git diff --check
+
+          tag="v$release_version"
+          existing_tag="$(git ls-remote --tags --refs origin "refs/tags/$tag")"
+          if [[ -n "$existing_tag" ]]; then
+            echo "::error::Tag $tag already exists. The release may already have been partially published."
+            exit 1
+          fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -125,18 +176,27 @@ jobs:
 
           if ! git diff --cached --quiet; then
             git commit -m "chore(release): $tag"
+            git push origin HEAD:refs/heads/main
           fi
 
-          git push origin HEAD:refs/heads/main
-
-          echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          release_sha="$(git rev-parse HEAD)"
+          echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
           echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Prepared $tag at $(git rev-parse HEAD). Tag and Release are created after the EXE passes its build checks."
+          echo "previous_tag=$latest_tag" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Automatic version calculation"
+            echo "- Latest published release: `$latest_tag`"
+            echo "- New release: `$tag`"
+            echo "- Source commit: `$release_sha`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Prepared $tag. The tag and GitHub Release will be created only after the EXE passes all build checks."
 
   build:
     name: Build Windows x64 executable
-    needs: prepare_release
-    if: ${{ !cancelled() && (needs.prepare_release.result == 'success' || needs.prepare_release.result == 'skipped') }}
+    needs: [gate, prepare_release]
+    if: ${{ needs.gate.outputs.enabled == 'true' && needs.prepare_release.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 60
     permissions:
@@ -146,10 +206,10 @@ jobs:
       ASTRAKEYS_SIGNING_PFX_PASSWORD: ${{ secrets.ASTRAKEYS_SIGNING_PFX_PASSWORD }}
 
     steps:
-      - name: Checkout source
+      - name: Checkout prepared source
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare_release.outputs.release_sha || github.event.release.tag_name || github.ref }}
+          ref: ${{ needs.prepare_release.outputs.release_sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -168,11 +228,10 @@ jobs:
           python -m pip check
         shell: cmd
 
-      - name: Set application version from release tag
-        if: ${{ needs.prepare_release.outputs.release_tag != '' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' }}
+      - name: Set application version from calculated release tag
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag || github.event.release.tag_name || github.ref_name }}
+          RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
         run: |
           $tag = $env:RELEASE_TAG
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
@@ -192,22 +251,6 @@ jobs:
           if ($updated -ne $source) {
             [System.IO.File]::WriteAllText($appPath, $updated, [System.Text.UTF8Encoding]::new($false))
           }
-
-          $changelogPath = Join-Path $PWD 'CHANGELOG.md'
-          $changelog = [System.IO.File]::ReadAllText($changelogPath)
-          $sectionPattern = "(?m)^##\s+v?$([regex]::Escape($version))\s*$"
-          if ($changelog -notmatch $sectionPattern) {
-            $newSection = ("## $version" + [Environment]::NewLine + [Environment]::NewLine + "- Release build for AstraKeys v$version." + [Environment]::NewLine + [Environment]::NewLine)
-            $header = [regex]::Match($changelog, '(?m)^# Changelog\r?\n')
-            if ($header.Success) {
-              $changelog = $changelog.Insert($header.Length, $newSection)
-            } else {
-              throw "CHANGELOG.md is missing its '# Changelog' heading."
-            }
-            [System.IO.File]::WriteAllText($changelogPath, $changelog, [System.Text.UTF8Encoding]::new($false))
-          }
-
-          python scripts/update_readme.py
           Write-Host "Release version set to $version"
 
       - name: Verify generated README
@@ -230,7 +273,7 @@ jobs:
         run: python scripts/build_windows.py
         shell: cmd
         env:
-          ASTRAKEYS_RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag || github.event.release.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+          ASTRAKEYS_RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
 
       - name: Stage release files
         shell: pwsh
@@ -248,8 +291,8 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.prepare_release.result == 'success' || needs.prepare_release.result == 'skipped') && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.event_name == 'release') }}
-    needs: [prepare_release, build]
+    needs: [gate, prepare_release, build]
+    if: ${{ needs.gate.outputs.enabled == 'true' && needs.prepare_release.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -272,9 +315,9 @@ jobs:
       - name: Publish release and attach executable
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ needs.prepare_release.outputs.release_tag || github.event.release.tag_name || github.ref_name }}
-          target_commitish: ${{ needs.prepare_release.outputs.release_sha || github.sha }}
-          name: AstraKeys ${{ needs.prepare_release.outputs.release_tag || github.event.release.tag_name || github.ref_name }}
+          tag_name: ${{ needs.prepare_release.outputs.release_tag }}
+          target_commitish: ${{ needs.prepare_release.outputs.release_sha }}
+          name: AstraKeys ${{ needs.prepare_release.outputs.release_tag }}
           files: |
             release/AstraKeys.exe
             release/AstraKeys.exe.sha256

@@ -8,6 +8,7 @@ from scripts.release_metadata import (
     VERSION_END,
     VERSION_START,
     changelog_sections,
+    next_release_version,
     read_app_version,
     render_readme,
     render_windows_version_info,
@@ -90,3 +91,22 @@ def test_windows_version_resource_contains_file_and_product_versions():
 
 def test_semantic_version_tuple():
     assert version_tuple("1.3.2") == (1, 3, 2)
+
+
+@pytest.mark.parametrize(
+    ("current", "expected"),
+    [
+        ("1.4.3", "1.4.4"),
+        ("1.4.9", "1.5.0"),
+        ("1.9.9", "2.0.0"),
+        ("2.0.0", "2.0.1"),
+        ("1.10.9", "1.11.0"),
+    ],
+)
+def test_next_release_version_uses_requested_decimal_rollover(current, expected):
+    assert next_release_version(current) == expected
+
+
+def test_next_release_version_rejects_invalid_input():
+    with pytest.raises(ValueError, match="Unsupported version"):
+        next_release_version("v1.4.9")

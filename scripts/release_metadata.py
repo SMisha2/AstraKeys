@@ -45,6 +45,26 @@ def version_tuple(version: str) -> tuple[int, int, int]:
     return tuple(int(part) for part in version.split("."))
 
 
+def next_release_version(version: str) -> str:
+    """Increment AstraKeys' decimal version counter with 9-to-0 rollover.
+
+    Examples: 1.4.9 -> 1.5.0, 1.9.9 -> 2.0.0, 2.0.0 -> 2.0.1.
+    """
+    major, minor, patch = version_tuple(version)
+
+    if patch == 9:
+        patch = 0
+        if minor == 9:
+            minor = 0
+            major += 1
+        else:
+            minor += 1
+    else:
+        patch += 1
+
+    return f"{major}.{minor}.{patch}"
+
+
 def changelog_sections(changelog: str) -> list[tuple[str, str]]:
     """Return second-level changelog headings and their contents, in file order."""
     sections: list[tuple[str, str]] = []
