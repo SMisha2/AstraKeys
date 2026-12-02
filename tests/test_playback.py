@@ -5,8 +5,8 @@ import pytest
 from astrakeys_core.playback import (
     build_note_delay_schedule,
     choose_keyboard_mistake_keys,
-    normalize_bpm,
     no_pedal_timing,
+    normalize_bpm,
     should_show_bpm_controls,
     white_key_neighbors,
 )
