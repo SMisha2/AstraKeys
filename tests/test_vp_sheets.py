@@ -191,3 +191,34 @@ def test_transpose_outside_first_five_notes_stays_in_its_original_position():
 
     assert candidates
     assert candidates[0][1] == f"q w e r t y {TRANSPOSE_START}2{TRANSPOSE_END} u i o p a s d"
+
+
+
+def test_transpose_aliases_with_trans_substring_are_detected():
+    cases = (
+        "trans: +2",
+        "trans +3",
+        "transpose +4",
+        "transposition by: -2",
+        "mytransposition amount +1",
+        "transposed is −3",
+    )
+    for instruction in cases:
+        candidates = extract_vp_sheet_candidates(
+            {
+                "documentTitle": "VP Sheets",
+                "selectedText": f"{instruction}\nq w e r t y u i o p",
+            }
+        )
+        assert candidates, instruction
+        expected = {
+            "trans: +2": 2,
+            "trans +3": 3,
+            "transpose +4": 4,
+            "transposition by: -2": -2,
+            "mytransposition amount +1": 1,
+            "transposed is −3": -3,
+        }[instruction]
+        assert candidates[0][1].startswith(
+            f"{TRANSPOSE_START}{expected}{TRANSPOSE_END}"
+        ), instruction
