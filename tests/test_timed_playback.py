@@ -5,12 +5,6 @@ from AstraKeys import RobloxPianoBot
 
 def test_timed_playback_scopes_ctrl_to_the_matching_key_press():
     class FakePlayer:
-        playback_events = [
-            {"time": 0.0, "key": "q", "action": "press", "ctrl": True},
-            {"time": 0.0, "key": "w", "action": "press", "ctrl": False},
-            {"time": 0.01, "key": "q", "action": "release", "ctrl": True},
-            {"time": 0.01, "key": "w", "action": "release", "ctrl": False},
-        ]
         playback_stop = False
         playback_paused = False
         playback_pause_time = 0.0
@@ -23,6 +17,12 @@ def test_timed_playback_scopes_ctrl_to_the_matching_key_press():
         is_playback = True
 
         def __init__(self):
+            self.playback_events = [
+                {"time": 0.0, "key": "q", "action": "press", "ctrl": True},
+                {"time": 0.0, "key": "w", "action": "press", "ctrl": False},
+                {"time": 0.01, "key": "q", "action": "release", "ctrl": True},
+                {"time": 0.01, "key": "w", "action": "release", "ctrl": False},
+            ]
             self.pressed = []
             self.released = []
 

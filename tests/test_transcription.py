@@ -88,7 +88,9 @@ def test_checkpoint_download_rejects_content_length_mismatch(tmp_path, monkeypat
     monkeypatch.setattr(transcription, "BD_MIN_BYTES", 4)
 
     class Response:
-        headers = {"content-length": "8"}
+        @property
+        def headers(self):
+            return {"content-length": "8"}
 
         def __enter__(self):
             return self
