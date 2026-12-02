@@ -15,11 +15,11 @@ You can keep a large collection in one or more ZIP files, or split it into
 subfolders. Do not put unrelated files here. ZIP files are read without being
 extracted.
 
-When a user launches a release for the first time, its built-in songs are merged
-into the user's playlist. Existing songs are kept. When a later release contains
-new songs, only tracks not previously imported from the built-in catalogue are
-added; removing a song from a personal playlist will not cause it to reappear
-on every launch.
+Bundled songs appear in the **Shared catalogue** tab. They are not added to
+a user's local playlist automatically. A user chooses a song and selects
+**Add selected to local**; only then is it copied into the personal playlist.
+This keeps the local playlist under the user's control and prevents a large
+release catalogue from mixing with their own selections.
 
 Only add public-domain songs, your own compositions, or MIDI/text files for
 which you have permission to redistribute them with AstraKeys. Do not place
