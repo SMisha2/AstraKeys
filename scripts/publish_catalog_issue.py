@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from astrakeys_core.notes import TIMED_MARKER, sanitize_note_text  # noqa: E402
-from astrakeys_core.shared_catalog import RIGHTS_CONFIRMATION  # noqa: E402
+from astrakeys_core.shared_catalog import (  # noqa: E402\n    MAX_CATALOG_BYTES,\n    RIGHTS_CONFIRMATION,\n)
 
 CATALOG_PATH = ROOT / "assets" / "shared_catalog" / "catalog.json"
 ALLOWED_APPROVERS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -114,15 +114,17 @@ def publish_submission(
 
     songs.append(song)
     songs.sort(key=lambda item: str(item.get("name", "")).casefold())
-    temporary = catalog_path.with_suffix(catalog_path.suffix + ".tmp")
-    temporary.write_text(
+    encoded = (
         json.dumps(
             {"schema_version": 1, "songs": songs},
             ensure_ascii=False,
             indent=2,
-        ) + "\n",
-        encoding="utf-8",
-    )
+        ) + "\\n"
+    ).encode("utf-8")
+    if len(encoded) > MAX_CATALOG_BYTES:
+        raise ValueError("The public catalogue reached its size limit.")
+    temporary = catalog_path.with_suffix(catalog_path.suffix + ".tmp")
+    temporary.write_bytes(encoded)
     temporary.replace(catalog_path)
     return song["id"]
 
