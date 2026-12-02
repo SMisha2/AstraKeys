@@ -7,7 +7,12 @@ from urllib.parse import urlencode
 
 import requests
 
-from .notes import TIMED_MARKER, sanitize_note_text
+from .notes import (
+    TIMED_MARKER,
+    is_timed_note_text,
+    parse_timed_note_text,
+    sanitize_note_text,
+)
 
 CATALOG_URL = (
     "https://raw.githubusercontent.com/SMisha2/AstraKeys/main/"
@@ -24,7 +29,7 @@ RIGHTS_CONFIRMATION = (
 
 
 def _clean_text(value: object, limit: int, fallback: str = "") -> str:
-    text = str(value or "").replace("\x00", "").strip()
+    text = " ".join(str(value or "").replace("\x00", "").split())
     return text[:limit] if text else fallback
 
 
@@ -35,8 +40,16 @@ def _clean_notes(value: object) -> str:
     if not raw or len(raw) > MAX_SONG_CHARS:
         return ""
     if raw.startswith(TIMED_MARKER):
+        timed_text = raw[len(TIMED_MARKER):].strip()
+        if not is_timed_note_text(timed_text) or not parse_timed_note_text(timed_text):
+            return ""
         return raw
     cleaned = sanitize_note_text(raw).strip()
+    if cleaned.startswith(TIMED_MARKER):
+        timed_text = cleaned[len(TIMED_MARKER):].strip()
+        if not is_timed_note_text(timed_text) or not parse_timed_note_text(timed_text):
+            return ""
+        return cleaned
     if len(cleaned) < 3 or len(cleaned) < len(raw) * 0.65:
         return ""
     return cleaned
@@ -76,15 +89,29 @@ def load_shared_catalog(
     timeout: tuple[float, float] = (5.0, 15.0),
 ) -> list[tuple[str, str]]:
     """Download and validate the small public manifest from GitHub Raw."""
-    response = requests.get(
+    with requests.get(
         url,
         timeout=timeout,
         headers={"Accept": "application/json", "User-Agent": "AstraKeys"},
-    )
-    response.raise_for_status()
-    if len(response.content) > MAX_CATALOG_BYTES:
-        raise ValueError("Shared catalogue is too large to load safely.")
-    return parse_catalog_payload(response.content)
+        stream=True,
+    ) as response:
+        response.raise_for_status()
+        content_length = response.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > MAX_CATALOG_BYTES:
+                    raise ValueError("Shared catalogue is too large to load safely.")
+            except ValueError as exc:
+                if "too large" in str(exc):
+                    raise
+        payload = bytearray()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            payload.extend(chunk)
+            if len(payload) > MAX_CATALOG_BYTES:
+                raise ValueError("Shared catalogue is too large to load safely.")
+    return parse_catalog_payload(bytes(payload))
 
 
 def build_catalog_submission_url(
