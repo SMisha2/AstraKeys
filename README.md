@@ -30,7 +30,7 @@
 
 <sub>
 <!-- ASTRAKEYS:VERSION:START -->
-<img src="https://img.shields.io/badge/version-v1.4.4-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.4">
+<img src="https://img.shields.io/badge/version-v1.4.5-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.5">
 <!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
@@ -71,11 +71,13 @@
 ## 🆕 What's new
 
 <!-- ASTRAKEYS:CHANGELOG:START -->
-<p><strong>Current version: <code>v1.4.4</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
+<p><strong>Current version: <code>v1.4.5</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
-### v1.4.4
+### v1.4.5
 
-- Release build for AstraKeys v1.4.4.
+- Add a public, shared community song catalogue with on-demand refresh and search.
+- Allow users to submit local songs for review; only maintainer-approved, rights-confirmed submissions are published.
+- Keep local playlists isolated from the shared catalogue and preserve VP Sheets search/import.
 <!-- ASTRAKEYS:CHANGELOG:END -->
 
 <br>
