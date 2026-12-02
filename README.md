@@ -45,7 +45,7 @@
 
 > [!IMPORTANT]
 > **Before you download — read this:**
-> - 🔒 **No injection or telemetry.** AstraKeys only emulates keyboard input. Personal songs, settings and recordings stay on your PC; the app contacts GitHub only when checking for updates or downloading a release.
+> - 🔒 **No telemetry.** Personal songs, settings and recordings stay on your PC. AstraKeys contacts GitHub for updates and loads VP Sheets from its official website only when you open the shared catalogue.
 > - 🛡 **Security checks.** Windows may warn about a new or unsigned EXE. Download only from the official Releases page and verify its SHA-256 checksum; see [FAQ](#-faq).
 > - ⚠️ **Use at your own risk.** Автоматизация может нарушать ToS Roblox. Используй в соло-режимах и личных проектах. Подробнее — в [Disclaimer](#-disclaimer).
 
