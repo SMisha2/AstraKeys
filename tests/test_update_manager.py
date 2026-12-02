@@ -193,6 +193,6 @@ def test_fetch_release_catalog_falls_back_to_atom_when_api_is_rate_limited(monke
     assert releases[0]["version"] == "1.4.7"
     assert set(releases[0]["variants"]) == {"full", "lite"}
     assert releases[0]["variants"]["full"]["size"] is None
-    assert releases[0]["variants"]["lite"]["digest"] == "b" * 64
+    assert releases[0]["variants"]["lite"]["digest"] == "sha256:" + "b" * 64
     assert calls[0].startswith("https://api.github.com/")
     assert any(url.endswith("/releases.atom") for url in calls)
