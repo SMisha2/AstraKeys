@@ -78,6 +78,7 @@ from astrakeys_core.playback import (
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
 from astrakeys_core.playlist_library import (
+    allocate_unique_song_name,
     load_bundled_playlist,
     load_playlist_sources,
 )
@@ -6851,7 +6852,10 @@ class BotGUI(QtWidgets.QWidget):
             for _name, content in self.bot.playlist
             if content.strip()
         }
-        existing_names = {name.casefold() for name, _content in self.bot.playlist}
+        existing_names = {
+            str(name).casefold() for name, _content in self.bot.playlist
+        }
+        next_name_suffixes = {}
         additions = []
         skipped = 0
 
@@ -6863,14 +6867,10 @@ class BotGUI(QtWidgets.QWidget):
                 continue
 
             base_name = str(raw_name).strip() or f"Song {len(self.bot.playlist) + len(additions) + 1}"
-            name = base_name
-            suffix = 2
-            while name.casefold() in existing_names:
-                name = f"{base_name} ({suffix})"
-                suffix += 1
-
+            name = allocate_unique_song_name(
+                base_name, existing_names, next_name_suffixes
+            )
             additions.append((name, sanitized))
-            existing_names.add(name.casefold())
             existing_contents.add(content)
 
         was_empty = not self.bot.playlist
@@ -7289,15 +7289,24 @@ class BotGUI(QtWidgets.QWidget):
         self.load_playlist(); self.refresh_list()
 
     def refresh_list(self):
-        self.song_list.blockSignals(True)
-        self.song_list.clear()
-        for name, content in self.bot.playlist:
-            item = QtWidgets.QListWidgetItem(name)
-            item.setData(QtCore.Qt.ItemDataRole.UserRole, content)
-            self.song_list.addItem(item)
-        if self.bot.playlist:
-            self.song_list.setCurrentRow(self.bot.song_index)
-        self.song_list.blockSignals(False)
+        was_updates_enabled = self.song_list.updatesEnabled()
+        was_signals_blocked = self.song_list.blockSignals(True)
+        self.song_list.setUpdatesEnabled(False)
+        try:
+            self.song_list.clear()
+            names = [str(name) for name, _content in self.bot.playlist]
+            self.song_list.addItems(names)
+            for row, (_name, content) in enumerate(self.bot.playlist):
+                self.song_list.item(row).setData(
+                    QtCore.Qt.ItemDataRole.UserRole, content
+                )
+            if 0 <= self.bot.song_index < len(self.bot.playlist):
+                self.song_list.setCurrentRow(self.bot.song_index)
+        finally:
+            self.song_list.blockSignals(was_signals_blocked)
+            self.song_list.setUpdatesEnabled(was_updates_enabled)
+            if was_updates_enabled:
+                self.song_list.update()
 
     def _on_song_selected(self, row):
         if row < 0 or row >= len(self.bot.playlist):
