@@ -95,7 +95,43 @@ def read_midi(
             if message.channel == 9 and not include_drums:
                 continue
 
-            if (
+            if message.type == "control_change" and message.control in {120, 121, 123}:
+                channel = message.channel
+                if message.control == 121 and respect_sustain:
+                    # Reset All Controllers resets the sustain pedal to off.
+                    pedal_down[channel] = False
+                    for start, pitch, velocity in sustained.pop(channel, []):
+                        notes.append(
+                            (start, max(start, current_time), pitch, velocity)
+                        )
+                elif message.control in {120, 123}:
+                    # All Sound Off closes every voice immediately. All Notes
+                    # Off behaves like individual note_off events and therefore
+                    # still honors a currently held sustain pedal.
+                    immediate = message.control == 120
+                    for active_key, queue in list(active.items()):
+                        active_channel, pitch = active_key
+                        if active_channel != channel:
+                            continue
+                        while queue:
+                            start, velocity = queue.popleft()
+                            if (
+                                message.control == 123
+                                and respect_sustain
+                                and pedal_down[channel]
+                            ):
+                                sustained[channel].append((start, pitch, velocity))
+                            else:
+                                notes.append(
+                                    (start, max(start, current_time), pitch, velocity)
+                                )
+                        active.pop(active_key, None)
+                    if immediate:
+                        for start, pitch, velocity in sustained.pop(channel, []):
+                            notes.append(
+                                (start, max(start, current_time), pitch, velocity)
+                            )
+            elif (
                 respect_sustain
                 and message.type == "control_change"
                 and message.control == 64
