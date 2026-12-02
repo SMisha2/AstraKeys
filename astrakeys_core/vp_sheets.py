@@ -151,14 +151,50 @@ def _fingerprint(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", value.casefold())
 
 
+def _title_transpose(value: str) -> int | None:
+    """Read an optional ⟨+N⟩ title prefix without treating it as a note."""
+    plain = _plain_text(str(value or ""))
+    match = _TRANSPOSE_DISPLAY_RE.search(plain[:48])
+    if not match:
+        return None
+    return _safe_transpose(match.group(1).replace(" ", ""))
+
+
+def normalize_vp_sheet_title(value: str) -> str:
+    """Remove title decoration (transpose prefix, markdown and HTML) safely."""
+    title = _plain_text(str(value or ""))
+    # VP Sheets sometimes exposes markdown emphasis in copied/API titles.
+    title = re.sub(r"[*_~]+", "", title)
+    title = _TRANSPOSE_DISPLAY_RE.sub(" ", title, count=1)
+    title = _TRANSPOSE_INTERNAL_RE.sub(" ", title, count=1)
+    title = re.sub(r"\s+", " ", title)
+    return title.strip(" \t\r\n:：|•·—–-")
+
+
+def _strip_fingerprint_prefix(text: str, prefix: str) -> str | None:
+    """Remove a metadata prefix even when its text contains markdown markers."""
+    target = _fingerprint(prefix)
+    if not target:
+        return None
+    positions = [index for index, char in enumerate(text) if char.isalnum()]
+    if len(positions) < len(target):
+        return None
+    actual = "".join(text[index].casefold() for index in positions[:len(target)])
+    if actual != target:
+        return None
+    return text[positions[len(target) - 1] + 1:]
+
+
 def _strip_separators(value: str) -> str:
     return re.sub(r"^[\s:：|•·—–-]+", "", value)
 
 
 def _strip_song_metadata(raw: str, title: str, artist: str) -> str:
     text = raw.strip()
-    title = title.strip()
-    artist = artist.strip()
+    title = normalize_vp_sheet_title(title)
+    artist = _plain_text(str(artist or "")).strip()
+    if artist:
+        artist = re.sub(r"[*_~]+", "", artist)
 
     prefixes = []
     if title and artist:
@@ -167,14 +203,21 @@ def _strip_song_metadata(raw: str, title: str, artist: str) -> str:
             prefixes.append(f"{artist}{separator}{title}")
         prefixes.extend((f"{title}{artist}", f"{artist}{title}"))
 
+    # Fingerprint matching handles the frequent "**T**ony" copy artefact,
+    # even when title text and note payload use different markup.
     for prefix in sorted(prefixes, key=len, reverse=True):
-        if text.casefold().startswith(prefix.casefold()):
-            return _strip_separators(text[len(prefix):])
+        remainder = _strip_fingerprint_prefix(text, prefix)
+        if remainder is not None:
+            return _strip_separators(remainder)
 
-    if title and text.casefold().startswith(title.casefold()):
-        text = _strip_separators(text[len(title):])
-        if artist and text.casefold().startswith(artist.casefold()):
-            text = _strip_separators(text[len(artist):])
+    if title:
+        remainder = _strip_fingerprint_prefix(text, title)
+        if remainder is not None:
+            text = _strip_separators(remainder)
+            if artist:
+                artist_remainder = _strip_fingerprint_prefix(text, artist)
+                if artist_remainder is not None:
+                    text = _strip_separators(artist_remainder)
 
     kept = []
     title_keys = {_fingerprint(title)} if title else set()
@@ -212,6 +255,11 @@ def _normalize_notes(
     if raw.startswith(TIMED_MARKER):
         return raw, 1.0
 
+    clean_title = normalize_vp_sheet_title(title)
+    title_transpose = _title_transpose(title)
+    if title_transpose is not None and transpose is None:
+        transpose = title_transpose
+
     transpose_values: list[int] = []
 
     def remove_transpose_text(match: re.Match[str]) -> str:
@@ -230,7 +278,7 @@ def _normalize_notes(
 
     raw = _TRANSPOSE_DISPLAY_RE.sub(convert_display_marker, raw)
     raw = _plain_text(raw)
-    raw = _strip_song_metadata(raw, title, artist)
+    raw = _strip_song_metadata(raw, clean_title, artist)
 
     early_markers = []
 
@@ -345,14 +393,22 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
     ) -> None:
         if not isinstance(raw, str) or not raw.strip():
             return
-        title = str(name).strip() if name else "VP Sheets"
+        raw_title = str(name).strip() if name else "VP Sheets"
+        title = normalize_vp_sheet_title(raw_title) or "VP Sheets"
+        title_shift = _title_transpose(raw_title)
+        if transpose is None:
+            transpose = title_shift
         notes, ratio = _normalize_notes(
             raw,
-            title=title,
+            title=raw_title,
             artist=artist,
             transpose=transpose,
         )
         if len(notes) < 3 or (ratio < 0.52 and len(notes) < 40):
+            return
+        # A page heading copied as selected text is not a song. Once its title
+        # has been stripped it must not be imported as a string of key presses.
+        if not notes.replace(TRANSPOSE_START, "").replace(TRANSPOSE_END, "").strip():
             return
         score = priority + min(len(notes), 5000) // 500
         found.append((score, title[:160] or "VP Sheets", notes))
@@ -360,7 +416,9 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
     document_title = str(snapshot.get("documentTitle") or "").strip()
     sheet_title = str(snapshot.get("sheetTitle") or "").strip()
     candidate_title = sheet_title or document_title or "VP Sheets"
-    add(candidate_title, snapshot.get("selectedText"), 120)
+    # A user selection may be only the page heading. Keep it as a fallback,
+    # but prefer the active editor, DOM sheet fields and captured JSON payloads.
+    add(candidate_title, snapshot.get("selectedText"), 25)
     add(candidate_title, snapshot.get("activeValue"), 110)
 
     elements = snapshot.get("elements", [])
