@@ -171,14 +171,24 @@ def parse_release_atom_feed(payload: str | bytes) -> list[dict[str, Any]]:
         except ValueError:
             continue
 
-        def atom_text(field: str) -> str:
-            node = entry.find(f"atom:{field}", ATOM_NAMESPACE)
-            return (node.text or "").strip() if node is not None else ""
-
+        title_node = entry.find("atom:title", ATOM_NAMESPACE)
+        published_node = entry.find("atom:published", ATOM_NAMESPACE)
+        updated_node = entry.find("atom:updated", ATOM_NAMESPACE)
+        published_at = (
+            (published_node.text or "").strip()
+            if published_node is not None
+            else (updated_node.text or "").strip()
+            if updated_node is not None
+            else ""
+        )
         releases.append({
             "tag_name": tag,
-            "name": atom_text("title") or f"AstraKeys {tag}",
-            "published_at": atom_text("published") or atom_text("updated"),
+            "name": (
+                (title_node.text or "").strip()
+                if title_node is not None
+                else f"AstraKeys {tag}"
+            ),
+            "published_at": published_at,
             "html_url": tag_link,
             "version_tuple": numeric_version,
         })
@@ -270,7 +280,7 @@ def fetch_release_catalog(
             "The Releases Atom feed loaded, but no release has a valid "
             "Full or Lite executable checksum."
         )
-    except Exception as atom_error:  # noqa: BLE001 - combine both network diagnostics
+    except Exception as atom_error:
         raise RuntimeError(
             "Could not load AstraKeys updates. GitHub Releases API failed "
             f"({api_error}); the Atom fallback also failed ({atom_error})."

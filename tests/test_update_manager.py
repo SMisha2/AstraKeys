@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import requests
 import pytest
+import requests
 
 from astrakeys_core.update_manager import (
     asset_names,

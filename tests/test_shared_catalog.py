@@ -90,7 +90,8 @@ def test_shared_catalog_retries_a_mirror_after_primary_network_failure(monkeypat
     calls = []
 
     class FakeResponse:
-        headers = {"content-length": str(len(payload))}
+        def __init__(self):
+            self.headers = {"content-length": str(len(payload))}
         def __enter__(self):
             return self
         def __exit__(self, *_args):
@@ -116,7 +117,8 @@ def test_shared_catalog_does_not_fallback_after_oversized_manifest(monkeypatch):
     from astrakeys_core import shared_catalog
 
     class FakeResponse:
-        headers = {"content-length": str(shared_catalog.MAX_CATALOG_BYTES + 1)}
+        def __init__(self):
+            self.headers = {"content-length": str(shared_catalog.MAX_CATALOG_BYTES + 1)}
         def __enter__(self):
             return self
         def __exit__(self, *_args):
