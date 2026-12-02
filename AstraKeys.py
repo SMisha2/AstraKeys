@@ -2624,6 +2624,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.recording_song_name = ""
         self.is_playback = False
         self.playback_events = []
+        self.playback_start_index = 0
         self.playback_thread = None
         self.playback_stop = False
         self.playback_paused = False
@@ -3769,9 +3770,16 @@ class RobloxPianoBot(QtCore.QObject):
         self.start_playback(limit_seconds=seconds)
         return True
 
-    def start_playback(self, limit_seconds=0):
+    def start_playback(self, limit_seconds=0, start_index=0):
         if self.is_playback or not self.playback_events:
             return
+        try:
+            requested_start = int(start_index)
+        except (TypeError, ValueError):
+            requested_start = 0
+        self.playback_start_index = max(
+            0, min(requested_start, len(self.playback_events) - 1)
+        )
         self.is_playback = True
         self.playback_stop = False
         self.playback_paused = False
@@ -3794,6 +3802,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.release_all()
         self._preview_active = False
         self.playback_limit = 0
+        self.playback_start_index = 0
         self._gui_update()
 
     def toggle_playback_pause(self):
@@ -3807,10 +3816,23 @@ class RobloxPianoBot(QtCore.QObject):
         self._gui_update()
 
     def _playback_worker(self):
-        start = time.perf_counter()
-        self.playback_elapsed = 0
         speed = max(0.1, self.speed)
-        for ev in self.playback_events:
+        start_index = max(
+            0,
+            min(int(getattr(self, "playback_start_index", 0)), len(self.playback_events)),
+        )
+        events = self.playback_events[start_index:]
+        if not events:
+            self.is_playback = False
+            self.playback_start_index = 0
+            self._gui_update()
+            return
+        # Rebase the selected event to zero so choosing a later note starts
+        # immediately instead of waiting through the skipped beginning.
+        start_offset = max(0.0, float(events[0]["time"]) / speed)
+        start = time.perf_counter() - start_offset
+        self.playback_elapsed = 0
+        for ev in events:
             if self.playback_stop:
                 break
             ev_time = ev['time'] / speed
@@ -3870,6 +3892,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.is_playback = False
         self.playback_limit = 0
         self._preview_active = False
+        self.playback_start_index = 0
         self._gui_update()
 
     def _record_event(self, chord, action, ctrl=False):
@@ -4205,7 +4228,7 @@ class RobloxPianoBot(QtCore.QObject):
             if events:
                 self.playback_events = events
                 self._preview_active = False
-                self.start_playback()
+                self.start_playback(start_index=self.playback_start_index)
                 return
             logger.warning("Timed song but no events parsed — fallback to text engine")
         if not self.playing:
@@ -5518,12 +5541,16 @@ class SongNotesEditorDialog(QtWidgets.QDialog):
         text = self.editor.toPlainText()
         self.note_list.blockSignals(True)
         self.note_list.clear()
-        for index, match in enumerate(MIXED_TOKEN_RE.finditer(text), start=1):
+        display_index = 0
+        for match in MIXED_TOKEN_RE.finditer(text):
             token = match.group(1)
             if not token:
                 continue
+            if self._was_timed and (match.group(3) or "").casefold() == "release":
+                continue
+            display_index += 1
             offset = self._source_prefix + match.start()
-            item = QtWidgets.QListWidgetItem(f"{index:04d}   {token[:56]}")
+            item = QtWidgets.QListWidgetItem(f"{display_index:04d}   {token[:56]}")
             item.setData(QtCore.Qt.ItemDataRole.UserRole, offset)
             self.note_list.addItem(item)
             if selected_offset == offset:
@@ -6381,6 +6408,53 @@ class BotGUI(QtWidgets.QWidget):
         self.bot.freeze_note = bool(checked)
         self.bot._gui_update()
 
+    @staticmethod
+    def _timed_playback_event_index(song, source_offset):
+        """Map a timed-note text offset to its parsed playback event index."""
+        if not isinstance(song, str) or not song.startswith(TIMED_MARKER):
+            return 0
+
+        content = song[len(TIMED_MARKER):]
+        relative_offset = max(0, int(source_offset) - len(TIMED_MARKER))
+        selected = next(
+            (
+                match for match in MIXED_TOKEN_RE.finditer(content)
+                if match.start() >= relative_offset
+                and (match.group(3) or "").casefold() != "release"
+            ),
+            None,
+        )
+        if selected is None:
+            return 0
+
+        raw_key = selected.group(1).strip()
+        ctrl = "~" in raw_key
+        raw_key = raw_key.replace("~", "").strip()
+        if raw_key.startswith("[") and raw_key.endswith("]"):
+            raw_key = "".join(raw_key[1:-1].split())
+        keys = "".join(char for char in raw_key if char in ROBLOX_KEYS)
+        target_time = (
+            round(float(selected.group(2)) / 1000.0, 4)
+            if selected.group(2) is not None else None
+        )
+        events = parse_timed_note_text(content) or []
+
+        for event_index, event in enumerate(events):
+            if event.get("action") != "press" or event.get("key") != keys:
+                continue
+            if bool(event.get("ctrl")) != ctrl:
+                continue
+            if target_time is None or abs(float(event["time"]) - target_time) <= 0.0001:
+                return event_index
+
+        # A malformed or unusual legacy timed stream should still seek to a
+        # nearby event instead of silently restarting from the beginning.
+        if target_time is not None:
+            for event_index, event in enumerate(events):
+                if float(event["time"]) >= target_time:
+                    return event_index
+        return 0
+
     def open_song_notes_editor(self):
         index = self.song_list.currentRow()
         if not 0 <= index < len(self.bot.playlist):
@@ -6407,6 +6481,9 @@ class BotGUI(QtWidgets.QWidget):
             self.bot.stop_playback()
         self.bot.release_all()
         self.bot.note_index = max(0, min(int(offset), len(self.bot.song)))
+        self.bot.playback_start_index = self._timed_playback_event_index(
+            self.bot.song, offset
+        )
         self.bot.progress = (
             int(self.bot.note_index * 100 / len(self.bot.song))
             if self.bot.song else 0
@@ -6430,6 +6507,9 @@ class BotGUI(QtWidgets.QWidget):
         if index == self.bot.song_index:
             self.bot.song = updated
             self.bot.note_index = max(0, min(int(start_offset), len(updated)))
+            self.bot.playback_start_index = self._timed_playback_event_index(
+                updated, start_offset
+            )
             self.bot.progress = (
                 int(self.bot.note_index * 100 / len(updated)) if updated else 0
             )
@@ -7179,6 +7259,7 @@ class BotGUI(QtWidgets.QWidget):
         self.bot.note_index = 0
         self.bot.frozen_note_index = 0
         self.bot.progress = 0
+        self.bot.playback_start_index = 0
         self.bot._reset_ctrl_state()
         self.bot._apply_song_profile()
         if self.bot.current_transpose != self.bot.initial_transpose:
