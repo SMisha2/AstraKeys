@@ -77,6 +77,10 @@ from astrakeys_core.vp_sheets import (
     VP_SHEETS_URL,
     extract_vp_sheet_candidates,
 )
+from astrakeys_core.shared_catalog import (
+    build_catalog_submission_url,
+    load_shared_catalog,
+)
 from astrakeys_converter import ConverterDialog
 
 try:
@@ -645,7 +649,7 @@ LANGUAGES = {
         'playlist.section': 'ЛОКАЛЬНЫЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальный',
         'playlist.shared_tab': 'Общий каталог',
-        'playlist.shared_intro': 'Общая библиотека VP Sheets. На сайте можно искать песни по названию, Trello и меткам. Встроенные в релиз песни также появятся здесь.',
+        'playlist.shared_intro': 'Общий каталог AstraKeys: одобренные песни сообщества. Свои композиции можно отправить на проверку. VP Sheets открывается отдельно.',
         'playlist.shared_search_placeholder': 'Введите запрос для поиска…',
         'playlist.search_title': 'Название',
         'playlist.search_trello': 'Доска Trello',
@@ -654,7 +658,7 @@ LANGUAGES = {
         'playlist.open_shared': 'Искать в VP Sheets',
         'playlist.add_shared_selected': 'Добавить выбранную в локальный',
         'playlist.import_clipboard': 'Добавить ноты из буфера',
-        'playlist.shared_api_note': 'Поиск VP Sheets доступен внутри AstraKeys. Открой композицию и нажми «Добавить открытую песню». Если ноты не распознаются автоматически, выдели их на странице и повтори.',
+        'playlist.shared_api_note': 'Песни из каталога можно добавить в локальный плейлист двойным щелчком. Чтобы поделиться своей композицией, выбери её во вкладке «Локальный» и нажми значок облака. Публикации проверяются перед добавлением.',
         'playlist.shared_count': 'Встроенных песен: {total} · Показано: {shown}',
         'playlist.shared_open_error': 'Не удалось открыть VP Sheets в браузере.',
         'playlist.shared_query_copied': 'Поисковый запрос скопирован — вставь его в поле поиска на сайте.',
@@ -662,6 +666,14 @@ LANGUAGES = {
         'playlist.select_shared_song': 'Сначала выбери песню во встроенном каталоге.',
         'playlist.clipboard_empty': 'Буфер обмена пуст. Скопируй ноты на сайте VP Sheets и повтори.',
         'playlist.added_to_local': 'Добавлено в локальный плейлист: {name}',
+        'playlist.refresh_online': 'Обновить общий каталог',
+        'playlist.publish_tooltip': 'Поделиться выбранной песней',
+        'playlist.online_loading': 'Загружаю общий каталог…',
+        'playlist.online_ready': 'Общий каталог: {count} песен',
+        'playlist.online_failed': 'Не удалось загрузить каталог: {error}',
+        'playlist.publish_confirm': 'Отправить «{name}» на проверку для публикации в общем каталоге? Публикуй только собственную композицию, общественное достояние или ноты, на которые у тебя есть разрешение.',
+        'playlist.publish_started': 'Открыл форму GitHub. После проверки администратора песня появится в общем каталоге у всех пользователей.',
+        'playlist.publish_too_large': 'Эта песня не подходит для отправки через форму (лимит 5 000 символов).',
         'playlist.save_failed': 'Не удалось сохранить локальный плейлист.',
         'vp_browser.title': 'VP Sheets — общий каталог',
         'vp_browser.back': '← Назад',
@@ -796,7 +808,7 @@ LANGUAGES = {
         'playlist.section': 'LOCAL PLAYLIST',
         'playlist.local_tab': 'Local',
         'playlist.shared_tab': 'Shared catalogue',
-        'playlist.shared_intro': 'The shared VP Sheets library. Search the website by song title, Trello board, or label. Songs bundled with this release will also appear here.',
+        'playlist.shared_intro': 'AstraKeys community catalogue with reviewed songs. You can submit your own arrangements for review. VP Sheets opens separately.',
         'playlist.shared_search_placeholder': 'Enter your search…',
         'playlist.search_title': 'Title',
         'playlist.search_trello': 'Trello board',
@@ -805,7 +817,7 @@ LANGUAGES = {
         'playlist.open_shared': 'Search VP Sheets',
         'playlist.add_shared_selected': 'Add selected to local',
         'playlist.import_clipboard': 'Add notes from clipboard',
-        'playlist.shared_api_note': 'Search VP Sheets inside AstraKeys. Open a song and click “Add current sheet”. If automatic extraction misses the notes, select them on the page and try again.',
+        'playlist.shared_api_note': 'Double-click a catalogue song to add it to your local playlist. To share your own arrangement, select it in the Local tab and click the cloud icon. Submissions are reviewed before publication.',
         'playlist.shared_count': 'Bundled songs: {total} · Shown: {shown}',
         'playlist.shared_open_error': 'Could not open VP Sheets in your browser.',
         'playlist.shared_query_copied': 'Search query copied. Paste it into the website search field.',
@@ -813,6 +825,14 @@ LANGUAGES = {
         'playlist.select_shared_song': 'Select a song in the built-in catalogue first.',
         'playlist.clipboard_empty': 'The clipboard is empty. Copy notes on VP Sheets and try again.',
         'playlist.added_to_local': 'Added to local playlist: {name}',
+        'playlist.refresh_online': 'Refresh shared catalogue',
+        'playlist.publish_tooltip': 'Share the selected song',
+        'playlist.online_loading': 'Loading shared catalogue…',
+        'playlist.online_ready': 'Shared catalogue: {count} songs',
+        'playlist.online_failed': 'Could not load catalogue: {error}',
+        'playlist.publish_confirm': 'Submit “{name}” for review in the shared catalogue? Only share your own arrangement, public-domain material, or notes you have permission to publish.',
+        'playlist.publish_started': 'Opened the GitHub submission form. After maintainer review, the song will appear in the shared catalogue for everyone.',
+        'playlist.publish_too_large': 'This song is too large for the in-app submission form (5,000-character limit).',
         'playlist.save_failed': 'Could not save the local playlist.',
         'vp_browser.title': 'VP Sheets — shared catalogue',
         'vp_browser.back': '← Back',
@@ -948,7 +968,7 @@ LANGUAGES = {
         'playlist.section': 'ЛОКАЛЬНИЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальний',
         'playlist.shared_tab': 'Спільний каталог',
-        'playlist.shared_intro': 'Спільна бібліотека VP Sheets. На сайті можна шукати пісні за назвою, Trello та мітками. Пісні, додані до релізу, також з’являться тут.',
+        'playlist.shared_intro': 'Спільний каталог AstraKeys із перевіреними піснями спільноти. Власні композиції можна надіслати на перевірку. VP Sheets відкривається окремо.',
         'playlist.shared_search_placeholder': 'Введіть запит для пошуку…',
         'playlist.search_title': 'Назва',
         'playlist.search_trello': 'Дошка Trello',
@@ -957,7 +977,7 @@ LANGUAGES = {
         'playlist.open_shared': 'Шукати у VP Sheets',
         'playlist.add_shared_selected': 'Додати вибрану до локального',
         'playlist.import_clipboard': 'Додати ноти з буфера',
-        'playlist.shared_api_note': 'Пошук VP Sheets доступний усередині AstraKeys. Відкрий композицію та натисни «Додати відкриту пісню». Якщо ноти не розпізнаються автоматично, виділи їх на сторінці й повтори.',
+        'playlist.shared_api_note': 'Двічі клацни пісню в каталозі, щоб додати її до локального плейлиста. Щоб поділитися власною композицією, вибери її у вкладці «Локальний» і натисни значок хмари. Публікації перевіряються перед додаванням.',
         'playlist.shared_count': 'Вбудованих пісень: {total} · Показано: {shown}',
         'playlist.shared_open_error': 'Не вдалося відкрити VP Sheets у браузері.',
         'playlist.shared_query_copied': 'Пошуковий запит скопійовано — встав його в поле пошуку на сайті.',
@@ -965,6 +985,14 @@ LANGUAGES = {
         'playlist.select_shared_song': 'Спочатку вибери пісню у вбудованому каталозі.',
         'playlist.clipboard_empty': 'Буфер обміну порожній. Скопіюй ноти на VP Sheets і повтори.',
         'playlist.added_to_local': 'Додано до локального плейлиста: {name}',
+        'playlist.refresh_online': 'Оновити спільний каталог',
+        'playlist.publish_tooltip': 'Поділитися вибраною піснею',
+        'playlist.online_loading': 'Завантажую спільний каталог…',
+        'playlist.online_ready': 'Спільний каталог: {count} пісень',
+        'playlist.online_failed': 'Не вдалося завантажити каталог: {error}',
+        'playlist.publish_confirm': 'Надіслати «{name}» на перевірку для публікації у спільному каталозі? Публікуй лише власну композицію, суспільне надбання або ноти, на які маєш дозвіл.',
+        'playlist.publish_started': 'Відкрито форму GitHub. Після перевірки адміністратора пісня з’явиться у спільному каталозі для всіх.',
+        'playlist.publish_too_large': 'Ця пісня завелика для надсилання через форму (ліміт 5 000 символів).',
         'playlist.save_failed': 'Не вдалося зберегти локальний плейлист.',
         'vp_browser.title': 'VP Sheets — спільний каталог',
         'vp_browser.back': '← Назад',
@@ -4536,6 +4564,18 @@ class _BulkPlaylistImportWorker(QtCore.QObject):
             self.completed.emit([], [str(exc)])
 
 
+class _SharedCatalogWorker(QtCore.QObject):
+    completed = QtCore.pyqtSignal(object, object)
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        try:
+            songs = load_shared_catalog()
+            self.completed.emit(songs, "")
+        except Exception as exc:  # noqa: BLE001 - report network errors to the GUI
+            self.completed.emit([], str(exc))
+
+
 class VPSheetsBrowserDialog(QtWidgets.QDialog):
     """Embedded official VP Sheets browser with a safe import-to-local action."""
 
@@ -4797,6 +4837,11 @@ class BotGUI(QtWidgets.QWidget):
         super().__init__()
         self.bot = bot
         self.shared_catalog = []
+        self.bundled_shared_catalog = []
+        self.online_shared_catalog = []
+        self._online_catalog_loaded = False
+        self._shared_catalog_thread = None
+        self._shared_catalog_worker = None
         self._i18n_widgets = {}
         self._animations = []
         self._rec_pulse_anim = None
@@ -5006,6 +5051,9 @@ class BotGUI(QtWidgets.QWidget):
             button = self._icon_btn(sym, key)
             button.clicked.connect(cb)
             pl_btns.addWidget(button)
+        self.publish_song_btn = self._icon_btn("☁", 'playlist.publish_tooltip')
+        self.publish_song_btn.clicked.connect(self.publish_selected_song)
+        pl_btns.addWidget(self.publish_song_btn)
         pl_btns.addStretch()
         local_layout.addLayout(pl_btns)
         self.playlist_tabs.addTab(local_page, tr('playlist.local_tab'))
@@ -5071,6 +5119,12 @@ class BotGUI(QtWidgets.QWidget):
         self.add_clipboard_btn.clicked.connect(
             self.import_shared_song_from_clipboard
         )
+        self.refresh_shared_btn = self._tr_btn(
+            'playlist.refresh_online', shared_buttons
+        )
+        self.refresh_shared_btn.clicked.connect(
+            self.refresh_online_shared_catalog
+        )
         shared_layout.addLayout(shared_buttons)
 
         shared_note = self._lbl(
@@ -5081,6 +5135,7 @@ class BotGUI(QtWidgets.QWidget):
         shared_note.setWordWrap(True)
 
         self.playlist_tabs.addTab(shared_page, tr('playlist.shared_tab'))
+        self.playlist_tabs.currentChanged.connect(self._on_playlist_tab_changed)
         left.addWidget(self.playlist_tabs, 1)
 
         left_row_a = QtWidgets.QHBoxLayout()
@@ -5804,31 +5859,86 @@ class BotGUI(QtWidgets.QWidget):
             QtWidgets.QMessageBox.critical(self, tr('ui.error'), str(e))
 
     def _load_bundled_catalog(self):
-        """Load release-bundled songs into the shared catalogue, never the local playlist."""
-        self.shared_catalog = []
-        if not os.path.isfile(BUNDLED_PLAYLIST_FILE):
-            self.refresh_shared_catalog()
-            return 0
+        """Load release-bundled songs without mixing them into the local playlist."""
+        self.bundled_shared_catalog = []
+        if os.path.isfile(BUNDLED_PLAYLIST_FILE):
+            try:
+                bundled_songs, _catalogue_digest = load_bundled_playlist(
+                    BUNDLED_PLAYLIST_FILE
+                )
+                self.bundled_shared_catalog = [
+                    (str(name).strip() or "Song", self.bot.sanitize_song(content))
+                    for name, content in bundled_songs
+                    if isinstance(content, str) and content.strip()
+                ]
+                logger.info(
+                    "Loaded %s release-bundled songs.",
+                    len(self.bundled_shared_catalog),
+                )
+            except Exception as exc:
+                logger.error("Could not load the bundled catalogue: %s", exc)
+        self._combine_shared_catalogs()
+        return len(self.bundled_shared_catalog)
 
-        try:
-            bundled_songs, _catalogue_digest = load_bundled_playlist(
-                BUNDLED_PLAYLIST_FILE
+    def _combine_shared_catalogs(self):
+        combined = []
+        seen = set()
+        for name, content in (
+            self.bundled_shared_catalog + self.online_shared_catalog
+        ):
+            clean_content = self.bot.sanitize_song(content).strip()
+            fingerprint = clean_content.casefold()
+            if not clean_content or fingerprint in seen:
+                continue
+            seen.add(fingerprint)
+            combined.append((str(name).strip() or "Song", clean_content))
+        self.shared_catalog = combined
+        self.refresh_shared_catalog()
+
+    def _on_playlist_tab_changed(self, index):
+        if index == 1 and not self._online_catalog_loaded:
+            self.refresh_online_shared_catalog()
+
+    def refresh_online_shared_catalog(self):
+        if self._shared_catalog_thread is not None:
+            if self._shared_catalog_thread.isRunning():
+                return
+
+        self.refresh_shared_btn.setEnabled(False)
+        self.shared_catalog_info.setText(tr('playlist.online_loading'))
+        thread = QtCore.QThread(self)
+        worker = _SharedCatalogWorker()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_online_catalog_loaded)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(
+            lambda: setattr(self, "_shared_catalog_thread", None)
+        )
+        self._shared_catalog_thread = thread
+        self._shared_catalog_worker = worker
+        thread.start()
+
+    def _on_online_catalog_loaded(self, songs, error):
+        self.online_shared_catalog = [
+            (str(name).strip() or "Song", self.bot.sanitize_song(content))
+            for name, content in songs
+            if isinstance(content, str) and content.strip()
+        ]
+        self._online_catalog_loaded = not bool(error)
+        self._combine_shared_catalogs()
+        self.refresh_shared_btn.setEnabled(True)
+        if error:
+            logger.warning("Could not refresh the community catalogue: %s", error)
+            self.shared_catalog_info.setText(
+                tr('playlist.online_failed', error=str(error)[:180])
             )
-            self.shared_catalog = [
-                (str(name).strip() or "Song", self.bot.sanitize_song(content))
-                for name, content in bundled_songs
-                if isinstance(content, str) and content.strip()
-            ]
-            self.refresh_shared_catalog()
-            logger.info(
-                "Loaded %s songs into the shared catalogue.",
-                len(self.shared_catalog),
+        else:
+            self.shared_catalog_info.setText(
+                tr('playlist.online_ready', count=len(self.online_shared_catalog))
             )
-            return len(self.shared_catalog)
-        except Exception as exc:
-            logger.error("Could not load the bundled shared catalogue: %s", exc)
-            self.refresh_shared_catalog()
-            return 0
 
     def refresh_shared_catalog(self):
         if not hasattr(self, "shared_song_list"):
@@ -5840,7 +5950,10 @@ class BotGUI(QtWidgets.QWidget):
         visible = 0
 
         for name, content in self.shared_catalog:
-            if search_text and search_text not in name.casefold():
+            if search_text and (
+                search_text not in name.casefold()
+                and search_text not in content.casefold()
+            ):
                 continue
             item = QtWidgets.QListWidgetItem(name)
             item.setData(QtCore.Qt.ItemDataRole.UserRole, content)
@@ -5918,6 +6031,48 @@ class BotGUI(QtWidgets.QWidget):
         self.refresh()
         self.status_label.setText(tr('playlist.added_to_local', name=name))
         return True
+
+    def publish_selected_song(self):
+        row = self.song_list.currentRow()
+        if row < 0 or row >= len(self.bot.playlist):
+            QtWidgets.QMessageBox.information(
+                self, tr('ui.info'), tr('songs.select_first')
+            )
+            return
+
+        name, content = self.bot.playlist[row]
+        try:
+            url = build_catalog_submission_url(name, content)
+        except ValueError:
+            QtWidgets.QMessageBox.warning(
+                self, tr('ui.error'), tr('playlist.publish_too_large')
+            )
+            return
+
+        answer = QtWidgets.QMessageBox.question(
+            self,
+            tr('playlist.publish_tooltip'),
+            tr('playlist.publish_confirm', name=name),
+            QtWidgets.QMessageBox.StandardButton.Yes
+            | QtWidgets.QMessageBox.StandardButton.No,
+            QtWidgets.QMessageBox.StandardButton.No,
+        )
+        if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+
+        opened = QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+        if opened:
+            self.status_label.setText(tr('playlist.publish_started'))
+            QtWidgets.QMessageBox.information(
+                self, tr('ui.done'), tr('playlist.publish_started')
+            )
+        else:
+            QtWidgets.QApplication.clipboard().setText(url)
+            QtWidgets.QMessageBox.information(
+                self,
+                tr('ui.info'),
+                tr('playlist.publish_started') + "\\nURL copied to clipboard.",
+            )
 
     def add_shared_selected_to_local(self):
         item = self.shared_song_list.currentItem()
