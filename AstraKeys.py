@@ -87,6 +87,7 @@ from astrakeys_core.vp_sheets import (
     VP_SHEETS_URL,
     extract_vp_sheet_candidates,
     normalize_vp_sheet_notes,
+    normalize_vp_sheet_title,
 )
 from astrakeys_core.shared_catalog import (
     build_catalog_submission_url,
@@ -746,6 +747,14 @@ LANGUAGES = {
         'settings.speaker_enable': 'Звук в динамиках',
         'settings.auto_update': 'Проверять обновления',
         'settings.update_btn': 'Обновления', 'settings.pedal_btn': 'Педали',
+        'audio.play_with_pedal': 'Играть с педалью',
+        'player.edit_notes': 'Редактировать ноты',
+        'player.notes_click_hint': 'Нажми на ноту слева, чтобы начать с неё. Текст справа можно редактировать.',
+        'player.notes_count': 'Нот и аккордов: {count}',
+        'player.save_notes': 'Сохранить ноты',
+        'player.notes_saved': 'Изменения нот сохранены',
+        'vp_browser.search_placeholder': 'Поиск в VP Sheets…',
+        'vp_browser.search': 'Найти',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Подобрать транспоз под диапазон',
         'audio.auto_play': 'Играть без педали', 'audio.auto_hold': 'Авто-удержание, мс',
@@ -926,6 +935,14 @@ LANGUAGES = {
         'settings.speaker_enable': 'Speaker audio',
         'settings.auto_update': 'Check updates',
         'settings.update_btn': 'Updates', 'settings.pedal_btn': 'Pedals',
+        'audio.play_with_pedal': 'Play with pedal',
+        'player.edit_notes': 'Edit notes',
+        'player.notes_click_hint': 'Click a note on the left to start there. Edit the text on the right.',
+        'player.notes_count': 'Notes and chords: {count}',
+        'player.save_notes': 'Save notes',
+        'player.notes_saved': 'Note changes saved',
+        'vp_browser.search_placeholder': 'Search VP Sheets…',
+        'vp_browser.search': 'Search',
         'settings.auto_transpose': 'Auto-transpose',
         'settings.auto_transpose_hint': 'Fit to range',
         'audio.auto_play': 'Play without pedal', 'audio.auto_hold': 'Auto-hold, ms',
@@ -1103,6 +1120,14 @@ LANGUAGES = {
         'settings.speaker_enable': 'Звук у динаміках',
         'settings.auto_update': 'Перевіряти оновлення',
         'settings.update_btn': 'Оновлення', 'settings.pedal_btn': 'Педалі',
+        'audio.play_with_pedal': 'Грати з педаллю',
+        'player.edit_notes': 'Редагувати ноти',
+        'player.notes_click_hint': 'Натисни на ноту ліворуч, щоб почати з неї. Текст праворуч можна редагувати.',
+        'player.notes_count': 'Нот і акордів: {count}',
+        'player.save_notes': 'Зберегти ноти',
+        'player.notes_saved': 'Зміни нот збережено',
+        'vp_browser.search_placeholder': 'Пошук у VP Sheets…',
+        'vp_browser.search': 'Знайти',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Підібрати під діапазон',
         'audio.auto_play': 'Грати без педалі', 'audio.auto_hold': 'Авто-утримання, мс',
@@ -5058,6 +5083,16 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self.page_status.setObjectName("status_normal")
         toolbar.addWidget(self.page_status, 1)
 
+        self.search_input = QtWidgets.QLineEdit(self.search_query)
+        self.search_input.setPlaceholderText(tr("vp_browser.search_placeholder"))
+        self.search_input.setMaximumWidth(240)
+        self.search_input.returnPressed.connect(self._search_from_toolbar)
+        toolbar.addWidget(self.search_input)
+
+        self.search_button = QtWidgets.QPushButton(tr("vp_browser.search"))
+        self.search_button.clicked.connect(self._search_from_toolbar)
+        toolbar.addWidget(self.search_button)
+
         self.add_button = QtWidgets.QPushButton(tr('vp_browser.add'))
         self.add_button.setProperty("role", "primary")
         self.add_button.clicked.connect(self.capture_current_sheet)
@@ -5124,13 +5159,37 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self.page_status.setText(
             tr('vp_browser.ready') if ok else tr('vp_browser.load_failed')
         )
-        if ok and self.search_query and not self._initial_query_applied:
+        if ok and not self._initial_query_applied:
             self._initial_query_applied = True
-            QtCore.QTimer.singleShot(350, self._apply_initial_search)
+            if self.search_query:
+                QtCore.QTimer.singleShot(500, self._apply_initial_search)
+            else:
+                QtCore.QTimer.singleShot(500, self._focus_site_search)
+
+    def _search_from_toolbar(self):
+        self.search_query = self.search_input.text().strip()
+        self._initial_query_applied = True
+        self._apply_initial_search()
+
+    def _focus_site_search(self):
+        script = """
+        (() => {
+            const input = Array.from(document.querySelectorAll('input'))
+                .find((element) => String(
+                    (element.placeholder || '') + ' ' +
+                    (element.getAttribute('aria-label') || '')
+                ).toLowerCase().includes('search by title'));
+            if (!input) return false;
+            input.focus();
+            if (typeof input.select === 'function') input.select();
+            return true;
+        })()
+        """
+        self.page.runJavaScript(script)
 
     def _apply_initial_search(self):
-        # Fill the selected field in VP Sheets' own search UI. The site
-        # currently exposes separate title, Trello and label inputs.
+        # Fill the selected field in VP Sheets' own search UI.
+        self.search_query = self.search_input.text().strip() or self.search_query
         query = json.dumps(self.search_query, ensure_ascii=False)
         search_field = json.dumps(self.search_field)
         script = f"""
@@ -5237,6 +5296,107 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         preview.exec()
 
 
+class SongNotesEditorDialog(QtWidgets.QDialog):
+    """Edit a song and jump directly to a selected note."""
+
+    song_saved = QtCore.pyqtSignal(str)
+    seek_requested = QtCore.pyqtSignal(int)
+
+    def __init__(self, song, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("player.edit_notes"))
+        self.setMinimumSize(820, 560)
+        self._was_timed = str(song or "").startswith(TIMED_MARKER)
+        self._source_prefix = len(TIMED_MARKER) if self._was_timed else 0
+        source = str(song or "")
+        if self._was_timed:
+            source = source[len(TIMED_MARKER):]
+
+        root = QtWidgets.QVBoxLayout(self)
+        hint = QtWidgets.QLabel(tr("player.notes_click_hint"))
+        hint.setWordWrap(True)
+        hint.setObjectName("status_normal")
+        root.addWidget(hint)
+
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        self.note_list = QtWidgets.QListWidget()
+        self.note_list.setMinimumWidth(210)
+        self.note_list.currentRowChanged.connect(self._seek_selected_note)
+        splitter.addWidget(self.note_list)
+
+        self.editor = QtWidgets.QPlainTextEdit()
+        self.editor.setPlainText(source)
+        splitter.addWidget(self.editor)
+        splitter.setStretchFactor(1, 1)
+        root.addWidget(splitter, 1)
+
+        self.note_count = QtWidgets.QLabel()
+        self.note_count.setObjectName("status_normal")
+        root.addWidget(self.note_count)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch()
+        cancel = QtWidgets.QPushButton(tr("ui.cancel"))
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        save = QtWidgets.QPushButton(tr("player.save_notes"))
+        save.setProperty("role", "primary")
+        save.clicked.connect(self._save)
+        buttons.addWidget(save)
+        root.addLayout(buttons)
+
+        self._rebuild_timer = QtCore.QTimer(self)
+        self._rebuild_timer.setSingleShot(True)
+        self._rebuild_timer.setInterval(250)
+        self._rebuild_timer.timeout.connect(self._rebuild_notes_list)
+        self.editor.textChanged.connect(self._rebuild_timer.start)
+        self._rebuild_notes_list()
+
+    def _rebuild_notes_list(self):
+        selected_offset = None
+        current = self.note_list.currentItem()
+        if current is not None:
+            selected_offset = current.data(QtCore.Qt.ItemDataRole.UserRole)
+        text = self.editor.toPlainText()
+        self.note_list.blockSignals(True)
+        self.note_list.clear()
+        for index, match in enumerate(MIXED_TOKEN_RE.finditer(text), start=1):
+            token = match.group(1)
+            if not token:
+                continue
+            offset = self._source_prefix + match.start()
+            item = QtWidgets.QListWidgetItem(f"{index:04d}   {token[:56]}")
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, offset)
+            self.note_list.addItem(item)
+            if selected_offset == offset:
+                self.note_list.setCurrentItem(item)
+        self.note_list.blockSignals(False)
+        self.note_count.setText(
+            tr("player.notes_count", count=self.note_list.count())
+        )
+
+    def _seek_selected_note(self, row):
+        if row < 0:
+            return
+        item = self.note_list.item(row)
+        if item is not None:
+            offset = item.data(QtCore.Qt.ItemDataRole.UserRole)
+            if offset is not None:
+                self.seek_requested.emit(int(offset))
+
+    def _save(self):
+        content = sanitize_note_text(self.editor.toPlainText()).strip()
+        if self._was_timed and not content.startswith(TIMED_MARKER):
+            content = TIMED_MARKER + content
+        if not content:
+            QtWidgets.QMessageBox.warning(
+                self, tr("ui.warning"), tr("recording.empty")
+            )
+            return
+        self.song_saved.emit(content)
+        self.accept()
+
+
 class BotGUI(QtWidgets.QWidget):
     _update_requested = QtCore.pyqtSignal()
 
@@ -5339,8 +5499,8 @@ class BotGUI(QtWidgets.QWidget):
                 self.midi_status_label.setText(tr('midi.error'))
 
         QtCore.QTimer.singleShot(80, self._fade_in)
+        QtCore.QTimer.singleShot(300, self.apply_native_titlebar_theme)
         QtCore.QTimer.singleShot(600, self._restore_draft_if_any)
-        QtCore.QTimer.singleShot(2000, self._auto_check_updates_if_enabled)
 
     def _lbl(self, key, parent_layout=None, min_width=None, obj_name=None):
         lbl = QtWidgets.QLabel(tr(key))
@@ -5426,6 +5586,7 @@ class BotGUI(QtWidgets.QWidget):
                 ov.apply_settings()
         def done():
             apply_theme(app)
+            self.apply_native_titlebar_theme()
             if self.overlay_window:
                 self.overlay_window._apply_theme_from_current()
                 self.overlay_window.apply_settings()
@@ -5435,6 +5596,39 @@ class BotGUI(QtWidgets.QWidget):
         anim.finished.connect(done)
         self._theme_anim = anim
         anim.start()
+
+    def apply_native_titlebar_theme(self):
+        """Tint the native Windows caption to match the currently selected theme."""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+
+            theme = get_theme()
+            window_handle = int(self.winId())
+            dwmapi = ctypes.WinDLL("dwmapi")
+            dwmapi.DwmSetWindowAttribute.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint
+            ]
+            dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+            for attribute, key in (
+                (35, "bg"),       # DWMWA_CAPTION_COLOR
+                (36, "text"),     # DWMWA_TEXT_COLOR
+                (34, "border"),   # DWMWA_BORDER_COLOR
+            ):
+                color = QtGui.QColor(theme[key])
+                colorref = (
+                    color.red() | (color.green() << 8) | (color.blue() << 16)
+                )
+                value = ctypes.c_uint(colorref)
+                dwmapi.DwmSetWindowAttribute(
+                    ctypes.c_void_p(window_handle),
+                    attribute,
+                    ctypes.byref(value),
+                    ctypes.sizeof(value),
+                )
+        except Exception as exc:
+            logger.debug("Native title-bar tint is unavailable: %s", exc)
 
     def _build(self):
         root = QtWidgets.QVBoxLayout(self)
@@ -5652,6 +5846,12 @@ class BotGUI(QtWidgets.QWidget):
         self.song_display.setFixedHeight(76)
         right.addWidget(self.song_display)
 
+        notes_tools = QtWidgets.QHBoxLayout()
+        self.edit_notes_btn = self._tr_btn("player.edit_notes", notes_tools)
+        self.edit_notes_btn.clicked.connect(self.open_song_notes_editor)
+        notes_tools.addStretch()
+        right.addLayout(notes_tools)
+
         transport = QtWidgets.QHBoxLayout(); transport.setSpacing(6)
         self.play_btn = HoverButton("▶")
         self.play_btn.setProperty("role", "primary")
@@ -5660,6 +5860,14 @@ class BotGUI(QtWidgets.QWidget):
         self._i18n_widgets.setdefault('player.start_tooltip', []).append(('tooltip', self.play_btn))
         self.play_btn.clicked.connect(self.toggle_play)
         transport.addWidget(self.play_btn)
+
+        self.freeze_btn = HoverButton("❄ F6")
+        self.freeze_btn.setProperty("role", "icon")
+        self.freeze_btn.setFixedHeight(36)
+        self.freeze_btn.setCheckable(True)
+        self.freeze_btn.setToolTip("F6 — freeze current note")
+        self.freeze_btn.toggled.connect(self._on_freeze_toggled)
+        transport.addWidget(self.freeze_btn)
 
         self.rec_btn = QtWidgets.QPushButton("●")
         self.rec_btn.setProperty("role", "icon")
@@ -5762,10 +5970,6 @@ class BotGUI(QtWidgets.QWidget):
             self.playback_btn,
             self.stop_btn,
             self.pause_btn,
-            self.game_mistakes_check,
-            self.mistakes_hint,
-            self.mistake_slider,
-            self.mistake_percent_lbl,
             self.audio_enable_check,
             self.hint,
             self.mode_lbl,
@@ -5986,6 +6190,64 @@ class BotGUI(QtWidgets.QWidget):
     def toggle_play(self):
         self.bot.toggle_play_smart()
         self.refresh()
+
+    def _on_freeze_toggled(self, checked):
+        self.bot.freeze_note = bool(checked)
+        self.bot._gui_update()
+
+    def open_song_notes_editor(self):
+        index = self.song_list.currentRow()
+        if not 0 <= index < len(self.bot.playlist):
+            return
+        _name, content = self.bot.playlist[index]
+        dialog = SongNotesEditorDialog(content, self)
+        dialog.seek_requested.connect(
+            lambda offset: self._seek_song_note(index, offset)
+        )
+        dialog.song_saved.connect(
+            lambda updated: self._save_edited_song(index, updated)
+        )
+        dialog.exec()
+
+    def _seek_song_note(self, index, offset):
+        if not 0 <= index < len(self.bot.playlist):
+            return
+        if index != self.bot.song_index:
+            self._on_song_selected(index)
+        self.bot.playing = False
+        if self.bot.is_playback:
+            self.bot.stop_playback()
+        self.bot.release_all()
+        self.bot.note_index = max(0, min(int(offset), len(self.bot.song)))
+        self.bot.progress = (
+            int(self.bot.note_index * 100 / len(self.bot.song))
+            if self.bot.song else 0
+        )
+        self.bot._reset_ctrl_state()
+        self.bot._gui_update()
+        self.refresh()
+
+    def _save_edited_song(self, index, updated):
+        if not 0 <= index < len(self.bot.playlist):
+            return
+        self.bot.playing = False
+        if self.bot.is_playback:
+            self.bot.stop_playback()
+        self.bot.release_all()
+        name, _old_content = self.bot.playlist[index]
+        self.bot.playlist[index] = (name, updated)
+        item = self.song_list.item(index)
+        if item is not None:
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, updated)
+        if index == self.bot.song_index:
+            self.bot.song = updated
+            self.bot.note_index = 0
+            self.bot.progress = 0
+            self.bot.frozen_note_index = 0
+            self.bot._reset_ctrl_state()
+        self._save_playlist_silent()
+        self.refresh()
+        self.status_label.setText(tr("player.notes_saved"))
 
     def toggle_recording(self):
         if self.bot.is_recording:
@@ -6503,6 +6765,17 @@ class BotGUI(QtWidgets.QWidget):
         dialog.exec()
     
     def _add_song_to_local(self, raw_name, raw_content):
+        try:
+            original_name = str(raw_name or "")
+            clean_name = normalize_vp_sheet_title(original_name)
+            normalized = normalize_vp_sheet_notes(
+                str(raw_content or ""), title=original_name
+            )
+            if normalized:
+                raw_content = normalized
+            raw_name = clean_name or raw_name
+        except Exception as exc:
+            logger.warning("VP Sheets import normalization skipped: %s", exc)
         sanitized = self.bot.sanitize_song(raw_content)
         content = sanitized.strip()
         if not content:
@@ -6623,7 +6896,9 @@ class BotGUI(QtWidgets.QWidget):
             )
             return
 
-        name = self.shared_song_name_input.text().strip()
+        name = normalize_vp_sheet_title(
+            self.shared_song_name_input.text().strip()
+        )
         if not name:
             name, ok = QtWidgets.QInputDialog.getText(
                 self,
@@ -6635,6 +6910,7 @@ class BotGUI(QtWidgets.QWidget):
                 return
 
         try:
+            name = normalize_vp_sheet_title(name) or name
             normalized = normalize_vp_sheet_notes(content, title=name)
             if normalized:
                 content = normalized
@@ -6772,6 +7048,10 @@ class BotGUI(QtWidgets.QWidget):
             self.pause_btn.setText("▶ " + tr('player.btn_resume_playback'))
         else:
             self.pause_btn.setText("⏸ " + tr('player.btn_pause_playback'))
+        self.freeze_btn.blockSignals(True)
+        self.freeze_btn.setChecked(bool(self.bot.freeze_note))
+        self.freeze_btn.setText("❄ FROZEN" if self.bot.freeze_note else "❄ F6")
+        self.freeze_btn.blockSignals(False)
         if self.bot.is_recording and not self._last_recording:
             self._start_record_pulse()
         elif not self.bot.is_recording and self._last_recording:
