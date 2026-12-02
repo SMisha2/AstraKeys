@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Handle MIDI All Notes Off, All Sound Off and Reset All Controllers so sustained notes close at the correct event time.
+
 - Harden EXE updates: validate the release asset size, cap downloads, and remove partial files after failed or cancelled transfers.
 
 - Add an optional exact-time MIDI conversion mode that preserves individual note starts and releases without running grid quantization.
