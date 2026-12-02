@@ -2046,11 +2046,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         if win32gui is None or not self.target_title:
             return None
         try:
-            if (
-                self.target_hwnd
-                and win32gui.IsWindow(self.target_hwnd)
-                and win32gui.GetWindowText(self.target_hwnd).strip() == self.target_title
-            ):
+            if self.target_hwnd and win32gui.IsWindow(self.target_hwnd):
                 return self.target_hwnd
         except Exception:
             pass
