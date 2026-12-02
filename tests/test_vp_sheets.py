@@ -184,10 +184,10 @@ def test_numeric_transpose_metadata_is_preserved():
 def test_transpose_outside_first_five_notes_stays_in_its_original_position():
     candidates = extract_vp_sheet_candidates(
         {
-            "selectedText": "q w e r t ⟨+2⟩ y u i o p a s d",
+            "selectedText": "q w e r t y ⟨+2⟩ u i o p a s d",
             "documentTitle": "VP Sheets",
         }
     )
 
     assert candidates
-    assert candidates[0][1] == f"q w e r t {TRANSPOSE_START}2{TRANSPOSE_END} y u i o p a s d"
+    assert candidates[0][1] == f"q w e r t y {TRANSPOSE_START}2{TRANSPOSE_END} u i o p a s d"
