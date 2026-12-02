@@ -5815,7 +5815,7 @@ class BotGUI(QtWidgets.QWidget):
 
     def _auto_check_updates_if_enabled(self):
         if self.bot.check_updates_on_start and not self.bot.playing and not self.bot.is_playback:
-            self.gui_update_client()
+            self.gui_update_client(automatic=True)
 
     def open_recordings_manager(self):
         RecordingsManagerDialog(self.bot, self).exec()
@@ -6594,67 +6594,154 @@ class BotGUI(QtWidgets.QWidget):
                 logger.error(f"MIDI test error: {e}")
         threading.Thread(target=go, daemon=True).start()
 
-    def gui_update_client(self):
-        if getattr(self, '_update_in_progress', False):
+    def gui_update_client(self, automatic=False):
+        if getattr(self, "_update_in_progress", False):
             return
-        self._update_in_progress = True
-        self.update_progress.setVisible(True); self.update_progress.setValue(0)
-        threading.Thread(target=self._update_worker, daemon=True).start()
-
-    def _update_worker(self):
-        try:
-            info, err = fetch_latest_release_info()
-            if err or not info:
-                self.show_message_box(tr('update.error'), str(err)); return
-            tag = (info.get("tag_name") or info.get("name") or "").strip()
-            latest_version = tag.lstrip("v").strip()
-            if not latest_version:
-                m = re.search(r"([0-9]+\.[0-9]+\.[0-9]+)", info.get("body", ""))
-                if m: latest_version = m.group(1)
-            if not latest_version:
-                self.show_message_box(tr('update.error'), tr('update.version_unknown')); return
-            if version_tuple(latest_version) <= version_tuple(CURRENT_VERSION):
-                self.show_message_box(tr('settings.update_btn'), tr('update.latest')); return
-            is_frozen = IS_PACKAGED_EXECUTABLE
-            if not is_frozen:
+        if not IS_PACKAGED_EXECUTABLE:
+            if not automatic:
                 self.show_message_box(
-                    tr('update.error'),
-                    "Автообновление доступно только для EXE-сборки. "
-                    "Скачайте новую версию из GitHub Releases."
+                    tr("update.error"),
+                    "Автообновление доступно только в EXE-сборке. "
+                    "Скачайте подходящую редакцию из GitHub Releases.",
+                )
+            return
+
+        self._update_in_progress = True
+        self._update_automatic = bool(automatic)
+        self.update_progress.setVisible(True)
+        self.update_progress.setValue(0)
+
+        thread = QtCore.QThread(self)
+        worker = _ReleaseCatalogWorker()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_update_catalog_loaded)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(
+            lambda: setattr(self, "_release_lookup_thread", None)
+        )
+        self._release_lookup_thread = thread
+        self._release_lookup_worker = worker
+        thread.start()
+
+    def _on_update_catalog_loaded(self, releases, error):
+        if error:
+            logger.warning("Could not check AstraKeys updates: %s", error)
+            self._finish_update(
+                tr("update.error",) + ": " + str(error),
+                show_message=not self._update_automatic,
+            )
+            return
+        if not releases:
+            self._finish_update(
+                tr("update.no_compatible"),
+                show_message=not self._update_automatic,
+            )
+            return
+
+        current_flavor = BUILD_FLAVOR
+        if self._update_automatic:
+            release = select_release(releases, current_flavor)
+            flavor = current_flavor
+            if not release or release["version_tuple"] <= version_tuple(CURRENT_VERSION):
+                self._finish_update()
+                return
+        else:
+            dialog = UpdateSelectionDialog(releases, current_flavor, self)
+            if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                self._finish_update()
+                return
+            release, flavor = dialog.selected_update()
+            if not release or not flavor:
+                self._finish_update(
+                    tr("update.no_compatible"),
+                    show_message=True,
                 )
                 return
 
-            asset = next(
-                (item for item in info.get("assets", []) if item.get("name") == ASSET_NAME),
-                None,
+            selected_version = release["version_tuple"]
+            current_version = version_tuple(CURRENT_VERSION)
+            if selected_version < current_version:
+                answer = QtWidgets.QMessageBox.question(
+                    self,
+                    tr("update.choose_title"),
+                    tr(
+                        "update.downgrade",
+                        selected=f"v{release['version']}",
+                        current=f"v{CURRENT_VERSION}",
+                    ),
+                    QtWidgets.QMessageBox.StandardButton.Yes
+                    | QtWidgets.QMessageBox.StandardButton.No,
+                    QtWidgets.QMessageBox.StandardButton.No,
+                )
+                if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+                    self._finish_update()
+                    return
+            elif (
+                selected_version == current_version
+                and flavor == current_flavor
+            ):
+                self._finish_update(
+                    tr("update.latest"),
+                    show_message=True,
+                )
+                return
+
+        self._start_update_download(release, flavor)
+
+    def _start_update_download(self, release, flavor):
+        self.update_progress.setValue(0)
+        thread = QtCore.QThread(self)
+        worker = _UpdateDownloadWorker(release, flavor)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self.update_progress.setValue)
+        worker.completed.connect(self._on_update_download_completed)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(
+            lambda: setattr(self, "_update_download_thread", None)
+        )
+        self._update_download_thread = thread
+        self._update_download_worker = worker
+        thread.start()
+
+    def _on_update_download_completed(
+        self,
+        success,
+        temporary_path,
+        target_name,
+        error,
+    ):
+        self._update_in_progress = False
+        self.update_progress.setVisible(False)
+        if not success:
+            logger.error("AstraKeys update failed: %s", error)
+            self.show_message_box(tr("update.error"), str(error))
+            return
+        try:
+            perform_replacement_and_restart(
+                temporary_path,
+                target_name,
+                IS_PACKAGED_EXECUTABLE,
             )
-            asset_url = asset.get("browser_download_url") if asset else None
-            if not asset_url:
-                self.show_message_box(tr('update.error'), tr('update.asset_missing')); return
-            expected_digest = (asset.get("digest") or "").strip().lower()
-            tmp_name = os.path.join(APP_DIR, "AstraKeys_update_tmp.exe")
-            def prog_cb(pct):
-                QtCore.QTimer.singleShot(0, lambda: self.update_progress.setValue(pct))
-            ok, derr = download_asset_to_file(asset_url, tmp_name, progress_callback=prog_cb)
-            if not ok:
-                self.show_message_box(tr('update.error'), str(derr)); return
-            if expected_digest.startswith("sha256:"):
-                actual_digest = sha256_file(tmp_name)
-                if actual_digest != expected_digest.split(":", 1)[1]:
-                    try:
-                        os.remove(tmp_name)
-                    except OSError:
-                        pass
-                    raise RuntimeError("Downloaded update failed SHA-256 verification")
-            else:
-                logger.warning("Release asset does not expose a SHA-256 digest; integrity was not verified")
-            perform_replacement_and_restart(tmp_name, ASSET_NAME, is_frozen)
-        except Exception as e:
-            logger.error(f"Update failed: {e}")
-            self.show_message_box(tr('update.error'), str(e))
-        finally:
-            self._update_in_progress = False
-            QtCore.QTimer.singleShot(0, lambda: self.update_progress.setVisible(False))
+        except Exception as exc:
+            logger.exception("Could not restart after AstraKeys update")
+            try:
+                if os.path.exists(temporary_path):
+                    os.remove(temporary_path)
+            except OSError:
+                pass
+            self.show_message_box(tr("update.error"), str(exc))
+
+    def _finish_update(self, message="", show_message=False):
+        self._update_in_progress = False
+        self.update_progress.setVisible(False)
+        if message and show_message:
+            self.show_message_box(tr("settings.update_btn"), message)
 
     def show_message_box(self, title, text):
         QtCore.QTimer.singleShot(0, lambda: QtWidgets.QMessageBox.information(self, title, text))
