@@ -15,7 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from astrakeys_core.notes import TIMED_MARKER, sanitize_note_text  # noqa: E402
-from astrakeys_core.shared_catalog import (  # noqa: E402\n    MAX_CATALOG_BYTES,\n    RIGHTS_CONFIRMATION,\n)
+from astrakeys_core.shared_catalog import (  # noqa: E402
+    MAX_CATALOG_BYTES,
+    RIGHTS_CONFIRMATION,
+)
 
 CATALOG_PATH = ROOT / "assets" / "shared_catalog" / "catalog.json"
 ALLOWED_APPROVERS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -77,7 +80,7 @@ def parse_submission_event(event: dict[str, Any]) -> dict[str, str]:
         raise ValueError("A source or permission statement is required.")
 
     song_id = hashlib.sha256(
-        (title.casefold() + "\n" + notes).encode("utf-8")
+        notes.encode("utf-8")
     ).hexdigest()[:20]
     return {
         "id": song_id,
@@ -119,7 +122,7 @@ def publish_submission(
             {"schema_version": 1, "songs": songs},
             ensure_ascii=False,
             indent=2,
-        ) + "\\n"
+        ) + "\n"
     ).encode("utf-8")
     if len(encoded) > MAX_CATALOG_BYTES:
         raise ValueError("The public catalogue reached its size limit.")
