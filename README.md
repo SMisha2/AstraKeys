@@ -75,6 +75,9 @@
 
 ### 🚧 Unreleased
 
+- Paginate the recording editor in 500-note pages and cache note-pair indexes between page changes, so large recordings do not create a huge widget list or repeatedly rebuild event pairs.
+- Preserve legacy recording note durations up to the supported 24-hour limit instead of truncating long notes at one minute.
+
 - Rework recording capture to be thread-safe and finalize real press/release pairs at stop time, including repeated and still-held notes.
 - Add a pair-aware recording editor: edit the note key and start time, preserve note duration, delete both press/release events together, quantize without changing note lengths, undo/redo, preview, save changes in place, or save a separate copy.
 - Save recording JSON and its index atomically, roll back failed edits, normalize damaged legacy index entries, and use unique case-insensitive recording names.
