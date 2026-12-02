@@ -14,6 +14,7 @@ def _asset(name: str):
     return {
         "name": name,
         "browser_download_url": f"https://example.invalid/{name}",
+        "size": 120 if name.endswith("-full.exe") else 30 if name.endswith("-lite.exe") else 85,
         "digest": "",
     }
 
@@ -46,6 +47,8 @@ def test_catalog_sorts_versions_numerically_and_keeps_both_editions():
 
     assert [item["version"] for item in releases] == ["1.10.0", "1.9.9", "1.4.5"]
     assert set(releases[0]["variants"]) == {"full", "lite"}
+    assert releases[0]["variants"]["full"]["size"] == 120
+    assert releases[0]["variants"]["lite"]["size"] == 30
     assert set(releases[-1]["variants"]) == {"full"}
 
 
@@ -104,3 +107,19 @@ def test_checksum_file_validates_digest_and_filename():
 def test_checksum_file_rejects_malformed_digest():
     with pytest.raises(ValueError, match="SHA-256"):
         parse_checksum_file("not-a-hash  AstraKeys-full.exe", "AstraKeys-full.exe")
+
+
+
+@pytest.mark.parametrize("size", [0, -1, "not-a-size", 512 * 1024 * 1024 + 1])
+def test_catalog_rejects_executables_with_invalid_or_oversized_metadata(size):
+    release = _release("1.5.0")
+    release["assets"] = [
+        {**asset, "size": size}
+        if asset["name"] == "AstraKeys-full.exe"
+        else asset
+        for asset in release["assets"]
+    ]
+
+    parsed = parse_release_catalog([release])
+
+    assert set(parsed[0]["variants"]) == {"lite"}

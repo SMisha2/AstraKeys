@@ -235,6 +235,51 @@ def song_fingerprint(content: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def filter_playlist_indices(names: Iterable[str], query: str) -> set[int]:
+    """Return original row indices whose song titles contain a search query."""
+    normalized_query = str(query or "").strip().casefold()
+    if not normalized_query:
+        return set(range(len(names))) if isinstance(names, (list, tuple)) else {
+            index for index, _name in enumerate(names)
+        }
+    return {
+        index
+        for index, name in enumerate(names)
+        if normalized_query in str(name or "").casefold()
+    }
+
+
+def allocate_unique_song_name(
+    raw_name: str,
+    existing_names: set[str],
+    next_suffixes: dict[str, int] | None = None,
+) -> str:
+    """Allocate a case-insensitively unique title in amortized O(1) time.
+
+    existing_names contains case-folded names and is updated in place.
+    next_suffixes can be shared across a batch so repeated titles do not
+    rescan all suffixes allocated earlier in that batch.
+    """
+    name = str(raw_name or "").strip() or "Song"
+    folded = name.casefold()
+    if folded not in existing_names:
+        existing_names.add(folded)
+        if next_suffixes is not None:
+            next_suffixes.setdefault(folded, 2)
+        return name
+
+    suffix = max(2, (next_suffixes or {}).get(folded, 2))
+    while True:
+        candidate = f"{name} ({suffix})"
+        candidate_folded = candidate.casefold()
+        if candidate_folded not in existing_names:
+            existing_names.add(candidate_folded)
+            if next_suffixes is not None:
+                next_suffixes[folded] = suffix + 1
+            return candidate
+        suffix += 1
+
+
 def merge_bundled_songs(
     existing: Iterable[tuple[str, str]],
     bundled: Iterable[tuple[str, str]],
@@ -247,6 +292,7 @@ def merge_bundled_songs(
     imported = set(imported_fingerprints)
     existing_content = {content.strip() for _name, content in merged if content.strip()}
     existing_names = {name.casefold() for name, _content in merged}
+    next_suffixes: dict[str, int] = {}
     added = 0
 
     for raw_name, raw_content in bundled:
@@ -263,14 +309,10 @@ def merge_bundled_songs(
         if content in existing_content:
             continue
 
-        unique_name = name
-        suffix = 2
-        while unique_name.casefold() in existing_names:
-            unique_name = f"{name} ({suffix})"
-            suffix += 1
-
+        unique_name = allocate_unique_song_name(
+            name, existing_names, next_suffixes
+        )
         merged.append((unique_name, content))
-        existing_names.add(unique_name.casefold())
         existing_content.add(content)
         added += 1
 

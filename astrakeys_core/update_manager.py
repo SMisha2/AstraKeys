@@ -9,6 +9,7 @@ from typing import Any
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 FLAVORS = ("full", "lite")
+MAX_UPDATE_ASSET_BYTES = 512 * 1024 * 1024
 
 
 def version_tuple(version: str) -> tuple[int, int, int]:
@@ -71,11 +72,20 @@ def parse_release_catalog(releases: object) -> list[dict[str, Any]]:
                 continue
             executable_url = str(executable.get("browser_download_url") or "").strip()
             checksum_url = str(checksum.get("browser_download_url") or "").strip()
-            if not executable_url or not checksum_url:
+            try:
+                executable_size = int(executable.get("size", 0))
+            except (TypeError, ValueError):
+                continue
+            if (
+                not executable_url
+                or not checksum_url
+                or not 0 < executable_size <= MAX_UPDATE_ASSET_BYTES
+            ):
                 continue
             variants[flavor] = {
                 "filename": names["executable"],
                 "url": executable_url,
+                "size": executable_size,
                 "digest": str(executable.get("digest") or "").strip().lower(),
                 "checksum_url": checksum_url,
                 "build_info": indexed.get(names["build_info"]),

@@ -207,8 +207,21 @@ class ConverterDialog(QtWidgets.QDialog):
         self.rests_check = QtWidgets.QCheckBox("Сохранять длинные паузы символом |")
         settings_layout.addRow("", self.rests_check)
 
+        self.timing_combo = QtWidgets.QComboBox()
+        self.timing_combo.addItem("Сетка — компактная нотация", "grid")
+        self.timing_combo.addItem("Точный тайминг + длительность", "exact")
+        settings_layout.addRow("Сохранение времени:", self.timing_combo)
+
         self.drums_check = QtWidgets.QCheckBox("Включать ударные (канал 10)")
         settings_layout.addRow("", self.drums_check)
+
+        self.sustain_check = QtWidgets.QCheckBox(
+            "Учитывать MIDI-педаль sustain (CC64)"
+        )
+        self.sustain_check.setToolTip(
+            "Продлевает MIDI-ноты после note_off, пока педаль удерживается"
+        )
+        settings_layout.addRow("", self.sustain_check)
 
         audio_group = QtWidgets.QGroupBox("Распознавание аудио / видео")
         audio_layout = QtWidgets.QFormLayout(audio_group)
@@ -304,9 +317,11 @@ class ConverterDialog(QtWidgets.QDialog):
             "range_mode": "ctrl",
             "wrap": 0,
             "rests": False,
+            "timing_mode": "grid",
             "min_vel": 0,
             "min_dur_ms": 0,
             "include_drums": False,
+            "respect_sustain": False,
             "backend": "auto",
             "device": "auto",
         }
@@ -321,7 +336,9 @@ class ConverterDialog(QtWidgets.QDialog):
         self.min_duration_spin.setValue(int(defaults["min_dur_ms"]))
         self.rests_check.setChecked(bool(defaults["rests"]))
         self.drums_check.setChecked(bool(defaults["include_drums"]))
+        self.sustain_check.setChecked(bool(defaults["respect_sustain"]))
 
+        self._set_combo_data(self.timing_combo, defaults["timing_mode"])
         self._set_combo_data(self.range_combo, defaults["range_mode"])
         self._set_combo_data(self.backend_combo, defaults["backend"])
         self._set_combo_data(self.device_combo, defaults["device"])
@@ -380,9 +397,11 @@ class ConverterDialog(QtWidgets.QDialog):
             range_mode=str(self.range_combo.currentData()),
             wrap=int(self.wrap_spin.value()),
             rests=self.rests_check.isChecked(),
+            timing_mode=str(self.timing_combo.currentData()),
             min_velocity=int(self.min_velocity_spin.value()),
             min_duration_ms=float(self.min_duration_spin.value()),
             include_drums=self.drums_check.isChecked(),
+            respect_sustain=self.sustain_check.isChecked(),
         )
 
     def _save_preferences(self) -> None:
@@ -394,9 +413,11 @@ class ConverterDialog(QtWidgets.QDialog):
             "range_mode": self.range_combo.currentData(),
             "wrap": self.wrap_spin.value(),
             "rests": self.rests_check.isChecked(),
+            "timing_mode": self.timing_combo.currentData(),
             "min_vel": self.min_velocity_spin.value(),
             "min_dur_ms": self.min_duration_spin.value(),
             "include_drums": self.drums_check.isChecked(),
+            "respect_sustain": self.sustain_check.isChecked(),
             "backend": self.backend_combo.currentData(),
             "device": self.device_combo.currentData(),
         }

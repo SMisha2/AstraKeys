@@ -242,3 +242,74 @@ def test_clipboard_normalizer_can_remove_title_and_detect_transpose():
     )
 
     assert notes == f"{TRANSPOSE_START}2{TRANSPOSE_END} q w e r t y u i o p"
+
+def test_vp_title_cleans_transpose_and_partial_markdown_emphasis():
+    from astrakeys_core.vp_sheets import normalize_vp_sheet_title
+
+    assert normalize_vp_sheet_title(
+        "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+    ) == "Experience Flows in You - Tony AnnX"
+
+
+def test_title_transpose_is_moved_into_notes_and_heading_is_removed():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "network": [
+                {
+                    "data": {
+                        "title": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+                        "content": (
+                            "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+                            "\n6 q w e r t y u i o p [1q] a s d"
+                        ),
+                    }
+                }
+            ]
+        }
+    )
+
+    assert candidates
+    name, notes = candidates[0]
+    assert name == "Experience Flows in You - Tony AnnX"
+    assert notes == f"{TRANSPOSE_START}9{TRANSPOSE_END} 6 q w e r t y u i o p [1q] a s d"
+
+
+def test_selected_page_heading_is_not_imported_as_playable_notes():
+    assert extract_vp_sheet_candidates(
+        {
+            "sheetTitle": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+            "selectedText": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+        }
+    ) == []
+
+def test_title_separates_first_note_glued_to_structured_artist():
+    from astrakeys_core.vp_sheets import normalize_vp_sheet_title
+
+    title = "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+    assert normalize_vp_sheet_title(title, artist="Tony Ann") == (
+        "Experience Flows in You - Tony Ann"
+    )
+
+
+def test_import_keeps_note_glued_to_artist_as_first_playable_note():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "network": [
+                {
+                    "data": {
+                        "title": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+                        "artist": "Tony Ann",
+                        "content": (
+                            "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+                            "*⟨+1⟩*6 [qwe] r t y u i o p"
+                        ),
+                    }
+                }
+            ]
+        }
+    )
+
+    assert candidates
+    name, notes = candidates[0]
+    assert name == "Experience Flows in You - Tony Ann"
+    assert notes == f"{TRANSPOSE_START}1{TRANSPOSE_END} X 6 [qwe] r t y u i o p"

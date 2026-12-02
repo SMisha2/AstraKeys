@@ -78,6 +78,8 @@ from astrakeys_core.playback import (
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
 from astrakeys_core.playlist_library import (
+    allocate_unique_song_name,
+    filter_playlist_indices,
     load_bundled_playlist,
     load_playlist_sources,
 )
@@ -87,6 +89,7 @@ from astrakeys_core.vp_sheets import (
     VP_SHEETS_URL,
     extract_vp_sheet_candidates,
     normalize_vp_sheet_notes,
+    normalize_vp_sheet_title,
 )
 from astrakeys_core.shared_catalog import (
     build_catalog_submission_url,
@@ -95,6 +98,7 @@ from astrakeys_core.shared_catalog import (
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
+    MAX_UPDATE_ASSET_BYTES,
     parse_checksum_file,
     parse_release_catalog,
     select_release,
@@ -667,6 +671,8 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свой цвет',
         'playlist.section': 'ЛОКАЛЬНЫЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальный',
+        'playlist.local_search_placeholder': 'Поиск по названию песни…',
+        'playlist.local_count': 'Показано: {shown} из {total}',
         'playlist.action_add': 'Добавить', 'playlist.action_remove': 'Удалить',
         'playlist.action_rename': 'Имя', 'playlist.action_save': 'Экспорт',
         'playlist.action_load': 'Открыть', 'playlist.action_bulk': 'Импорт',
@@ -746,6 +752,22 @@ LANGUAGES = {
         'settings.speaker_enable': 'Звук в динамиках',
         'settings.auto_update': 'Проверять обновления',
         'settings.update_btn': 'Обновления', 'settings.pedal_btn': 'Педали',
+        'audio.play_with_pedal': 'Играть с педалью',
+        'player.edit_notes': 'Редактировать ноты',
+        'player.notes_click_hint': 'Нажми на ноту слева, чтобы начать с неё. Текст справа можно редактировать.',
+        'player.notes_count': 'Нот и аккордов: {count}',
+        'player.save_notes': 'Сохранить ноты',
+        'player.notes_saved': 'Изменения нот сохранены',
+        'vp_browser.search_placeholder': 'Поиск в VP Sheets…',
+        'vp_browser.search': 'Найти',
+        'update.progress_title': 'Обновление AstraKeys',
+        'update.progress_heading': 'Загружаю {version} · {edition}',
+        'update.progress_downloading': 'Загрузка файла обновления…',
+        'update.progress_verifying': 'Проверяю контрольную сумму и целостность файла…',
+        'update.progress_paused': 'Загрузка приостановлена',
+        'update.progress_cancelling': 'Отменяю загрузку…',
+        'update.pause': 'Пауза',
+        'update.resume': 'Продолжить',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Подобрать транспоз под диапазон',
         'audio.auto_play': 'Играть без педали', 'audio.auto_hold': 'Авто-удержание, мс',
@@ -846,6 +868,8 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Custom color',
         'playlist.section': 'LOCAL PLAYLIST',
         'playlist.local_tab': 'Local',
+        'playlist.local_search_placeholder': 'Search song titles…',
+        'playlist.local_count': 'Showing {shown} of {total}',
         'playlist.action_add': 'Add', 'playlist.action_remove': 'Remove',
         'playlist.action_rename': 'Rename', 'playlist.action_save': 'Export',
         'playlist.action_load': 'Open', 'playlist.action_bulk': 'Import',
@@ -926,6 +950,22 @@ LANGUAGES = {
         'settings.speaker_enable': 'Speaker audio',
         'settings.auto_update': 'Check updates',
         'settings.update_btn': 'Updates', 'settings.pedal_btn': 'Pedals',
+        'audio.play_with_pedal': 'Play with pedal',
+        'player.edit_notes': 'Edit notes',
+        'player.notes_click_hint': 'Click a note on the left to start there. Edit the text on the right.',
+        'player.notes_count': 'Notes and chords: {count}',
+        'player.save_notes': 'Save notes',
+        'player.notes_saved': 'Note changes saved',
+        'vp_browser.search_placeholder': 'Search VP Sheets…',
+        'vp_browser.search': 'Search',
+        'update.progress_title': 'AstraKeys update',
+        'update.progress_heading': 'Downloading {version} · {edition}',
+        'update.progress_downloading': 'Downloading update file…',
+        'update.progress_verifying': 'Verifying checksum and file integrity…',
+        'update.progress_paused': 'Download paused',
+        'update.progress_cancelling': 'Cancelling download…',
+        'update.pause': 'Pause',
+        'update.resume': 'Resume',
         'settings.auto_transpose': 'Auto-transpose',
         'settings.auto_transpose_hint': 'Fit to range',
         'audio.auto_play': 'Play without pedal', 'audio.auto_hold': 'Auto-hold, ms',
@@ -1026,6 +1066,8 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свій колір',
         'playlist.section': 'ЛОКАЛЬНИЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальний',
+        'playlist.local_search_placeholder': 'Пошук за назвою пісні…',
+        'playlist.local_count': 'Показано: {shown} з {total}',
         'playlist.action_add': 'Додати', 'playlist.action_remove': 'Видалити',
         'playlist.action_rename': 'Назва', 'playlist.action_save': 'Експорт',
         'playlist.action_load': 'Відкрити', 'playlist.action_bulk': 'Імпорт',
@@ -1103,6 +1145,22 @@ LANGUAGES = {
         'settings.speaker_enable': 'Звук у динаміках',
         'settings.auto_update': 'Перевіряти оновлення',
         'settings.update_btn': 'Оновлення', 'settings.pedal_btn': 'Педалі',
+        'audio.play_with_pedal': 'Грати з педаллю',
+        'player.edit_notes': 'Редагувати ноти',
+        'player.notes_click_hint': 'Натисни на ноту ліворуч, щоб почати з неї. Текст праворуч можна редагувати.',
+        'player.notes_count': 'Нот і акордів: {count}',
+        'player.save_notes': 'Зберегти ноти',
+        'player.notes_saved': 'Зміни нот збережено',
+        'vp_browser.search_placeholder': 'Пошук у VP Sheets…',
+        'vp_browser.search': 'Знайти',
+        'update.progress_title': 'Оновлення AstraKeys',
+        'update.progress_heading': 'Завантажую {version} · {edition}',
+        'update.progress_downloading': 'Завантаження файлу оновлення…',
+        'update.progress_verifying': 'Перевіряю контрольну суму й цілісність файлу…',
+        'update.progress_paused': 'Завантаження призупинено',
+        'update.progress_cancelling': 'Скасовую завантаження…',
+        'update.pause': 'Пауза',
+        'update.resume': 'Продовжити',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Підібрати під діапазон',
         'audio.auto_play': 'Грати без педалі', 'audio.auto_hold': 'Авто-утримання, мс',
@@ -1309,50 +1367,132 @@ def fetch_release_catalog():
     return parse_release_catalog(response.json())
 
 
-def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, max_retries=3):
+def _wait_for_update_resume(pause_event=None, cancel_event=None):
+    """Wait for an updater pause to clear; return False when cancelled."""
+    while pause_event is not None and not pause_event.is_set():
+        if cancel_event is not None and cancel_event.is_set():
+            return False
+        time.sleep(0.1)
+    return cancel_event is None or not cancel_event.is_set()
+
+
+def download_asset_to_file(
+    url,
+    dest,
+    progress_callback=None,
+    chunk_size=65536,
+    max_retries=3,
+    pause_event=None,
+    cancel_event=None,
+    expected_size=None,
+):
+    """Download one release asset with strict byte limits and cleanup."""
+    try:
+        expected_size = int(expected_size) if expected_size is not None else None
+    except (TypeError, ValueError):
+        return False, "Invalid expected update size."
+    if expected_size is not None and not 0 < expected_size <= MAX_UPDATE_ASSET_BYTES:
+        return False, "Update size is outside the allowed limit."
+
+    byte_limit = expected_size or MAX_UPDATE_ASSET_BYTES
+
+    def remove_partial():
+        try:
+            os.remove(dest)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.warning("Could not remove partial update file: %s", dest)
+
     for attempt in range(max_retries):
         try:
-            with requests.get(url, stream=True, timeout=30) as r:
-                r.raise_for_status()
-                total = r.headers.get("content-length")
-                total = int(total) if total else None
+            if not _wait_for_update_resume(pause_event, cancel_event):
+                remove_partial()
+                return False, "__cancelled__"
+            with requests.get(url, stream=True, timeout=30) as response:
+                response.raise_for_status()
+                raw_length = response.headers.get("content-length")
+                try:
+                    declared_size = int(raw_length) if raw_length else None
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError("The update server returned an invalid Content-Length.") from exc
+
+                if declared_size is not None and declared_size <= 0:
+                    raise RuntimeError("The update server returned an invalid Content-Length.")
+                if expected_size is not None and declared_size is not None:
+                    if declared_size != expected_size:
+                        raise RuntimeError(
+                            f"Update size mismatch: server declared {declared_size} "
+                            f"bytes, release metadata declares {expected_size}."
+                        )
+                total = expected_size or declared_size
                 written = 0
-                with open(dest, "wb") as f:
-                    for chunk in r.iter_content(chunk_size):
-                        if chunk:
-                            f.write(chunk)
-                            written += len(chunk)
-                            if progress_callback and total:
-                                progress_callback(int(written * 100 // total))
-                if total is None or os.path.getsize(dest) == total:
+                cancelled = False
+                with open(dest, "wb") as target:
+                    for chunk in response.iter_content(chunk_size):
+                        if not _wait_for_update_resume(pause_event, cancel_event):
+                            cancelled = True
+                            break
+                        if not chunk:
+                            continue
+                        written += len(chunk)
+                        if written > byte_limit:
+                            raise RuntimeError("The downloaded update exceeds its allowed size.")
+                        target.write(chunk)
+                        if progress_callback and total:
+                            progress_callback(min(100, int(written * 100 // total)))
+
+                if cancelled or (
+                    cancel_event is not None and cancel_event.is_set()
+                ):
+                    remove_partial()
+                    return False, "__cancelled__"
+
+                if expected_size is not None and written != expected_size:
+                    size_error = (
+                        f"Downloaded {written} bytes, expected {expected_size}."
+                    )
+                elif declared_size is not None and written != declared_size:
+                    size_error = (
+                        f"Downloaded {written} bytes, server declared {declared_size}."
+                    )
+                else:
+                    size_error = None
+
+                if size_error is None:
                     if progress_callback:
                         progress_callback(100)
                     return True, None
+
                 if attempt < max_retries - 1:
+                    remove_partial()
                     time.sleep(1)
-                    try:
-                        os.remove(dest)
-                    except Exception:
-                        pass
                     continue
-                return False, "Size mismatch"
-        except Exception as e:
+                remove_partial()
+                return False, size_error
+        except Exception as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                remove_partial()
+                return False, "__cancelled__"
             if attempt < max_retries - 1:
+                remove_partial()
                 time.sleep(2)
-                try:
-                    if os.path.exists(dest):
-                        os.remove(dest)
-                except Exception:
-                    pass
             else:
-                return False, str(e)
+                remove_partial()
+                return False, str(exc)
+    remove_partial()
     return False, "Retries exceeded"
 
 
-def sha256_file(path):
+def sha256_file(path, pause_event=None, cancel_event=None):
     digest = hashlib.sha256()
     with open(path, "rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+        while True:
+            if not _wait_for_update_resume(pause_event, cancel_event):
+                raise RuntimeError("__cancelled__")
+            chunk = source.read(1024 * 1024)
+            if not chunk:
+                break
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -1479,9 +1619,18 @@ def load_profiles():
     try:
         if os.path.exists(SONG_PROFILES_FILE):
             with open(SONG_PROFILES_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-    except Exception:
-        pass
+                profiles = json.load(f)
+            changed = False
+            if isinstance(profiles, dict):
+                for profile in profiles.values():
+                    if isinstance(profile, dict) and "transpose" in profile:
+                        profile.pop("transpose", None)
+                        changed = True
+                if changed:
+                    save_profiles(profiles)
+                return profiles
+    except Exception as exc:
+        logger.warning("Could not load song profiles: %s", exc)
     return {}
 
 
@@ -2428,7 +2577,7 @@ class SongProfileDialog(QtWidgets.QDialog):
         self.bot = bot
         self.song_name = song_name
         self.setWindowTitle(tr('profile.title'))
-        self.setMinimumSize(360, 300)
+        self.setMinimumSize(360, 260)
         v = QtWidgets.QVBoxLayout(self)
         self.use_chk = QtWidgets.QCheckBox(tr('profile.use'))
         v.addWidget(self.use_chk)
@@ -2438,8 +2587,6 @@ class SongProfileDialog(QtWidgets.QDialog):
         form.addRow(tr('settings.mode_label'), self.mode_cb)
         self.bpm = QtWidgets.QSpinBox(); self.bpm.setRange(0, 1000)
         form.addRow(tr('settings.bpm'), self.bpm)
-        self.transpose = QtWidgets.QSpinBox(); self.transpose.setRange(-24, 24)
-        form.addRow(tr('settings.transpose_initial'), self.transpose)
         self.speed = QtWidgets.QDoubleSpinBox()
         self.speed.setRange(0.5, 2.0); self.speed.setSingleStep(0.05); self.speed.setDecimals(2)
         form.addRow(tr('settings.speed'), self.speed)
@@ -2464,11 +2611,9 @@ class SongProfileDialog(QtWidgets.QDialog):
             self.use_chk.setChecked(True)
             self.mode_cb.setCurrentIndex(max(0, min(1, p.get("mode", 1) - 1)))
             self.bpm.setValue(p.get("bpm", self.bot.bpm))
-            self.transpose.setValue(p.get("transpose", self.bot.initial_transpose))
             self.speed.setValue(p.get("speed", self.bot.speed))
         else:
             self.bpm.setValue(self.bot.bpm)
-            self.transpose.setValue(self.bot.initial_transpose)
             self.speed.setValue(self.bot.speed)
 
     def _save(self):
@@ -2476,7 +2621,6 @@ class SongProfileDialog(QtWidgets.QDialog):
             self.bot.song_profiles[self.song_name] = {
                 "mode": self.mode_cb.currentIndex() + 1,
                 "bpm": self.bpm.value(),
-                "transpose": self.transpose.value(),
                 "speed": self.speed.value(),
             }
         else:
@@ -2541,6 +2685,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.recording_song_name = ""
         self.is_playback = False
         self.playback_events = []
+        self.playback_start_index = 0
         self.playback_thread = None
         self.playback_stop = False
         self.playback_paused = False
@@ -2623,7 +2768,7 @@ class RobloxPianoBot(QtCore.QObject):
                 self.audio_volume = float(s.get("audio_volume", 0.7))
                 self.auto_play_no_pedal = _to_bool(s.get("auto_play_no_pedal"), default=True)
                 self.auto_hold_ms = int(s.get("auto_hold_ms", 180))
-                self.initial_transpose = int(s.get("initial_transpose", 0))
+                self.initial_transpose = 0
                 self.bpm = int(s.get("bpm", 120))
                 self.speed = float(s.get("speed", 1.0))
                 if self.audio_player:
@@ -2653,10 +2798,10 @@ class RobloxPianoBot(QtCore.QObject):
                 "audio_volume": self.audio_volume,
                 "auto_play_no_pedal": bool(self.auto_play_no_pedal),
                 "auto_hold_ms": self.auto_hold_ms,
-                "initial_transpose": self.initial_transpose,
                 "bpm": self.bpm,
                 "speed": self.speed,
             })
+            s.pop("initial_transpose", None)
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(s, f, indent=2, ensure_ascii=False)
         except Exception as e:
@@ -3529,13 +3674,11 @@ class RobloxPianoBot(QtCore.QObject):
 
     def _apply_song_profile(self):
         p = self.song_profiles.get(self.song_name)
+        self.initial_transpose = 0
         if not p:
-            # Нет профиля — сбрасываем транспоз к глобальному дефолту (0)
-            self.initial_transpose = 0
             return
         self.mode = int(p.get("mode", self.mode))
         self.bpm = int(p.get("bpm", self.bpm))
-        self.initial_transpose = int(p.get("transpose", self.initial_transpose))
         self.speed = float(p.get("speed", self.speed))
         # Не трогаем current_transpose — он отражает состояние игры
         
@@ -3554,7 +3697,7 @@ class RobloxPianoBot(QtCore.QObject):
             return
         self.is_recording = True
         self.recording_events = []
-        self.recording_start_time = time.time()
+        self.recording_start_time = time.perf_counter()
         self.recording_song_name = self.song_name
         self._gui_update()
 
@@ -3688,9 +3831,16 @@ class RobloxPianoBot(QtCore.QObject):
         self.start_playback(limit_seconds=seconds)
         return True
 
-    def start_playback(self, limit_seconds=0):
+    def start_playback(self, limit_seconds=0, start_index=0):
         if self.is_playback or not self.playback_events:
             return
+        try:
+            requested_start = int(start_index)
+        except (TypeError, ValueError):
+            requested_start = 0
+        self.playback_start_index = max(
+            0, min(requested_start, len(self.playback_events) - 1)
+        )
         self.is_playback = True
         self.playback_stop = False
         self.playback_paused = False
@@ -3713,6 +3863,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.release_all()
         self._preview_active = False
         self.playback_limit = 0
+        self.playback_start_index = 0
         self._gui_update()
 
     def toggle_playback_pause(self):
@@ -3720,32 +3871,45 @@ class RobloxPianoBot(QtCore.QObject):
             return
         self.playback_paused = not self.playback_paused
         if self.playback_paused:
-            self.playback_pause_time = time.time()
+            self.playback_pause_time = time.perf_counter()
         else:
-            self.playback_elapsed += time.time() - self.playback_pause_time
+            self.playback_elapsed += time.perf_counter() - self.playback_pause_time
         self._gui_update()
 
     def _playback_worker(self):
-        start = time.time()
-        self.playback_elapsed = 0
         speed = max(0.1, self.speed)
-        for ev in self.playback_events:
+        start_index = max(
+            0,
+            min(int(getattr(self, "playback_start_index", 0)), len(self.playback_events)),
+        )
+        events = self.playback_events[start_index:]
+        if not events:
+            self.is_playback = False
+            self.playback_start_index = 0
+            self._gui_update()
+            return
+        # Rebase the selected event to zero so choosing a later note starts
+        # immediately instead of waiting through the skipped beginning.
+        start_offset = max(0.0, float(events[0]["time"]) / speed)
+        start = time.perf_counter() - start_offset
+        self.playback_elapsed = 0
+        for ev in events:
             if self.playback_stop:
                 break
             ev_time = ev['time'] / speed
             if self.playback_limit and ev_time > self.playback_limit:
                 break
             target = start + ev_time + self.playback_elapsed
-            while time.time() < target - 0.001:
+            while time.perf_counter() < target - 0.001:
                 if self.playback_stop:
                     break
                 if self.playback_paused:
-                    self.playback_elapsed += time.time() - self.playback_pause_time
-                    self.playback_pause_time = time.time()
+                    self.playback_elapsed += time.perf_counter() - self.playback_pause_time
+                    self.playback_pause_time = time.perf_counter()
                     target = start + ev_time + self.playback_elapsed
                     time.sleep(0.05)
                     continue
-                remaining = target - time.time()
+                remaining = target - time.perf_counter()
                 if remaining > 0.05:
                     time.sleep(0.005)
                 elif remaining > 0.01:
@@ -3759,37 +3923,42 @@ class RobloxPianoBot(QtCore.QObject):
                     time.sleep(0.05)
                 if self.playback_stop:
                     break
-                self.playback_pause_time = time.time()
+                self.playback_pause_time = time.perf_counter()
             chord_str, action = ev['key'], ev['action']
             if action == 'press':
-                if ev.get('ctrl') and self.keyboard:
-                    try:
-                        self.keyboard.press(Key.ctrl_l)
-                    except Exception:
-                        pass
-                for k in chord_str:
-                    self.press_key(k)
+                ctrl_event = bool(ev.get('ctrl'))
+                if ctrl_event:
+                    if self.keyboard:
+                        try:
+                            self.keyboard.press(Key.ctrl_l)
+                            self._ctrl_active = True
+                        except Exception as exc:
+                            self._ctrl_active = False
+                            logger.error("Playback Ctrl press error: %s", exc)
+                    else:
+                        self._ctrl_active = True
+
+                try:
+                    for k in chord_str:
+                        self.press_key(k)
+                finally:
+                    # Match the live text player: Ctrl modifies the key-down
+                    # event only and must not affect later notes in the timeline.
+                    if ctrl_event:
+                        self._release_ctrl()
             elif action == 'release':
                 for k in chord_str:
                     self.release_key(k)
-                if ev.get('ctrl') and self.keyboard:
-                    try:
-                        self.keyboard.release(Key.ctrl_l)
-                    except Exception:
-                        pass
-                    try:
-                        self.keyboard.release(Key.ctrl)
-                    except Exception:
-                        pass
         self.release_all()
         self.is_playback = False
         self.playback_limit = 0
         self._preview_active = False
+        self.playback_start_index = 0
         self._gui_update()
 
     def _record_event(self, chord, action, ctrl=False):
         if self.is_recording and chord:
-            elapsed = time.time() - self.recording_start_time
+            elapsed = time.perf_counter() - self.recording_start_time
             self.recording_events.append({
                 'time': round(elapsed, 3),
                 'key': ''.join(chord),
@@ -4120,7 +4289,7 @@ class RobloxPianoBot(QtCore.QObject):
             if events:
                 self.playback_events = events
                 self._preview_active = False
-                self.start_playback()
+                self.start_playback(start_index=self.playback_start_index)
                 return
             logger.warning("Timed song but no events parsed — fallback to text engine")
         if not self.playing:
@@ -4231,7 +4400,7 @@ class RobloxPianoBot(QtCore.QObject):
                 else:
                     if (self.is_recording and key_char and len(key_char) == 1
                             and is_valid_key(key_char)):
-                        elapsed = time.time() - self.recording_start_time
+                        elapsed = time.perf_counter() - self.recording_start_time
                         self.recording_events.append({
                             'time': round(elapsed, 3), 'key': key_char, 'action': 'press',
                         })
@@ -4257,7 +4426,7 @@ class RobloxPianoBot(QtCore.QObject):
                 else:
                     if (self.is_recording and key_char and len(key_char) == 1
                             and is_valid_key(key_char)):
-                        elapsed = time.time() - self.recording_start_time
+                        elapsed = time.perf_counter() - self.recording_start_time
                         self.recording_events.append({
                             'time': round(elapsed, 3), 'key': key_char, 'action': 'release',
                         })
@@ -4897,10 +5066,14 @@ class _UpdateDownloadWorker(QtCore.QObject):
     progress = QtCore.pyqtSignal(int)
     completed = QtCore.pyqtSignal(bool, str, str, str)
 
-    def __init__(self, release, flavor):
+    def __init__(self, release, flavor, pause_event=None, cancel_event=None):
         super().__init__()
         self.release = release
         self.flavor = flavor
+        self.pause_event = pause_event or threading.Event()
+        if pause_event is None:
+            self.pause_event.set()
+        self.cancel_event = cancel_event or threading.Event()
 
     @QtCore.pyqtSlot()
     def run(self):
@@ -4921,10 +5094,16 @@ class _UpdateDownloadWorker(QtCore.QObject):
                 variant["url"],
                 temporary_path,
                 progress_callback=report_progress,
+                pause_event=self.pause_event,
+                cancel_event=self.cancel_event,
+                expected_size=variant.get("size"),
             )
             if not ok:
                 raise RuntimeError(error or "Could not download the update.")
+            if not _wait_for_update_resume(self.pause_event, self.cancel_event):
+                raise RuntimeError("__cancelled__")
 
+            self.progress.emit(96)
             checksum_response = requests.get(
                 variant["checksum_url"],
                 timeout=20,
@@ -4935,7 +5114,11 @@ class _UpdateDownloadWorker(QtCore.QObject):
                 checksum_response.text,
                 filename,
             )
-            actual_digest = sha256_file(temporary_path)
+            actual_digest = sha256_file(
+                temporary_path,
+                pause_event=self.pause_event,
+                cancel_event=self.cancel_event,
+            )
             if actual_digest != expected_digest:
                 raise RuntimeError(
                     "The downloaded update failed SHA-256 verification."
@@ -4949,6 +5132,8 @@ class _UpdateDownloadWorker(QtCore.QObject):
                         "The GitHub asset digest does not match the downloaded file."
                     )
 
+            if self.cancel_event.is_set():
+                raise RuntimeError("__cancelled__")
             self.progress.emit(100)
             self.completed.emit(True, temporary_path, filename, "")
         except Exception as exc:  # noqa: BLE001 - report the failure to the UI
@@ -5058,6 +5243,16 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self.page_status.setObjectName("status_normal")
         toolbar.addWidget(self.page_status, 1)
 
+        self.search_input = QtWidgets.QLineEdit(self.search_query)
+        self.search_input.setPlaceholderText(tr("vp_browser.search_placeholder"))
+        self.search_input.setMaximumWidth(240)
+        self.search_input.returnPressed.connect(self._search_from_toolbar)
+        toolbar.addWidget(self.search_input)
+
+        self.search_button = QtWidgets.QPushButton(tr("vp_browser.search"))
+        self.search_button.clicked.connect(self._search_from_toolbar)
+        toolbar.addWidget(self.search_button)
+
         self.add_button = QtWidgets.QPushButton(tr('vp_browser.add'))
         self.add_button.setProperty("role", "primary")
         self.add_button.clicked.connect(self.capture_current_sheet)
@@ -5124,13 +5319,37 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self.page_status.setText(
             tr('vp_browser.ready') if ok else tr('vp_browser.load_failed')
         )
-        if ok and self.search_query and not self._initial_query_applied:
+        if ok and not self._initial_query_applied:
             self._initial_query_applied = True
-            QtCore.QTimer.singleShot(350, self._apply_initial_search)
+            if self.search_query:
+                QtCore.QTimer.singleShot(500, self._apply_initial_search)
+            else:
+                QtCore.QTimer.singleShot(500, self._focus_site_search)
+
+    def _search_from_toolbar(self):
+        self.search_query = self.search_input.text().strip()
+        self._initial_query_applied = True
+        self._apply_initial_search()
+
+    def _focus_site_search(self):
+        script = """
+        (() => {
+            const input = Array.from(document.querySelectorAll('input'))
+                .find((element) => String(
+                    (element.placeholder || '') + ' ' +
+                    (element.getAttribute('aria-label') || '')
+                ).toLowerCase().includes('search by title'));
+            if (!input) return false;
+            input.focus();
+            if (typeof input.select === 'function') input.select();
+            return true;
+        })()
+        """
+        self.page.runJavaScript(script)
 
     def _apply_initial_search(self):
-        # Fill the selected field in VP Sheets' own search UI. The site
-        # currently exposes separate title, Trello and label inputs.
+        # Fill the selected field in VP Sheets' own search UI.
+        self.search_query = self.search_input.text().strip() or self.search_query
         query = json.dumps(self.search_query, ensure_ascii=False)
         search_field = json.dumps(self.search_field)
         script = f"""
@@ -5237,6 +5456,195 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         preview.exec()
 
 
+class UpdateProgressDialog(QtWidgets.QDialog):
+    pause_requested = QtCore.pyqtSignal()
+    cancel_requested = QtCore.pyqtSignal()
+
+    def __init__(self, version, edition, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("update.progress_title"))
+        self.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
+        self.setMinimumWidth(440)
+        self._allow_close = False
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(12)
+
+        self.heading = QtWidgets.QLabel(
+            tr("update.progress_heading", version=version, edition=edition)
+        )
+        self.heading.setWordWrap(True)
+        self.heading.setObjectName("section_label")
+        layout.addWidget(self.heading)
+
+        self.status = QtWidgets.QLabel(tr("update.progress_downloading"))
+        self.status.setWordWrap(True)
+        self.status.setObjectName("status_normal")
+        layout.addWidget(self.status)
+
+        self.progress_bar = QtWidgets.QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(12)
+        layout.addWidget(self.progress_bar)
+
+        self.percent_label = QtWidgets.QLabel("0%")
+        self.percent_label.setObjectName("status_accent")
+        self.percent_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self.percent_label)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch()
+        self.pause_button = QtWidgets.QPushButton(tr("update.pause"))
+        self.pause_button.clicked.connect(self.pause_requested.emit)
+        buttons.addWidget(self.pause_button)
+        self.cancel_button = QtWidgets.QPushButton(tr("ui.cancel"))
+        self.cancel_button.clicked.connect(self.cancel_requested.emit)
+        buttons.addWidget(self.cancel_button)
+        layout.addLayout(buttons)
+
+    def set_progress(self, value):
+        value = max(0, min(100, int(value)))
+        self.progress_bar.setValue(value)
+        self.percent_label.setText(f"{value}%")
+        if value >= 96:
+            self.status.setText(tr("update.progress_verifying"))
+
+    def set_paused(self, paused):
+        self.pause_button.setText(
+            tr("update.resume") if paused else tr("update.pause")
+        )
+        self.status.setText(
+            tr("update.progress_paused")
+            if paused else tr("update.progress_downloading")
+        )
+
+    def set_cancelling(self):
+        self.pause_button.setEnabled(False)
+        self.cancel_button.setEnabled(False)
+        self.status.setText(tr("update.progress_cancelling"))
+
+    def allow_close(self):
+        self._allow_close = True
+        self.close()
+
+    def closeEvent(self, event):
+        if not self._allow_close:
+            self.cancel_requested.emit()
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+
+class SongNotesEditorDialog(QtWidgets.QDialog):
+    """Edit a song and jump directly to a selected note."""
+
+    song_saved = QtCore.pyqtSignal(str, int)
+    seek_requested = QtCore.pyqtSignal(int)
+
+    def __init__(self, song, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("player.edit_notes"))
+        self.setMinimumSize(820, 560)
+        self._was_timed = str(song or "").startswith(TIMED_MARKER)
+        self._source_prefix = len(TIMED_MARKER) if self._was_timed else 0
+        source = str(song or "")
+        if self._was_timed:
+            source = source[len(TIMED_MARKER):]
+
+        root = QtWidgets.QVBoxLayout(self)
+        hint = QtWidgets.QLabel(tr("player.notes_click_hint"))
+        hint.setWordWrap(True)
+        hint.setObjectName("status_normal")
+        root.addWidget(hint)
+
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        self.note_list = QtWidgets.QListWidget()
+        self.selected_note_offset = 0
+        self.note_list.setMinimumWidth(210)
+        self.note_list.currentRowChanged.connect(self._seek_selected_note)
+        splitter.addWidget(self.note_list)
+
+        self.editor = QtWidgets.QPlainTextEdit()
+        self.editor.setPlainText(source)
+        splitter.addWidget(self.editor)
+        splitter.setStretchFactor(1, 1)
+        root.addWidget(splitter, 1)
+
+        self.note_count = QtWidgets.QLabel()
+        self.note_count.setObjectName("status_normal")
+        root.addWidget(self.note_count)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch()
+        cancel = QtWidgets.QPushButton(tr("ui.cancel"))
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        save = QtWidgets.QPushButton(tr("player.save_notes"))
+        save.setProperty("role", "primary")
+        save.clicked.connect(self._save)
+        buttons.addWidget(save)
+        root.addLayout(buttons)
+
+        self._rebuild_timer = QtCore.QTimer(self)
+        self._rebuild_timer.setSingleShot(True)
+        self._rebuild_timer.setInterval(250)
+        self._rebuild_timer.timeout.connect(self._rebuild_notes_list)
+        self.editor.textChanged.connect(self._rebuild_timer.start)
+        self._rebuild_notes_list()
+
+    def _rebuild_notes_list(self):
+        selected_offset = None
+        current = self.note_list.currentItem()
+        if current is not None:
+            selected_offset = current.data(QtCore.Qt.ItemDataRole.UserRole)
+        text = self.editor.toPlainText()
+        self.note_list.blockSignals(True)
+        self.note_list.clear()
+        display_index = 0
+        for match in MIXED_TOKEN_RE.finditer(text):
+            token = match.group(1)
+            if not token:
+                continue
+            if self._was_timed and (match.group(3) or "").casefold() == "release":
+                continue
+            display_index += 1
+            offset = self._source_prefix + match.start()
+            item = QtWidgets.QListWidgetItem(f"{display_index:04d}   {token[:56]}")
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, offset)
+            self.note_list.addItem(item)
+            if selected_offset == offset:
+                self.note_list.setCurrentItem(item)
+        self.note_list.blockSignals(False)
+        self.note_count.setText(
+            tr("player.notes_count", count=self.note_list.count())
+        )
+
+    def _seek_selected_note(self, row):
+        if row < 0:
+            return
+        item = self.note_list.item(row)
+        if item is not None:
+            offset = item.data(QtCore.Qt.ItemDataRole.UserRole)
+            if offset is not None:
+                self.selected_note_offset = int(offset)
+                self.seek_requested.emit(self.selected_note_offset)
+
+    def _save(self):
+        content = sanitize_note_text(self.editor.toPlainText()).strip()
+        if self._was_timed and not content.startswith(TIMED_MARKER):
+            content = TIMED_MARKER + content
+        if not content:
+            QtWidgets.QMessageBox.warning(
+                self, tr("ui.warning"), tr("recording.empty")
+            )
+            return
+        self.song_saved.emit(content, self.selected_note_offset)
+        self.accept()
+
+
 class BotGUI(QtWidgets.QWidget):
     _update_requested = QtCore.pyqtSignal()
 
@@ -5303,6 +5711,17 @@ class BotGUI(QtWidgets.QWidget):
         self._theme_anim = None
         self._status_flash_effect = None
         self._save_settings_timer = None
+        self.update_progress = None
+        self._update_dialog = None
+        self._update_pause_event = None
+        self._update_cancel_event = None
+        self._local_playlist_search_names = []
+        self._local_playlist_search_timer = QtCore.QTimer(self)
+        self._local_playlist_search_timer.setSingleShot(True)
+        self._local_playlist_search_timer.setInterval(120)
+        self._local_playlist_search_timer.timeout.connect(
+            self._apply_local_playlist_filter
+        )
 
         self._update_requested.connect(self.on_state_changed, QtCore.Qt.ConnectionType.QueuedConnection)
         self.bot.set_gui_update_callback(self._update_requested.emit)
@@ -5339,8 +5758,8 @@ class BotGUI(QtWidgets.QWidget):
                 self.midi_status_label.setText(tr('midi.error'))
 
         QtCore.QTimer.singleShot(80, self._fade_in)
+        QtCore.QTimer.singleShot(300, self.apply_native_titlebar_theme)
         QtCore.QTimer.singleShot(600, self._restore_draft_if_any)
-        QtCore.QTimer.singleShot(2000, self._auto_check_updates_if_enabled)
 
     def _lbl(self, key, parent_layout=None, min_width=None, obj_name=None):
         lbl = QtWidgets.QLabel(tr(key))
@@ -5426,6 +5845,7 @@ class BotGUI(QtWidgets.QWidget):
                 ov.apply_settings()
         def done():
             apply_theme(app)
+            self.apply_native_titlebar_theme()
             if self.overlay_window:
                 self.overlay_window._apply_theme_from_current()
                 self.overlay_window.apply_settings()
@@ -5435,6 +5855,39 @@ class BotGUI(QtWidgets.QWidget):
         anim.finished.connect(done)
         self._theme_anim = anim
         anim.start()
+
+    def apply_native_titlebar_theme(self):
+        """Tint the native Windows caption to match the currently selected theme."""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+
+            theme = get_theme()
+            window_handle = int(self.winId())
+            dwmapi = ctypes.WinDLL("dwmapi")
+            dwmapi.DwmSetWindowAttribute.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint
+            ]
+            dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+            for attribute, key in (
+                (35, "bg"),       # DWMWA_CAPTION_COLOR
+                (36, "text"),     # DWMWA_TEXT_COLOR
+                (34, "border"),   # DWMWA_BORDER_COLOR
+            ):
+                color = QtGui.QColor(theme[key])
+                colorref = (
+                    color.red() | (color.green() << 8) | (color.blue() << 16)
+                )
+                value = ctypes.c_uint(colorref)
+                dwmapi.DwmSetWindowAttribute(
+                    ctypes.c_void_p(window_handle),
+                    attribute,
+                    ctypes.byref(value),
+                    ctypes.sizeof(value),
+                )
+        except Exception as exc:
+            logger.debug("Native title-bar tint is unavailable: %s", exc)
 
     def _build(self):
         root = QtWidgets.QVBoxLayout(self)
@@ -5474,7 +5927,11 @@ class BotGUI(QtWidgets.QWidget):
         bl = QtWidgets.QHBoxLayout(body)
         bl.setContentsMargins(16, 14, 16, 14); bl.setSpacing(16)
 
-        left = QtWidgets.QVBoxLayout(); left.setSpacing(8)
+        left_panel = QtWidgets.QWidget(body)
+        left_panel.setMinimumWidth(280)
+        left = QtWidgets.QVBoxLayout(left_panel)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(8)
 
         self.playlist_tabs = QtWidgets.QTabWidget()
 
@@ -5483,6 +5940,23 @@ class BotGUI(QtWidgets.QWidget):
         local_layout.setContentsMargins(8, 8, 8, 8)
         local_layout.setSpacing(8)
         self.playlist_section_label = self._lbl('playlist.section', local_layout, obj_name='section_label')
+        self.local_search_input = QtWidgets.QLineEdit()
+        self.local_search_input.setPlaceholderText(
+            tr('playlist.local_search_placeholder')
+        )
+        self.local_search_input.setClearButtonEnabled(True)
+        self._i18n_widgets.setdefault(
+            'playlist.local_search_placeholder', []
+        ).append(('placeholder', self.local_search_input))
+        self.local_search_input.textChanged.connect(
+            self._queue_local_playlist_filter
+        )
+        local_layout.addWidget(self.local_search_input)
+
+        self.local_playlist_count = QtWidgets.QLabel()
+        self.local_playlist_count.setObjectName("status_normal")
+        local_layout.addWidget(self.local_playlist_count)
+
         self.song_list = QtWidgets.QListWidget()
         self.song_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
         self.song_list.model().rowsMoved.connect(self.handle_rows_moved)
@@ -5637,9 +6111,12 @@ class BotGUI(QtWidgets.QWidget):
         self.profile_btn.clicked.connect(self.open_song_profile)
         self.converter_btn = self._tr_btn('converter.open', left)
         self.converter_btn.clicked.connect(self.open_converter)
-        bl.addLayout(left, 3)
 
-        right = QtWidgets.QVBoxLayout(); right.setSpacing(8)
+        right_panel = QtWidgets.QWidget(body)
+        right_panel.setMinimumWidth(360)
+        right = QtWidgets.QVBoxLayout(right_panel)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(8)
         self._lbl('player.section', right, obj_name='section_label')
         self.song_input = QtWidgets.QTextEdit()
         self.song_input.setPlaceholderText(tr('player.input_placeholder'))
@@ -5652,6 +6129,12 @@ class BotGUI(QtWidgets.QWidget):
         self.song_display.setFixedHeight(76)
         right.addWidget(self.song_display)
 
+        notes_tools = QtWidgets.QHBoxLayout()
+        self.edit_notes_btn = self._tr_btn("player.edit_notes", notes_tools)
+        self.edit_notes_btn.clicked.connect(self.open_song_notes_editor)
+        notes_tools.addStretch()
+        right.addLayout(notes_tools)
+
         transport = QtWidgets.QHBoxLayout(); transport.setSpacing(6)
         self.play_btn = HoverButton("▶")
         self.play_btn.setProperty("role", "primary")
@@ -5660,6 +6143,14 @@ class BotGUI(QtWidgets.QWidget):
         self._i18n_widgets.setdefault('player.start_tooltip', []).append(('tooltip', self.play_btn))
         self.play_btn.clicked.connect(self.toggle_play)
         transport.addWidget(self.play_btn)
+
+        self.freeze_btn = HoverButton("❄ F6")
+        self.freeze_btn.setProperty("role", "icon")
+        self.freeze_btn.setFixedHeight(36)
+        self.freeze_btn.setCheckable(True)
+        self.freeze_btn.setToolTip("F6 — freeze current note")
+        self.freeze_btn.toggled.connect(self._on_freeze_toggled)
+        transport.addWidget(self.freeze_btn)
 
         self.rec_btn = QtWidgets.QPushButton("●")
         self.rec_btn.setProperty("role", "icon")
@@ -5708,7 +6199,21 @@ class BotGUI(QtWidgets.QWidget):
         self.tabs.addTab(self._settings_tab(), tr('settings.tab_params'))
         self.tabs.addTab(self._midi_tab(), tr('settings.tab_midi'))
         right.addWidget(self.tabs, 1)
-        bl.addLayout(right, 5)
+
+        # A splitter makes the playlist and player independently resizable.
+        # The right-hand player receives more space by default, while the
+        # minimum widths keep controls readable on compact desktop windows.
+        self.main_splitter = QtWidgets.QSplitter(
+            QtCore.Qt.Orientation.Horizontal, body
+        )
+        self.main_splitter.setHandleWidth(6)
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.addWidget(left_panel)
+        self.main_splitter.addWidget(right_panel)
+        self.main_splitter.setStretchFactor(0, 3)
+        self.main_splitter.setStretchFactor(1, 5)
+        self.main_splitter.setSizes([380, 620])
+        bl.addWidget(self.main_splitter, 1)
         root.addWidget(body, 1)
 
         sb = QtWidgets.QFrame(); sb.setFixedHeight(26)
@@ -5762,10 +6267,6 @@ class BotGUI(QtWidgets.QWidget):
             self.playback_btn,
             self.stop_btn,
             self.pause_btn,
-            self.game_mistakes_check,
-            self.mistakes_hint,
-            self.mistake_slider,
-            self.mistake_percent_lbl,
             self.audio_enable_check,
             self.hint,
             self.mode_lbl,
@@ -5820,27 +6321,35 @@ class BotGUI(QtWidgets.QWidget):
         self.speed_lbl.setMinimumWidth(60)
         spd_row.addWidget(self.speed_lbl)
         v.addLayout(spd_row)
-        row_tr = QtWidgets.QHBoxLayout()
-        self._lbl('settings.transpose_initial', row_tr, min_width=180)
-        self.transpose_spin = QtWidgets.QSpinBox()
-        self.transpose_spin.setRange(-24, 24)
-        self.transpose_spin.blockSignals(True)
-        self.transpose_spin.setValue(self.bot.initial_transpose)
-        self.transpose_spin.blockSignals(False)
-        self.transpose_spin.valueChanged.connect(self._on_initial_transpose_changed)
-        row_tr.addWidget(self.transpose_spin, 1)
-        v.addLayout(row_tr)
-        row_bpm = QtWidgets.QHBoxLayout()
-        self._lbl('settings.bpm', row_bpm, min_width=180)
+        pedal_bpm_row = QtWidgets.QHBoxLayout()
+        self.play_with_pedal_check = self._tr_chk(
+            'audio.play_with_pedal', pedal_bpm_row
+        )
+        self.play_with_pedal_check.setChecked(
+            not bool(self.bot.auto_play_no_pedal)
+        )
+        self.play_with_pedal_check.toggled.connect(
+            self._on_play_with_pedal_toggled
+        )
+
+        self.bpm_controls_widget = QtWidgets.QWidget()
+        bpm_layout = QtWidgets.QHBoxLayout(self.bpm_controls_widget)
+        bpm_layout.setContentsMargins(0, 0, 0, 0)
+        bpm_layout.setSpacing(6)
+        self._lbl('settings.bpm', bpm_layout, min_width=88)
         self.bpm_spin = QtWidgets.QSpinBox()
         self.bpm_spin.setRange(0, 1000)
         self.bpm_spin.setValue(self.bot.bpm)
+        self.bpm_spin.setMaximumWidth(92)
         self.bpm_spin.valueChanged.connect(self._on_bpm_changed)
-        row_bpm.addWidget(self.bpm_spin, 1)
-        self.bpm_lbl = QtWidgets.QLabel(""); self.bpm_lbl.setMinimumWidth(120)
-        row_bpm.addWidget(self.bpm_lbl)
-        v.addLayout(row_bpm)
+        bpm_layout.addWidget(self.bpm_spin)
+        self.bpm_lbl = QtWidgets.QLabel("")
+        self.bpm_lbl.setMinimumWidth(112)
+        bpm_layout.addWidget(self.bpm_lbl)
+        pedal_bpm_row.addWidget(self.bpm_controls_widget, 1)
+        v.addLayout(pedal_bpm_row)
         self._refresh_bpm_label(self.bot.bpm)
+        self._update_pedal_bpm_visibility()
         self.audio_enable_check = self._tr_chk('settings.speaker_enable', v)
         self.audio_enable_check.setChecked(self.bot.audio_enabled)
         self.audio_enable_check.toggled.connect(self._on_audio_toggle)
@@ -5855,20 +6364,13 @@ class BotGUI(QtWidgets.QWidget):
         self.auto_hold_label.setMinimumWidth(40)
         auto_hold_row.addWidget(self.auto_hold_label)
         v.addLayout(auto_hold_row)
-        self.auto_play_check = self._tr_chk('audio.auto_play', v)
-        self.auto_play_check.setChecked(bool(self.bot.auto_play_no_pedal))
-        self.auto_play_check.toggled.connect(self._on_auto_play_toggled)
-        self.auto_update_check = self._tr_chk('settings.auto_update', v)
-        self.auto_update_check.setChecked(self.bot.check_updates_on_start)
-        self.auto_update_check.toggled.connect(self._on_auto_update_toggled)
         row2 = QtWidgets.QHBoxLayout()
-        u = self._tr_btn('settings.update_btn', row2); u.clicked.connect(self.gui_update_client)
-        p = self._tr_btn('settings.pedal_btn', row2); p.clicked.connect(self.open_pedal_settings)
+        u = self._tr_btn('settings.update_btn', row2)
+        u.clicked.connect(self.gui_update_client)
+        p = self._tr_btn('settings.pedal_btn', row2)
+        p.clicked.connect(self.open_pedal_settings)
         row2.addStretch()
         v.addLayout(row2)
-        self.update_progress = QtWidgets.QProgressBar()
-        self.update_progress.setVisible(False)
-        v.addWidget(self.update_progress)
         v.addStretch()
         return w
 
@@ -5923,6 +6425,7 @@ class BotGUI(QtWidgets.QWidget):
                 except Exception:
                     pass
         self.setWindowTitle(tr('app.title'))
+        self.apply_native_titlebar_theme()
         self.mode_combo.blockSignals(True)
         self.mode_combo.clear()
         self.mode_combo.addItems([tr('settings.mode1'), tr('settings.mode2')])
@@ -5986,6 +6489,136 @@ class BotGUI(QtWidgets.QWidget):
     def toggle_play(self):
         self.bot.toggle_play_smart()
         self.refresh()
+
+    def _on_freeze_toggled(self, checked):
+        self.bot.freeze_note = bool(checked)
+        self.bot._gui_update()
+
+    @staticmethod
+    def _timed_playback_event_index(song, source_offset):
+        """Map a timed-note text offset to its parsed playback event index."""
+        if not isinstance(song, str) or not song.startswith(TIMED_MARKER):
+            return 0
+
+        content = song[len(TIMED_MARKER):]
+        relative_offset = max(0, int(source_offset) - len(TIMED_MARKER))
+        selected = next(
+            (
+                match for match in MIXED_TOKEN_RE.finditer(content)
+                if match.start() >= relative_offset
+                and (match.group(3) or "").casefold() != "release"
+            ),
+            None,
+        )
+        if selected is None:
+            return 0
+
+        raw_key = selected.group(1).strip()
+        ctrl = "~" in raw_key
+        raw_key = raw_key.replace("~", "").strip()
+        if raw_key.startswith("[") and raw_key.endswith("]"):
+            raw_key = "".join(raw_key[1:-1].split())
+        keys = "".join(char for char in raw_key if char in ROBLOX_KEYS)
+        target_time = (
+            round(float(selected.group(2)) / 1000.0, 4)
+            if selected.group(2) is not None else None
+        )
+        events = parse_timed_note_text(content) or []
+
+        for event_index, event in enumerate(events):
+            if event.get("action") != "press" or event.get("key") != keys:
+                continue
+            if bool(event.get("ctrl")) != ctrl:
+                continue
+            if target_time is None or abs(float(event["time"]) - target_time) <= 0.0001:
+                return event_index
+
+        # A malformed or unusual legacy timed stream should still seek to a
+        # nearby event instead of silently restarting from the beginning.
+        if target_time is not None:
+            for event_index, event in enumerate(events):
+                if float(event["time"]) >= target_time:
+                    return event_index
+        return 0
+
+    def open_song_notes_editor(self):
+        index = self.song_list.currentRow()
+        if not 0 <= index < len(self.bot.playlist):
+            return
+        _name, content = self.bot.playlist[index]
+        dialog = SongNotesEditorDialog(content, self)
+        dialog.seek_requested.connect(
+            lambda offset: self._seek_song_note(index, offset)
+        )
+        dialog.song_saved.connect(
+            lambda updated, start_offset: self._save_edited_song(
+                index, updated, start_offset
+            )
+        )
+        dialog.exec()
+
+    def _seek_song_note(self, index, offset):
+        if not 0 <= index < len(self.bot.playlist):
+            return
+        if index != self.bot.song_index:
+            self._on_song_selected(index)
+        self.bot.playing = False
+        if self.bot.is_playback:
+            self.bot.stop_playback()
+        self.bot.release_all()
+        self.bot.note_index = max(0, min(int(offset), len(self.bot.song)))
+        self.bot.playback_start_index = self._timed_playback_event_index(
+            self.bot.song, offset
+        )
+        self.bot.progress = (
+            int(self.bot.note_index * 100 / len(self.bot.song))
+            if self.bot.song else 0
+        )
+        self.bot._reset_ctrl_state()
+        self.bot._gui_update()
+        self.refresh()
+
+    def _save_edited_song(self, index, updated, start_offset=0):
+        if not 0 <= index < len(self.bot.playlist):
+            return
+        self.bot.playing = False
+        if self.bot.is_playback:
+            self.bot.stop_playback()
+        self.bot.release_all()
+        name, old_content = self.bot.playlist[index]
+        self.bot.playlist[index] = (name, updated)
+        item = self.song_list.item(index)
+        if item is not None:
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, updated)
+        if index == self.bot.song_index:
+            self.bot.song = updated
+            self.bot.note_index = max(0, min(int(start_offset), len(updated)))
+            self.bot.playback_start_index = self._timed_playback_event_index(
+                updated, start_offset
+            )
+            self.bot.progress = (
+                int(self.bot.note_index * 100 / len(updated)) if updated else 0
+            )
+            self.bot.frozen_note_index = self.bot.note_index
+            self.bot._reset_ctrl_state()
+        if not self._save_playlist_silent():
+            self.bot.playlist[index] = (name, old_content)
+            if item is not None:
+                item.setData(QtCore.Qt.ItemDataRole.UserRole, old_content)
+            if index == self.bot.song_index:
+                self.bot.song = old_content
+                self.bot.note_index = 0
+                self.bot.progress = 0
+                self.bot.frozen_note_index = 0
+            QtWidgets.QMessageBox.warning(
+                self, tr("ui.error"), tr("playlist.save_failed")
+            )
+            self.refresh()
+            return
+        self._song_display_cache = None
+        self._song_display_last_pos = -1
+        self.refresh()
+        self.status_label.setText(tr("player.notes_saved"))
 
     def toggle_recording(self):
         if self.bot.is_recording:
@@ -6080,7 +6713,7 @@ class BotGUI(QtWidgets.QWidget):
             self._refresh_bpm_label(self.bot.bpm)
             self.speed_slider.blockSignals(True); self.speed_slider.setValue(int(self.bot.speed * 100)); self.speed_slider.blockSignals(False)
             self.speed_lbl.setText(f"{self.bot.speed:.2f}×")
-            self.transpose_spin.blockSignals(True); self.transpose_spin.setValue(self.bot.initial_transpose); self.transpose_spin.blockSignals(False)
+            self._update_pedal_bpm_visibility()
             self._update_mode_ui()
         except Exception:
             pass
@@ -6129,11 +6762,17 @@ class BotGUI(QtWidgets.QWidget):
         self.speed_lbl.setText(f"{self.bot.speed:.2f}×")
         self._debounce_save_settings()
 
-    def _on_initial_transpose_changed(self, v):
-        self.bot.initial_transpose = int(v)
-        if self.bot.current_transpose != int(v):
-            self.bot._handle_transpose(int(v))
+    def _on_play_with_pedal_toggled(self, checked):
+        self.bot.auto_play_no_pedal = not bool(checked)
+        self._update_pedal_bpm_visibility()
         self.bot.save_app_settings()
+        self.refresh()
+
+    def _update_pedal_bpm_visibility(self):
+        widget = getattr(self, "bpm_controls_widget", None)
+        checkbox = getattr(self, "play_with_pedal_check", None)
+        if widget is not None and checkbox is not None:
+            widget.setVisible(checkbox.isChecked())
 
     def _refresh_bpm_label(self, v):
         if v > 0: self.bpm_lbl.setText(f"≈ {60.0 / v:.3f}s / нота")
@@ -6244,7 +6883,10 @@ class BotGUI(QtWidgets.QWidget):
             for _name, content in self.bot.playlist
             if content.strip()
         }
-        existing_names = {name.casefold() for name, _content in self.bot.playlist}
+        existing_names = {
+            str(name).casefold() for name, _content in self.bot.playlist
+        }
+        next_name_suffixes = {}
         additions = []
         skipped = 0
 
@@ -6256,14 +6898,10 @@ class BotGUI(QtWidgets.QWidget):
                 continue
 
             base_name = str(raw_name).strip() or f"Song {len(self.bot.playlist) + len(additions) + 1}"
-            name = base_name
-            suffix = 2
-            while name.casefold() in existing_names:
-                name = f"{base_name} ({suffix})"
-                suffix += 1
-
+            name = allocate_unique_song_name(
+                base_name, existing_names, next_name_suffixes
+            )
             additions.append((name, sanitized))
-            existing_names.add(name.casefold())
             existing_contents.add(content)
 
         was_empty = not self.bot.playlist
@@ -6310,15 +6948,28 @@ class BotGUI(QtWidgets.QWidget):
         if not sanitized.strip():
             QtWidgets.QMessageBox.warning(self, tr('ui.error'), tr('recording.empty'))
             return
-        was_empty = len(self.bot.playlist) == 0
-        self.bot.playlist.append((name.strip(), sanitized))
-        item = QtWidgets.QListWidgetItem(name.strip())
-        item.setData(QtCore.Qt.ItemDataRole.UserRole, sanitized)
-        self.song_list.addItem(item)
+        existing_names = {
+            str(existing_name).casefold()
+            for existing_name, _content in self.bot.playlist
+        }
+        unique_name = allocate_unique_song_name(name.strip(), existing_names)
+        was_empty = not self.bot.playlist
+        self.bot.playlist.append((unique_name, sanitized))
         if was_empty:
             self.bot.song_index = 0
-            self.bot.song_name, self.bot.song = self.bot.playlist[0]
-            self.song_list.setCurrentRow(0)
+            self.bot.song_name = unique_name
+            self.bot.song = sanitized
+            self.bot.note_index = 0
+            self.bot.frozen_note_index = 0
+            self.bot.playback_start_index = 0
+            self.bot.progress = 0
+            self.bot._reset_ctrl_state()
+            self.bot._apply_song_profile()
+        self.local_search_input.clear()
+        self._local_playlist_search_timer.stop()
+        self.refresh_list()
+        self.song_list.setCurrentRow(len(self.bot.playlist) - 1)
+        self._save_playlist_silent()
         self.song_input.clear()
         save_draft("")
 
@@ -6329,32 +6980,73 @@ class BotGUI(QtWidgets.QWidget):
                 self, tr('songs.delete_title'),
                 tr('songs.delete_text', name=self.bot.playlist[row][0]),
                 QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No)
-            if reply == QtWidgets.QMessageBox.StandardButton.Yes:
-                self.bot.playlist.pop(row)
-                self.song_list.takeItem(row)
-                if not self.bot.playlist:
-                    self.bot.song_index = 0
-                    self.bot.song_name = ""; self.bot.song = ""
-                    self.song_display.clear()
-                else:
-                    if self.bot.song_index >= len(self.bot.playlist):
-                        self.bot.song_index = len(self.bot.playlist) - 1
-                    self.bot.song_name, self.bot.song = self.bot.playlist[self.bot.song_index]
-                    self.song_list.setCurrentRow(self.bot.song_index)
+            if reply != QtWidgets.QMessageBox.StandardButton.Yes:
+                return
+
+            previous_index = self.bot.song_index
+            removing_current = row == previous_index
+            self.bot.playlist.pop(row)
+
+            if row < previous_index:
+                self.bot.song_index = previous_index - 1
+            elif removing_current:
+                self.bot.song_index = min(row, max(0, len(self.bot.playlist) - 1))
+
+            if not self.bot.playlist:
+                self.bot.playing = False
+                if self.bot.is_playback:
+                    self.bot.stop_playback()
+                self.bot.release_all()
+                self.bot.song_index = 0
+                self.bot.song_name = ""
+                self.bot.song = ""
+                self.bot.note_index = 0
+                self.bot.playback_start_index = 0
+                self.song_display.clear()
+            elif removing_current:
+                self.bot.playing = False
+                if self.bot.is_playback:
+                    self.bot.stop_playback()
+                self.bot.release_all()
+                self.bot.song_name, self.bot.song = self.bot.playlist[self.bot.song_index]
+                self.bot.note_index = 0
+                self.bot.frozen_note_index = 0
+                self.bot.playback_start_index = 0
+                self.bot.progress = 0
+                self.bot._reset_ctrl_state()
+                self.bot._apply_song_profile()
+
+            self.refresh_list()
+            self._save_playlist_silent()
 
     def rename_song(self):
         row = self.song_list.currentRow()
         if 0 <= row < len(self.bot.playlist):
             name, content = self.bot.playlist[row]
-            new_name, ok = QtWidgets.QInputDialog.getText(self, tr('recordings.rename'), tr('songs.new_name'), text=name)
+            name = str(name or "Song")
+            new_name, ok = QtWidgets.QInputDialog.getText(
+                self, tr('recordings.rename'), tr('songs.new_name'), text=name
+            )
             if ok and new_name.strip():
-                self.bot.playlist[row] = (new_name.strip(), content)
+                existing_names = {
+                    str(existing_name or "").casefold()
+                    for index, (existing_name, _song) in enumerate(self.bot.playlist)
+                    if index != row
+                }
+                unique_name = allocate_unique_song_name(
+                    new_name.strip(), existing_names
+                )
+                self.bot.playlist[row] = (unique_name, content)
                 if row == self.bot.song_index:
-                    self.bot.song_name = new_name.strip()
+                    self.bot.song_name = unique_name
                 item = self.song_list.item(row)
                 if item:
-                    item.setText(new_name.strip())
+                    item.setText(unique_name)
                     item.setData(QtCore.Qt.ItemDataRole.UserRole, content)
+                if row < len(self._local_playlist_search_names):
+                    self._local_playlist_search_names[row] = unique_name.casefold()
+                self._apply_local_playlist_filter()
+                self._save_playlist_silent()
 
     def _save_playlist_silent(self):
         try:
@@ -6503,6 +7195,15 @@ class BotGUI(QtWidgets.QWidget):
         dialog.exec()
     
     def _add_song_to_local(self, raw_name, raw_content):
+        try:
+            original_name = str(raw_name or "")
+            clean_name = normalize_vp_sheet_title(original_name)
+            raw_content = normalize_vp_sheet_notes(
+                str(raw_content or ""), title=original_name
+            )
+            raw_name = clean_name or raw_name
+        except Exception as exc:
+            logger.warning("VP Sheets import normalization skipped: %s", exc)
         sanitized = self.bot.sanitize_song(raw_content)
         content = sanitized.strip()
         if not content:
@@ -6521,13 +7222,9 @@ class BotGUI(QtWidgets.QWidget):
 
         base_name = str(raw_name).strip() or f"Song {len(self.bot.playlist) + 1}"
         existing_names = {
-            name.casefold() for name, _song in self.bot.playlist
+            str(name or "").casefold() for name, _song in self.bot.playlist
         }
-        name = base_name
-        suffix = 2
-        while name.casefold() in existing_names:
-            name = f"{base_name} ({suffix})"
-            suffix += 1
+        name = allocate_unique_song_name(base_name, existing_names)
 
         was_empty = not self.bot.playlist
         self.bot.playlist.append((name, sanitized))
@@ -6552,10 +7249,13 @@ class BotGUI(QtWidgets.QWidget):
             )
             return False
 
+        self.local_search_input.clear()
+        self._local_playlist_search_timer.stop()
         self.refresh_list()
         self.playlist_tabs.setCurrentIndex(0)
-        if was_empty:
-            self.song_list.setCurrentRow(0)
+        # Importing a sheet should select it immediately so Play always targets
+        # the song the user has just added, not the previously selected track.
+        self.song_list.setCurrentRow(len(self.bot.playlist) - 1)
         self.refresh()
         self.status_label.setText(tr('playlist.added_to_local', name=name))
         return True
@@ -6623,7 +7323,9 @@ class BotGUI(QtWidgets.QWidget):
             )
             return
 
-        name = self.shared_song_name_input.text().strip()
+        name = normalize_vp_sheet_title(
+            self.shared_song_name_input.text().strip()
+        )
         if not name:
             name, ok = QtWidgets.QInputDialog.getText(
                 self,
@@ -6635,9 +7337,8 @@ class BotGUI(QtWidgets.QWidget):
                 return
 
         try:
-            normalized = normalize_vp_sheet_notes(content, title=name)
-            if normalized:
-                content = normalized
+            name = normalize_vp_sheet_title(name) or name
+            content = normalize_vp_sheet_notes(content, title=name)
         except Exception as exc:
             logger.warning("VP Sheets clipboard normalization skipped: %s", exc)
 
@@ -6650,7 +7351,7 @@ class BotGUI(QtWidgets.QWidget):
                 with open(PLAYLIST_FILE, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 self.bot.playlist = [
-                    (d.get('name', 'Song'),
+                    (str(d.get('name') or 'Song').strip() or 'Song',
                         self.bot.sanitize_song(d.get('content') or d.get('song', '')))
                     for d in data
                     if isinstance(d, dict)
@@ -6673,16 +7374,78 @@ class BotGUI(QtWidgets.QWidget):
     def load_playlist_dialog(self):
         self.load_playlist(); self.refresh_list()
 
+    def _queue_local_playlist_filter(self, *_args):
+        self._local_playlist_search_timer.start()
+
+    def _apply_local_playlist_filter(self):
+        if not hasattr(self, "song_list") or not hasattr(self, "local_search_input"):
+            return
+
+        visible_rows = filter_playlist_indices(
+            self._local_playlist_search_names,
+            self.local_search_input.text(),
+        )
+        was_updates_enabled = self.song_list.updatesEnabled()
+        was_signals_blocked = self.song_list.blockSignals(True)
+        current_item = self.song_list.currentItem()
+        self.song_list.setUpdatesEnabled(False)
+        try:
+            for row in range(self.song_list.count()):
+                item = self.song_list.item(row)
+                if item is not None:
+                    should_hide = row not in visible_rows
+                    if item.isHidden() != should_hide:
+                        item.setHidden(should_hide)
+
+            query_active = bool(self.local_search_input.text().strip())
+            self.song_list.setDragDropMode(
+                QtWidgets.QAbstractItemView.DragDropMode.NoDragDrop
+                if query_active
+                else QtWidgets.QAbstractItemView.DragDropMode.InternalMove
+            )
+
+            if query_active:
+                if current_item is not None and current_item.isHidden():
+                    self.song_list.setCurrentRow(-1)
+            elif 0 <= self.bot.song_index < self.song_list.count():
+                self.song_list.setCurrentRow(self.bot.song_index)
+
+            self.local_playlist_count.setText(
+                tr(
+                    "playlist.local_count",
+                    shown=len(visible_rows),
+                    total=len(self._local_playlist_search_names),
+                )
+            )
+        finally:
+            self.song_list.blockSignals(was_signals_blocked)
+            self.song_list.setUpdatesEnabled(was_updates_enabled)
+            if was_updates_enabled:
+                self.song_list.update()
+
     def refresh_list(self):
-        self.song_list.blockSignals(True)
-        self.song_list.clear()
-        for name, content in self.bot.playlist:
-            item = QtWidgets.QListWidgetItem(name)
-            item.setData(QtCore.Qt.ItemDataRole.UserRole, content)
-            self.song_list.addItem(item)
-        if self.bot.playlist:
-            self.song_list.setCurrentRow(self.bot.song_index)
-        self.song_list.blockSignals(False)
+        was_updates_enabled = self.song_list.updatesEnabled()
+        was_signals_blocked = self.song_list.blockSignals(True)
+        self.song_list.setUpdatesEnabled(False)
+        try:
+            self.song_list.clear()
+            names = [str(name) for name, _content in self.bot.playlist]
+            self._local_playlist_search_names = [
+                name.casefold() for name in names
+            ]
+            self.song_list.addItems(names)
+            for row, (_name, content) in enumerate(self.bot.playlist):
+                self.song_list.item(row).setData(
+                    QtCore.Qt.ItemDataRole.UserRole, content
+                )
+            if 0 <= self.bot.song_index < len(self.bot.playlist):
+                self.song_list.setCurrentRow(self.bot.song_index)
+        finally:
+            self.song_list.blockSignals(was_signals_blocked)
+            self.song_list.setUpdatesEnabled(was_updates_enabled)
+            if was_updates_enabled:
+                self.song_list.update()
+        self._apply_local_playlist_filter()
 
     def _on_song_selected(self, row):
         if row < 0 or row >= len(self.bot.playlist):
@@ -6698,6 +7461,7 @@ class BotGUI(QtWidgets.QWidget):
         self.bot.note_index = 0
         self.bot.frozen_note_index = 0
         self.bot.progress = 0
+        self.bot.playback_start_index = 0
         self.bot._reset_ctrl_state()
         self.bot._apply_song_profile()
         if self.bot.current_transpose != self.bot.initial_transpose:
@@ -6708,25 +7472,52 @@ class BotGUI(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, self._rebuild_playlist_from_list)
 
     def _rebuild_playlist_from_list(self):
-        self.song_list.blockSignals(True)
-        new_playlist = []
-        for i in range(self.song_list.count()):
-            item = self.song_list.item(i)
-            content = item.data(QtCore.Qt.ItemDataRole.UserRole) or ""
-            new_playlist.append((item.text(), content))
-        current_name = self.bot.song_name
-        self.bot.playlist = new_playlist
-        self.bot.song_index = 0
-        for i, (name, _) in enumerate(self.bot.playlist):
-            if name == current_name:
-                self.bot.song_index = i
-                break
-        if self.bot.playlist:
-            self.bot.song_name, self.bot.song = self.bot.playlist[self.bot.song_index]
-        else:
-            self.bot.song_name = ""; self.bot.song = ""
-        self.song_list.setCurrentRow(self.bot.song_index)
-        self.song_list.blockSignals(False)
+        was_updates_enabled = self.song_list.updatesEnabled()
+        was_signals_blocked = self.song_list.blockSignals(True)
+        self.song_list.setUpdatesEnabled(False)
+        old_index = self.bot.song_index
+        current_song = (self.bot.song_name, self.bot.song)
+        try:
+            new_playlist = []
+            for row in range(self.song_list.count()):
+                item = self.song_list.item(row)
+                content = item.data(QtCore.Qt.ItemDataRole.UserRole) or ""
+                new_playlist.append((item.text(), content))
+
+            matching_rows = [
+                row for row, song in enumerate(new_playlist)
+                if song == current_song
+            ]
+            if matching_rows:
+                selected_index = min(
+                    matching_rows,
+                    key=lambda row: abs(row - old_index),
+                )
+            else:
+                selected_index = min(old_index, max(0, len(new_playlist) - 1))
+
+            self.bot.playlist = new_playlist
+            self.bot.song_index = selected_index
+            if new_playlist:
+                self.bot.song_name, self.bot.song = new_playlist[selected_index]
+            else:
+                self.bot.song_index = 0
+                self.bot.song_name = ""
+                self.bot.song = ""
+
+            self._local_playlist_search_names = [
+                name.casefold() for name, _content in new_playlist
+            ]
+            if new_playlist:
+                self.song_list.setCurrentRow(selected_index)
+        finally:
+            self.song_list.blockSignals(was_signals_blocked)
+            self.song_list.setUpdatesEnabled(was_updates_enabled)
+            if was_updates_enabled:
+                self.song_list.update()
+
+        self._save_playlist_silent()
+        self._apply_local_playlist_filter()
 
     def refresh(self):
         song_is_timed = bool(self.bot.song) and self.bot.song.startswith(TIMED_MARKER)
@@ -6772,6 +7563,10 @@ class BotGUI(QtWidgets.QWidget):
             self.pause_btn.setText("▶ " + tr('player.btn_resume_playback'))
         else:
             self.pause_btn.setText("⏸ " + tr('player.btn_pause_playback'))
+        self.freeze_btn.blockSignals(True)
+        self.freeze_btn.setChecked(bool(self.bot.freeze_note))
+        self.freeze_btn.setText("❄ FROZEN" if self.bot.freeze_note else "❄ F6")
+        self.freeze_btn.blockSignals(False)
         if self.bot.is_recording and not self._last_recording:
             self._start_record_pulse()
         elif not self.bot.is_recording and self._last_recording:
@@ -6980,8 +7775,6 @@ class BotGUI(QtWidgets.QWidget):
 
         self._update_in_progress = True
         self._update_automatic = bool(automatic)
-        self.update_progress.setVisible(True)
-        self.update_progress.setValue(0)
 
         thread = QtCore.QThread(self)
         worker = _ReleaseCatalogWorker()
@@ -7064,12 +7857,28 @@ class BotGUI(QtWidgets.QWidget):
         self._start_update_download(release, flavor)
 
     def _start_update_download(self, release, flavor):
-        self.update_progress.setValue(0)
+        self._update_pause_event = threading.Event()
+        self._update_pause_event.set()
+        self._update_cancel_event = threading.Event()
+        edition = tr("update.full") if flavor == "full" else tr("update.lite")
+        self._update_dialog = UpdateProgressDialog(
+            release.get("version", CURRENT_VERSION), edition, self
+        )
+        self.update_progress = self._update_dialog.progress_bar
+        self._update_dialog.pause_requested.connect(self.toggle_update_pause)
+        self._update_dialog.cancel_requested.connect(self.cancel_update_download)
+        self._update_dialog.show()
+
         thread = QtCore.QThread(self)
-        worker = _UpdateDownloadWorker(release, flavor)
+        worker = _UpdateDownloadWorker(
+            release,
+            flavor,
+            pause_event=self._update_pause_event,
+            cancel_event=self._update_cancel_event,
+        )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
-        worker.progress.connect(self.update_progress.setValue)
+        worker.progress.connect(self._update_dialog.set_progress)
         worker.completed.connect(self._on_update_download_completed)
         worker.completed.connect(thread.quit)
         worker.completed.connect(worker.deleteLater)
@@ -7081,6 +7890,26 @@ class BotGUI(QtWidgets.QWidget):
         self._update_download_worker = worker
         thread.start()
 
+    def toggle_update_pause(self):
+        pause_event = self._update_pause_event
+        if pause_event is None or self._update_cancel_event is None:
+            return
+        if pause_event.is_set():
+            pause_event.clear()
+            paused = True
+        else:
+            pause_event.set()
+            paused = False
+        if self._update_dialog is not None:
+            self._update_dialog.set_paused(paused)
+
+    def cancel_update_download(self):
+        cancel_event = self._update_cancel_event
+        if cancel_event is not None:
+            cancel_event.set()
+        if self._update_dialog is not None:
+            self._update_dialog.set_cancelling()
+
     def _on_update_download_completed(
         self,
         success,
@@ -7089,8 +7918,12 @@ class BotGUI(QtWidgets.QWidget):
         error,
     ):
         self._update_in_progress = False
-        self.update_progress.setVisible(False)
+        self._close_update_progress_dialog()
         if not success:
+            if str(error) == "__cancelled__":
+                logger.info("AstraKeys update was cancelled by the user.")
+                self._finish_update()
+                return
             logger.error("AstraKeys update failed: %s", error)
             self.show_message_box(tr("update.error"), str(error))
             return
@@ -7109,9 +7942,16 @@ class BotGUI(QtWidgets.QWidget):
                 pass
             self.show_message_box(tr("update.error"), str(exc))
 
+    def _close_update_progress_dialog(self):
+        dialog = self._update_dialog
+        self._update_dialog = None
+        self.update_progress = None
+        if dialog is not None:
+            dialog.allow_close()
+
     def _finish_update(self, message="", show_message=False):
         self._update_in_progress = False
-        self.update_progress.setVisible(False)
+        self._close_update_progress_dialog()
         if message and show_message:
             self.show_message_box(tr("settings.update_btn"), message)
 

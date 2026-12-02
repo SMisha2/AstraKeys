@@ -8,6 +8,7 @@ from astrakeys_core.converter import (
     TOK_MAIN,
     ConversionOptions,
     build_layout,
+    convert_midi_file,
     convert_notes,
     fold_pitch,
     midi_to_name,
@@ -15,6 +16,11 @@ from astrakeys_core.converter import (
     read_midi,
     render_tokens,
     trim_chord,
+)
+from astrakeys_core.notes import (
+    is_timed_note_text,
+    parse_timed_note_text,
+    sanitize_note_text,
 )
 
 
@@ -195,3 +201,252 @@ def test_conversion_rejects_notes_filtered_out_by_options():
             [(0.0, 0.01, 60, 10)],
             ConversionOptions(min_velocity=100),
         )
+
+
+
+def test_exact_timing_mode_preserves_note_starts_and_individual_durations():
+    notes = [
+        (10.0, 10.25, 60, 100),
+        (10.0, 10.50, 64, 90),
+        (10.125, 10.20, 67, 80),
+    ]
+    result = convert_notes(
+        notes,
+        ConversionOptions(timing_mode="exact", chord_window_ms=30),
+    )
+
+    assert is_timed_note_text(result.text)
+    events = parse_timed_note_text(result.text)
+    assert events is not None
+    by_key_action = {
+        (event["key"], event["action"]): event["time"]
+        for event in events
+    }
+    assert by_key_action[("t", "press")] == pytest.approx(0.0)
+    assert by_key_action[("u", "press")] == pytest.approx(0.0)
+    assert by_key_action[("o", "press")] == pytest.approx(0.125)
+    assert by_key_action[("t", "release")] == pytest.approx(0.25)
+    assert by_key_action[("u", "release")] == pytest.approx(0.5)
+    assert by_key_action[("o", "release")] == pytest.approx(0.2)
+    assert "длительности сохранены" in result.stats
+
+
+def test_single_note_exact_timing_is_recognized_as_timed_notation():
+    result = convert_notes(
+        [(4.0, 4.4, 60, 100)],
+        ConversionOptions(timing_mode="exact"),
+    )
+
+    assert len(parse_timed_note_text(result.text)) == 2
+    assert sanitize_note_text(result.text).startswith("\x03TIMED\x03")
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"bpm": float("nan")},
+        {"bpm": float("inf")},
+        {"chord_window_ms": float("nan")},
+        {"min_duration_ms": float("inf")},
+    ],
+)
+def test_conversion_options_reject_non_finite_values(kwargs):
+    with pytest.raises(ValueError, match="конечным"):
+        ConversionOptions(**kwargs).validate()
+
+
+def test_conversion_rejects_non_finite_note_times():
+    with pytest.raises(ValueError, match="бесконечное или неопределённое"):
+        convert_notes([(float("nan"), 1.0, 60, 100)])
+
+
+def test_conversion_rejects_negative_note_duration():
+    with pytest.raises(ValueError, match="окончания"):
+        convert_notes([(1.0, 0.5, 60, 100)])
+
+
+def test_conversion_rejects_invalid_timing_mode():
+    with pytest.raises(ValueError, match="режим сохранения таймингов"):
+        ConversionOptions(timing_mode="guess").validate()
+
+
+
+def test_exact_timing_mode_closes_overlapping_repeated_pitch_before_repress():
+    result = convert_notes(
+        [
+            (0.0, 0.5, 60, 100),
+            (0.25, 0.75, 60, 100),
+        ],
+        ConversionOptions(timing_mode="exact"),
+    )
+
+    events = parse_timed_note_text(result.text)
+    assert events is not None
+    assert [(event["time"], event["action"]) for event in events] == [
+        (0.0, "press"),
+        (0.25, "release"),
+        (0.25, "press"),
+        (0.75, "release"),
+    ]
+
+
+
+def test_exact_mode_skips_quantization_phase_search(monkeypatch):
+    from astrakeys_core import converter
+
+    def unexpected_quantize(*_args, **_kwargs):
+        raise AssertionError("exact timing must not run grid quantization")
+
+    monkeypatch.setattr(converter, "quantize", unexpected_quantize)
+    result = convert_notes(
+        [(0.0, 0.3, 60, 100), (0.25, 0.5, 64, 100)],
+        ConversionOptions(timing_mode="exact"),
+    )
+
+    assert result.text
+    assert result.slots == {}
+
+
+
+def test_midi_sustain_pedal_extends_note_until_pedal_up(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", channel=0, control=64, value=127, time=0),
+        mido.Message("note_on", channel=0, note=60, velocity=100, time=0),
+        mido.Message("note_off", channel=0, note=60, velocity=0, time=240),
+        mido.Message("control_change", channel=0, control=64, value=0, time=240),
+    ])
+    path = tmp_path / "sustain.mid"
+    midi.save(path)
+
+    legacy = read_midi(path)
+    sustained = read_midi(path, respect_sustain=True)
+
+    assert legacy[0][1] == pytest.approx(0.25)
+    assert sustained[0][1] == pytest.approx(0.5)
+    assert sustained[0][0] == pytest.approx(0.0)
+
+
+def test_midi_sustain_is_independent_per_channel(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", channel=0, control=64, value=127, time=0),
+        mido.Message("note_on", channel=0, note=60, velocity=100, time=0),
+        mido.Message("note_on", channel=1, note=64, velocity=100, time=0),
+        mido.Message("note_off", channel=0, note=60, velocity=0, time=240),
+        mido.Message("note_off", channel=1, note=64, velocity=0, time=0),
+        mido.Message("control_change", channel=0, control=64, value=0, time=240),
+    ])
+    path = tmp_path / "sustain-channels.mid"
+    midi.save(path)
+
+    notes = read_midi(path, respect_sustain=True)
+    by_pitch = {pitch: (start, end) for start, end, pitch, _velocity in notes}
+
+    assert by_pitch[60][1] == pytest.approx(0.5)
+    assert by_pitch[64][1] == pytest.approx(0.25)
+
+
+def test_midi_sustain_held_at_end_closes_at_file_end(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", channel=0, control=64, value=127, time=0),
+        mido.Message("note_on", channel=0, note=60, velocity=100, time=0),
+        mido.Message("note_off", channel=0, note=60, velocity=0, time=240),
+        mido.MetaMessage("end_of_track", time=240),
+    ])
+    path = tmp_path / "sustain-ended.mid"
+    midi.save(path)
+
+    notes = read_midi(path, respect_sustain=True)
+
+    assert notes[0][1] == pytest.approx(0.5)
+
+
+def test_convert_midi_file_uses_sustain_option(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", control=64, value=127, time=0),
+        mido.Message("note_on", note=60, velocity=100, time=0),
+        mido.Message("note_off", note=60, velocity=0, time=240),
+        mido.Message("control_change", control=64, value=0, time=240),
+    ])
+    path = tmp_path / "convert-sustain.mid"
+    midi.save(path)
+
+    result = convert_midi_file(
+        path,
+        ConversionOptions(timing_mode="exact", respect_sustain=True),
+    )
+    events = parse_timed_note_text(result.text)
+    assert events is not None
+    assert max(event["time"] for event in events) == pytest.approx(0.5)
+
+
+
+def test_all_notes_off_respects_held_sustain_pedal(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", control=64, value=127, time=0),
+        mido.Message("note_on", note=60, velocity=100, time=0),
+        mido.Message("control_change", control=123, value=0, time=240),
+        mido.Message("control_change", control=64, value=0, time=240),
+    ])
+    path = tmp_path / "all-notes-off-sustain.mid"
+    midi.save(path)
+
+    legacy = read_midi(path)
+    sustained = read_midi(path, respect_sustain=True)
+
+    assert legacy[0][1] == pytest.approx(0.25)
+    assert sustained[0][1] == pytest.approx(0.5)
+
+
+def test_all_sound_off_closes_sustained_notes_immediately(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", control=64, value=127, time=0),
+        mido.Message("note_on", note=60, velocity=100, time=0),
+        mido.Message("note_off", note=60, velocity=0, time=240),
+        mido.Message("control_change", control=120, value=0, time=240),
+        mido.Message("control_change", control=64, value=0, time=240),
+    ])
+    path = tmp_path / "all-sound-off.mid"
+    midi.save(path)
+
+    notes = read_midi(path, respect_sustain=True)
+
+    assert len(notes) == 1
+    assert notes[0][1] == pytest.approx(0.5)
+
+
+def test_reset_all_controllers_releases_sustain_held_notes(tmp_path: Path):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    midi.tracks.append(track)
+    track.extend([
+        mido.Message("control_change", control=64, value=127, time=0),
+        mido.Message("note_on", note=60, velocity=100, time=0),
+        mido.Message("note_off", note=60, velocity=0, time=240),
+        mido.Message("control_change", control=121, value=0, time=240),
+        mido.Message("control_change", control=64, value=0, time=240),
+    ])
+    path = tmp_path / "reset-controllers.mid"
+    midi.save(path)
+
+    notes = read_midi(path, respect_sustain=True)
+
+    assert len(notes) == 1
+    assert notes[0][1] == pytest.approx(0.5)

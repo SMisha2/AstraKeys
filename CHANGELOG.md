@@ -7,6 +7,32 @@
 
 ## Unreleased
 
+- Normalize blank or missing legacy playlist titles so search, rename and duplicate-name handling remain safe.
+
+- Keep local search results synchronized after manual add, VP Sheets import, delete and rename; preserve the selected song when deleting or reordering, stop playback when deleting the active song, and persist drag order.
+
+- Add debounced, case-insensitive local playlist title search with a live shown/total count; pause drag reordering while the list is filtered.
+
+- Speed up large playlist imports by allocating duplicate titles incrementally and batching the playlist widget refresh.
+
+- Handle MIDI All Notes Off, All Sound Off and Reset All Controllers so sustained notes close at the correct event time.
+
+- Harden EXE updates: validate the release asset size, cap downloads, and remove partial files after failed or cancelled transfers.
+
+- Add an optional exact-time MIDI conversion mode that preserves individual note starts and releases without running grid quantization.
+- Add optional MIDI sustain-pedal (CC64) handling; keep legacy note-off behavior as the default and respect pedal events in audio-transcription MIDI output.
+- Verify the ByteDance piano checkpoint against its pinned SHA-256 digest and exact file size before use; cache successful verification for the current process.
+- Fix timed-note editor navigation so the note list excludes release events and playback can start directly at the selected note.
+- Use monotonic clocks for recording and playback timing, and scope Ctrl to the note-on event during timed playback.
+- Add regression tests for exact MIDI timing, overlapping repeated notes, sustain-pedal behavior, checkpoint integrity and timed-note seeking.
+
+- Repair VP Sheets imports when song titles contain transpose prefixes or partial Markdown emphasis; clean the playlist title and move transpose into the note stream.
+- Prefer actual sheet/editor/API data over selected page text so a song heading is not imported as a sequence of playable keys.
+- Add a direct search bar and focused title search to the embedded VP Sheets browser, while keeping an external-browser fallback.
+- Add a note editor with a clickable note list for choosing the playback start position.
+- Add a themed, pausable and cancellable update progress window with checksum verification.
+- Match the native Windows title bar to the selected application theme.
+- Show F6 freeze and play-with-mistakes controls in Lite; streamline pedal/BPM controls, remove Initial Transpose and remove the Check Updates option.
 - Add separate AstraKeys Full and Lite Windows executables. Lite excludes Qt WebEngine and uses a simpler game-focused interface.
 - Keep local playlists, playback, speed and transpose controls, pedal/auto-play settings, the app-following notes overlay, external VP Sheets import and automatic updates in Lite.
 - Keep advanced recording, recording history, MIDI tools, the converter and the shared community catalogue in Full.

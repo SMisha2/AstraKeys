@@ -265,3 +265,160 @@ def test_midi_export_preserves_ctrl_pitch_offset_for_each_recorded_note():
         (55, 0.0, 0.1, 100),
     ]
 
+
+
+
+def test_updater_download_uses_release_size_when_content_length_is_missing(
+    tmp_path, monkeypatch
+):
+    import AstraKeys
+
+    class Response:
+        def __init__(self):
+            self.headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, chunk_size):
+            assert chunk_size == 65536
+            yield b"1234"
+            yield b"5678"
+
+    monkeypatch.setattr(
+        AstraKeys.requests, "get", lambda *_args, **_kwargs: Response()
+    )
+    target = tmp_path / "update.exe"
+    progress = []
+
+    success, error = AstraKeys.download_asset_to_file(
+        "https://example.invalid/update.exe",
+        str(target),
+        progress_callback=progress.append,
+        expected_size=8,
+        max_retries=1,
+    )
+
+    assert success
+    assert error is None
+    assert target.read_bytes() == b"12345678"
+    assert progress[-1] == 100
+
+
+def test_updater_download_rejects_truncated_file_without_content_length(
+    tmp_path, monkeypatch
+):
+    import AstraKeys
+
+    class Response:
+        def __init__(self):
+            self.headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, _chunk_size):
+            yield b"1234"
+
+    monkeypatch.setattr(
+        AstraKeys.requests, "get", lambda *_args, **_kwargs: Response()
+    )
+    target = tmp_path / "partial.exe"
+
+    success, error = AstraKeys.download_asset_to_file(
+        "https://example.invalid/update.exe",
+        str(target),
+        expected_size=8,
+        max_retries=1,
+    )
+
+    assert not success
+    assert "expected 8" in error
+    assert not target.exists()
+
+
+def test_updater_download_rejects_oversized_file_and_removes_partial(
+    tmp_path, monkeypatch
+):
+    import AstraKeys
+
+    class Response:
+        def __init__(self):
+            self.headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, _chunk_size):
+            yield b"123456789"
+
+    monkeypatch.setattr(
+        AstraKeys.requests, "get", lambda *_args, **_kwargs: Response()
+    )
+    target = tmp_path / "oversized.exe"
+
+    success, error = AstraKeys.download_asset_to_file(
+        "https://example.invalid/update.exe",
+        str(target),
+        expected_size=8,
+        max_retries=1,
+    )
+
+    assert not success
+    assert "exceeds" in error
+    assert not target.exists()
+
+
+
+def test_updater_download_rejects_zero_content_length(tmp_path, monkeypatch):
+    import AstraKeys
+
+    class Response:
+        def __init__(self):
+            self.headers = {"content-length": "0"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, _chunk_size):
+            yield from ()
+
+    monkeypatch.setattr(
+        AstraKeys.requests, "get", lambda *_args, **_kwargs: Response()
+    )
+    target = tmp_path / "empty.exe"
+
+    success, error = AstraKeys.download_asset_to_file(
+        "https://example.invalid/update.exe",
+        str(target),
+        expected_size=None,
+        max_retries=1,
+    )
+
+    assert not success
+    assert "Content-Length" in error
+    assert not target.exists()
