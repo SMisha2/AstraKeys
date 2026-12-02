@@ -755,6 +755,14 @@ LANGUAGES = {
         'player.notes_saved': 'Изменения нот сохранены',
         'vp_browser.search_placeholder': 'Поиск в VP Sheets…',
         'vp_browser.search': 'Найти',
+        'update.progress_title': 'Обновление AstraKeys',
+        'update.progress_heading': 'Загружаю {version} · {edition}',
+        'update.progress_downloading': 'Загрузка файла обновления…',
+        'update.progress_verifying': 'Проверяю контрольную сумму и целостность файла…',
+        'update.progress_paused': 'Загрузка приостановлена',
+        'update.progress_cancelling': 'Отменяю загрузку…',
+        'update.pause': 'Пауза',
+        'update.resume': 'Продолжить',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Подобрать транспоз под диапазон',
         'audio.auto_play': 'Играть без педали', 'audio.auto_hold': 'Авто-удержание, мс',
@@ -943,6 +951,14 @@ LANGUAGES = {
         'player.notes_saved': 'Note changes saved',
         'vp_browser.search_placeholder': 'Search VP Sheets…',
         'vp_browser.search': 'Search',
+        'update.progress_title': 'AstraKeys update',
+        'update.progress_heading': 'Downloading {version} · {edition}',
+        'update.progress_downloading': 'Downloading update file…',
+        'update.progress_verifying': 'Verifying checksum and file integrity…',
+        'update.progress_paused': 'Download paused',
+        'update.progress_cancelling': 'Cancelling download…',
+        'update.pause': 'Pause',
+        'update.resume': 'Resume',
         'settings.auto_transpose': 'Auto-transpose',
         'settings.auto_transpose_hint': 'Fit to range',
         'audio.auto_play': 'Play without pedal', 'audio.auto_hold': 'Auto-hold, ms',
@@ -1128,6 +1144,14 @@ LANGUAGES = {
         'player.notes_saved': 'Зміни нот збережено',
         'vp_browser.search_placeholder': 'Пошук у VP Sheets…',
         'vp_browser.search': 'Знайти',
+        'update.progress_title': 'Оновлення AstraKeys',
+        'update.progress_heading': 'Завантажую {version} · {edition}',
+        'update.progress_downloading': 'Завантаження файлу оновлення…',
+        'update.progress_verifying': 'Перевіряю контрольну суму й цілісність файлу…',
+        'update.progress_paused': 'Завантаження призупинено',
+        'update.progress_cancelling': 'Скасовую завантаження…',
+        'update.pause': 'Пауза',
+        'update.resume': 'Продовжити',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Підібрати під діапазон',
         'audio.auto_play': 'Грати без педалі', 'audio.auto_hold': 'Авто-утримання, мс',
@@ -1334,9 +1358,28 @@ def fetch_release_catalog():
     return parse_release_catalog(response.json())
 
 
-def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, max_retries=3):
+def _wait_for_update_resume(pause_event=None, cancel_event=None):
+    """Wait for an updater pause to clear; return False when cancelled."""
+    while pause_event is not None and not pause_event.is_set():
+        if cancel_event is not None and cancel_event.is_set():
+            return False
+        time.sleep(0.1)
+    return cancel_event is None or not cancel_event.is_set()
+
+
+def download_asset_to_file(
+    url,
+    dest,
+    progress_callback=None,
+    chunk_size=65536,
+    max_retries=3,
+    pause_event=None,
+    cancel_event=None,
+):
     for attempt in range(max_retries):
         try:
+            if not _wait_for_update_resume(pause_event, cancel_event):
+                return False, "__cancelled__"
             with requests.get(url, stream=True, timeout=30) as r:
                 r.raise_for_status()
                 total = r.headers.get("content-length")
@@ -1344,11 +1387,15 @@ def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, 
                 written = 0
                 with open(dest, "wb") as f:
                     for chunk in r.iter_content(chunk_size):
+                        if not _wait_for_update_resume(pause_event, cancel_event):
+                            return False, "__cancelled__"
                         if chunk:
                             f.write(chunk)
                             written += len(chunk)
                             if progress_callback and total:
                                 progress_callback(int(written * 100 // total))
+                if cancel_event is not None and cancel_event.is_set():
+                    return False, "__cancelled__"
                 if total is None or os.path.getsize(dest) == total:
                     if progress_callback:
                         progress_callback(100)
@@ -1362,6 +1409,8 @@ def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, 
                     continue
                 return False, "Size mismatch"
         except Exception as e:
+            if cancel_event is not None and cancel_event.is_set():
+                return False, "__cancelled__"
             if attempt < max_retries - 1:
                 time.sleep(2)
                 try:
@@ -1374,10 +1423,15 @@ def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, 
     return False, "Retries exceeded"
 
 
-def sha256_file(path):
+def sha256_file(path, pause_event=None, cancel_event=None):
     digest = hashlib.sha256()
     with open(path, "rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+        while True:
+            if not _wait_for_update_resume(pause_event, cancel_event):
+                raise RuntimeError("__cancelled__")
+            chunk = source.read(1024 * 1024)
+            if not chunk:
+                break
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -4922,10 +4976,14 @@ class _UpdateDownloadWorker(QtCore.QObject):
     progress = QtCore.pyqtSignal(int)
     completed = QtCore.pyqtSignal(bool, str, str, str)
 
-    def __init__(self, release, flavor):
+    def __init__(self, release, flavor, pause_event=None, cancel_event=None):
         super().__init__()
         self.release = release
         self.flavor = flavor
+        self.pause_event = pause_event or threading.Event()
+        if pause_event is None:
+            self.pause_event.set()
+        self.cancel_event = cancel_event or threading.Event()
 
     @QtCore.pyqtSlot()
     def run(self):
@@ -4946,10 +5004,15 @@ class _UpdateDownloadWorker(QtCore.QObject):
                 variant["url"],
                 temporary_path,
                 progress_callback=report_progress,
+                pause_event=self.pause_event,
+                cancel_event=self.cancel_event,
             )
             if not ok:
                 raise RuntimeError(error or "Could not download the update.")
+            if not _wait_for_update_resume(self.pause_event, self.cancel_event):
+                raise RuntimeError("__cancelled__")
 
+            self.progress.emit(96)
             checksum_response = requests.get(
                 variant["checksum_url"],
                 timeout=20,
@@ -4960,7 +5023,11 @@ class _UpdateDownloadWorker(QtCore.QObject):
                 checksum_response.text,
                 filename,
             )
-            actual_digest = sha256_file(temporary_path)
+            actual_digest = sha256_file(
+                temporary_path,
+                pause_event=self.pause_event,
+                cancel_event=self.cancel_event,
+            )
             if actual_digest != expected_digest:
                 raise RuntimeError(
                     "The downloaded update failed SHA-256 verification."
@@ -4974,6 +5041,8 @@ class _UpdateDownloadWorker(QtCore.QObject):
                         "The GitHub asset digest does not match the downloaded file."
                     )
 
+            if self.cancel_event.is_set():
+                raise RuntimeError("__cancelled__")
             self.progress.emit(100)
             self.completed.emit(True, temporary_path, filename, "")
         except Exception as exc:  # noqa: BLE001 - report the failure to the UI
@@ -5294,6 +5363,88 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         buttons.addWidget(add_button)
         layout.addLayout(buttons)
         preview.exec()
+
+
+class UpdateProgressDialog(QtWidgets.QDialog):
+    pause_requested = QtCore.pyqtSignal()
+    cancel_requested = QtCore.pyqtSignal()
+
+    def __init__(self, version, edition, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("update.progress_title"))
+        self.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
+        self.setMinimumWidth(440)
+        self._allow_close = False
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(12)
+
+        self.heading = QtWidgets.QLabel(
+            tr("update.progress_heading", version=version, edition=edition)
+        )
+        self.heading.setWordWrap(True)
+        self.heading.setObjectName("section_label")
+        layout.addWidget(self.heading)
+
+        self.status = QtWidgets.QLabel(tr("update.progress_downloading"))
+        self.status.setWordWrap(True)
+        self.status.setObjectName("status_normal")
+        layout.addWidget(self.status)
+
+        self.progress_bar = QtWidgets.QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(12)
+        layout.addWidget(self.progress_bar)
+
+        self.percent_label = QtWidgets.QLabel("0%")
+        self.percent_label.setObjectName("status_accent")
+        self.percent_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self.percent_label)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch()
+        self.pause_button = QtWidgets.QPushButton(tr("update.pause"))
+        self.pause_button.clicked.connect(self.pause_requested.emit)
+        buttons.addWidget(self.pause_button)
+        self.cancel_button = QtWidgets.QPushButton(tr("ui.cancel"))
+        self.cancel_button.clicked.connect(self.cancel_requested.emit)
+        buttons.addWidget(self.cancel_button)
+        layout.addLayout(buttons)
+
+    def set_progress(self, value):
+        value = max(0, min(100, int(value)))
+        self.progress_bar.setValue(value)
+        self.percent_label.setText(f"{value}%")
+        if value >= 96:
+            self.status.setText(tr("update.progress_verifying"))
+
+    def set_paused(self, paused):
+        self.pause_button.setText(
+            tr("update.resume") if paused else tr("update.pause")
+        )
+        self.status.setText(
+            tr("update.progress_paused")
+            if paused else tr("update.progress_downloading")
+        )
+
+    def set_cancelling(self):
+        self.pause_button.setEnabled(False)
+        self.cancel_button.setEnabled(False)
+        self.status.setText(tr("update.progress_cancelling"))
+
+    def allow_close(self):
+        self._allow_close = True
+        self.close()
+
+    def closeEvent(self, event):
+        if not self._allow_close:
+            self.cancel_requested.emit()
+            event.ignore()
+            return
+        super().closeEvent(event)
 
 
 class SongNotesEditorDialog(QtWidgets.QDialog):
@@ -7272,8 +7423,6 @@ class BotGUI(QtWidgets.QWidget):
 
         self._update_in_progress = True
         self._update_automatic = bool(automatic)
-        self.update_progress.setVisible(True)
-        self.update_progress.setValue(0)
 
         thread = QtCore.QThread(self)
         worker = _ReleaseCatalogWorker()
@@ -7356,12 +7505,28 @@ class BotGUI(QtWidgets.QWidget):
         self._start_update_download(release, flavor)
 
     def _start_update_download(self, release, flavor):
-        self.update_progress.setValue(0)
+        self._update_pause_event = threading.Event()
+        self._update_pause_event.set()
+        self._update_cancel_event = threading.Event()
+        edition = tr("update.full") if flavor == "full" else tr("update.lite")
+        self._update_dialog = UpdateProgressDialog(
+            release.get("version", CURRENT_VERSION), edition, self
+        )
+        self.update_progress = self._update_dialog.progress_bar
+        self._update_dialog.pause_requested.connect(self.toggle_update_pause)
+        self._update_dialog.cancel_requested.connect(self.cancel_update_download)
+        self._update_dialog.show()
+
         thread = QtCore.QThread(self)
-        worker = _UpdateDownloadWorker(release, flavor)
+        worker = _UpdateDownloadWorker(
+            release,
+            flavor,
+            pause_event=self._update_pause_event,
+            cancel_event=self._update_cancel_event,
+        )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
-        worker.progress.connect(self.update_progress.setValue)
+        worker.progress.connect(self._update_dialog.set_progress)
         worker.completed.connect(self._on_update_download_completed)
         worker.completed.connect(thread.quit)
         worker.completed.connect(worker.deleteLater)
@@ -7373,6 +7538,26 @@ class BotGUI(QtWidgets.QWidget):
         self._update_download_worker = worker
         thread.start()
 
+    def toggle_update_pause(self):
+        pause_event = self._update_pause_event
+        if pause_event is None or self._update_cancel_event is None:
+            return
+        if pause_event.is_set():
+            pause_event.clear()
+            paused = True
+        else:
+            pause_event.set()
+            paused = False
+        if self._update_dialog is not None:
+            self._update_dialog.set_paused(paused)
+
+    def cancel_update_download(self):
+        cancel_event = self._update_cancel_event
+        if cancel_event is not None:
+            cancel_event.set()
+        if self._update_dialog is not None:
+            self._update_dialog.set_cancelling()
+
     def _on_update_download_completed(
         self,
         success,
@@ -7381,8 +7566,12 @@ class BotGUI(QtWidgets.QWidget):
         error,
     ):
         self._update_in_progress = False
-        self.update_progress.setVisible(False)
+        self._close_update_progress_dialog()
         if not success:
+            if str(error) == "__cancelled__":
+                logger.info("AstraKeys update was cancelled by the user.")
+                self._finish_update()
+                return
             logger.error("AstraKeys update failed: %s", error)
             self.show_message_box(tr("update.error"), str(error))
             return
@@ -7401,9 +7590,16 @@ class BotGUI(QtWidgets.QWidget):
                 pass
             self.show_message_box(tr("update.error"), str(exc))
 
+    def _close_update_progress_dialog(self):
+        dialog = self._update_dialog
+        self._update_dialog = None
+        self.update_progress = None
+        if dialog is not None:
+            dialog.allow_close()
+
     def _finish_update(self, message="", show_message=False):
         self._update_in_progress = False
-        self.update_progress.setVisible(False)
+        self._close_update_progress_dialog()
         if message and show_message:
             self.show_message_box(tr("settings.update_btn"), message)
 
