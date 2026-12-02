@@ -52,7 +52,9 @@ _SCRIPT_STYLE_RE = re.compile(
 )
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _TRANSPOSE_TEXT_RE = re.compile(
-    r"\btrans(?:pose)?\.?\s*(?:by\s*)?[:=]?\s*([+-]?\s*\d+)\b",
+    r"\b\w*trans\w*\b"
+    r"(?:\s+(?:by|amount|shift|value|semitones|is))?"
+    r"[\s:：=,;|(){}\[\].]{0,24}([+-]?\s*\d+)\b",
     re.IGNORECASE,
 )
 _TRANSPOSE_DISPLAY_RE = re.compile(r"\*?[⟨〈<]\s*([+-]?\s*\d+)\s*[⟩〉>]\*?")
@@ -218,7 +220,7 @@ def _normalize_notes(
             transpose_values.append(parsed)
         return " "
 
-    raw = _TRANSPOSE_TEXT_RE.sub(remove_transpose_text, raw)
+    raw = _TRANSPOSE_TEXT_RE.sub(remove_transpose_text, raw.replace("−", "-"))
 
     def convert_display_marker(match: re.Match[str]) -> str:
         parsed = _safe_transpose(match.group(1).replace(" ", ""))
