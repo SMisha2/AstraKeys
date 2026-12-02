@@ -290,7 +290,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release-staging | Out-Null
-          Copy-Item dist/AstraKeys.exe, dist/AstraKeys.exe.sha256, dist/AstraKeys-build.json -Destination release-staging/
+          Copy-Item dist/AstraKeys-full.exe, dist/AstraKeys-full.exe.sha256, dist/AstraKeys-full-build.json, dist/AstraKeys-lite.exe, dist/AstraKeys-lite.exe.sha256, dist/AstraKeys-lite-build.json -Destination release-staging/
 
       - name: Upload verified Windows build
         uses: actions/upload-artifact@v6
@@ -318,21 +318,29 @@ jobs:
           name: AstraKeys-windows-x64
           path: release
 
-      - name: Generate signed build provenance
+      - name: Generate Full edition build provenance
         uses: actions/attest@v4
         with:
-          subject-path: release/AstraKeys.exe
+          subject-path: release/AstraKeys-full.exe
 
-      - name: Publish release and attach executable
+      - name: Generate Lite edition build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: release/AstraKeys-lite.exe
+
+      - name: Publish release and attach both editions
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare_release.outputs.release_tag }}
           target_commitish: ${{ needs.prepare_release.outputs.release_sha }}
           name: AstraKeys ${{ needs.prepare_release.outputs.release_tag }}
           files: |
-            release/AstraKeys.exe
-            release/AstraKeys.exe.sha256
-            release/AstraKeys-build.json
+            release/AstraKeys-full.exe
+            release/AstraKeys-full.exe.sha256
+            release/AstraKeys-full-build.json
+            release/AstraKeys-lite.exe
+            release/AstraKeys-lite.exe.sha256
+            release/AstraKeys-lite-build.json
           generate_release_notes: true
           fail_on_unmatched_files: true
         env:
