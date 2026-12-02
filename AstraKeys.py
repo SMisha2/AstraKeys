@@ -65,6 +65,11 @@ from astrakeys_core.playback import (
 )
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
+from astrakeys_core.playlist_library import (
+    load_bundled_playlist,
+    load_playlist_sources,
+    merge_bundled_songs,
+)
 from astrakeys_converter import ConverterDialog
 
 try:
@@ -180,6 +185,8 @@ _migrate_legacy_data()
 
 LOG_FILE = os.path.join(APP_DATA_DIR, "astrakeys.log")
 PLAYLIST_FILE = os.path.join(APP_DATA_DIR, "playlist.json")
+BUNDLED_PLAYLIST_STATE_FILE = os.path.join(APP_DATA_DIR, "bundled_playlist_state.json")
+BUNDLED_PLAYLIST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "bundled_playlist.json.gz")
 SETTINGS_FILE = os.path.join(APP_DATA_DIR, "app_settings.json")
 PEDAL_FILE = os.path.join(APP_DATA_DIR, "pedal_settings.json")
 RECORDINGS_INDEX = os.path.join(APP_DATA_DIR, "recordings_index.json")
@@ -4385,6 +4392,26 @@ class LogViewerDialog(QtWidgets.QDialog):
 #                            MAIN GUI
 # ═══════════════════════════════════════════════════════════════════
 
+class _BulkPlaylistImportWorker(QtCore.QObject):
+    progress = QtCore.pyqtSignal(int, int, str)
+    completed = QtCore.pyqtSignal(object, object)
+
+    def __init__(self, sources):
+        super().__init__()
+        self.sources = list(sources)
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        try:
+            songs, errors = load_playlist_sources(
+                self.sources,
+                progress=self.progress.emit,
+            )
+            self.completed.emit(songs, errors)
+        except Exception as exc:  # noqa: BLE001 - return an import error to the GUI thread
+            self.completed.emit([], [str(exc)])
+
+
 class BotGUI(QtWidgets.QWidget):
     _update_requested = QtCore.pyqtSignal()
 
@@ -4615,7 +4642,8 @@ class BotGUI(QtWidgets.QWidget):
                                 ("🗑", 'playlist.remove_tooltip', self.remove_song),
                                 ("✏", 'playlist.rename_tooltip', self.rename_song),
                                 ("💾", 'playlist.save_tooltip', self.save_playlist),
-                                ("📂", 'playlist.load_tooltip', self.load_playlist_dialog)]:
+                                ("📂", 'playlist.load_tooltip', self.load_playlist_dialog),
+                                ("📚", 'playlist.bulk_import_tooltip', self.import_songs_bulk)]:
             b = self._icon_btn(sym, key); b.clicked.connect(cb); pl_btns.addWidget(b)
         pl_btns.addStretch()
         left.addLayout(pl_btns)
@@ -5130,6 +5158,132 @@ class BotGUI(QtWidgets.QWidget):
     def open_pedal_settings(self):
         PedalSettingsDialog(self.bot, self).exec()
 
+    def import_songs_bulk(self):
+        if getattr(self, "_bulk_import_thread", None) is not None:
+            if self._bulk_import_thread.isRunning():
+                return
+
+        filters = (
+            "Коллекция AstraKeys (*.zip *.txt *.json *.mid *.midi *.kar);;"
+            "ZIP (*.zip);;MIDI (*.mid *.midi *.kar);;"
+            "Тексты и плейлисты (*.txt *.json);;Все файлы (*)"
+        )
+        paths, _selected = QtWidgets.QFileDialog.getOpenFileNames(
+            self,
+            "Добавить песни в плейлист",
+            "",
+            filters,
+        )
+        if not paths:
+            return
+
+        dialog = QtWidgets.QProgressDialog(
+            "Подготовка коллекции…",
+            "",
+            0,
+            0,
+            self,
+        )
+        dialog.setWindowTitle("Импорт коллекции")
+        dialog.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
+        dialog.setCancelButton(None)
+        dialog.setMinimumDuration(0)
+        dialog.show()
+        self._bulk_import_dialog = dialog
+
+        thread = QtCore.QThread(self)
+        worker = _BulkPlaylistImportWorker(paths)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._update_bulk_import_progress)
+        worker.completed.connect(self._finish_bulk_import)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._bulk_import_thread_finished)
+        self._bulk_import_worker = worker
+        self._bulk_import_thread = thread
+        thread.start()
+
+    def _update_bulk_import_progress(self, current, total, name):
+        dialog = getattr(self, "_bulk_import_dialog", None)
+        if dialog is None:
+            return
+        dialog.setRange(0, max(1, int(total)))
+        dialog.setValue(int(current))
+        dialog.setLabelText(f"Обрабатываю {current}/{total}: {name}")
+
+    def _bulk_import_thread_finished(self):
+        self._bulk_import_thread = None
+        self._bulk_import_worker = None
+
+    def _finish_bulk_import(self, songs, errors):
+        dialog = getattr(self, "_bulk_import_dialog", None)
+        if dialog is not None:
+            dialog.close()
+            self._bulk_import_dialog = None
+
+        existing_contents = {
+            content.strip()
+            for _name, content in self.bot.playlist
+            if content.strip()
+        }
+        existing_names = {name.casefold() for name, _content in self.bot.playlist}
+        additions = []
+        skipped = 0
+
+        for raw_name, raw_content in songs:
+            sanitized = self.bot.sanitize_song(raw_content)
+            content = sanitized.strip()
+            if not content or content in existing_contents:
+                skipped += 1
+                continue
+
+            base_name = str(raw_name).strip() or f"Song {len(self.bot.playlist) + len(additions) + 1}"
+            name = base_name
+            suffix = 2
+            while name.casefold() in existing_names:
+                name = f"{base_name} ({suffix})"
+                suffix += 1
+
+            additions.append((name, sanitized))
+            existing_names.add(name.casefold())
+            existing_contents.add(content)
+
+        was_empty = not self.bot.playlist
+        self.bot.playlist.extend(additions)
+        if was_empty and self.bot.playlist:
+            self.bot.song_index = 0
+            self.bot.song_name, self.bot.song = self.bot.playlist[0]
+            self.bot.note_index = 0
+            self.bot.frozen_note_index = 0
+            self.bot.progress = 0
+            self.bot._reset_ctrl_state()
+            self.bot._apply_song_profile()
+
+        if additions:
+            self.refresh_list()
+            self._save_playlist_silent()
+
+        summary = (
+            f"Добавлено песен: {len(additions)}\n"
+            f"Пропущено повторов или пустых записей: {skipped}\n"
+            f"Ошибок файлов: {len(errors)}"
+        )
+        if errors:
+            details = "\n".join(errors[:8])
+            if len(errors) > 8:
+                details += f"\nИ ещё ошибок: {len(errors) - 8}"
+            summary += f"\n\nПервые ошибки:\n{details}"
+
+        QtWidgets.QMessageBox.information(
+            self,
+            "Импорт завершён",
+            summary,
+        )
+        if additions:
+            self.status_label.setText(f"Добавлено песен: {len(additions)}")
+
     def add_song(self):
         text = self.song_input.toPlainText().strip()
         if not text: return
@@ -5202,6 +5356,55 @@ class BotGUI(QtWidgets.QWidget):
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, tr('ui.error'), str(e))
 
+    def _install_bundled_playlist(self):
+        if not os.path.isfile(BUNDLED_PLAYLIST_FILE):
+            return 0
+
+        try:
+            bundled_songs, catalogue_digest = load_bundled_playlist(
+                BUNDLED_PLAYLIST_FILE
+            )
+            state = {}
+            if os.path.isfile(BUNDLED_PLAYLIST_STATE_FILE):
+                with open(BUNDLED_PLAYLIST_STATE_FILE, "r", encoding="utf-8") as source:
+                    loaded_state = json.load(source)
+                if isinstance(loaded_state, dict):
+                    state = loaded_state
+
+            if state.get("catalogue_sha256") == catalogue_digest:
+                return 0
+
+            merged, imported, added = merge_bundled_songs(
+                self.bot.playlist,
+                bundled_songs,
+                state.get("imported_fingerprints", []),
+            )
+            self.bot.playlist = merged
+            if added:
+                self._save_playlist_silent()
+
+            os.makedirs(os.path.dirname(BUNDLED_PLAYLIST_STATE_FILE), exist_ok=True)
+            temporary = BUNDLED_PLAYLIST_STATE_FILE + ".tmp"
+            with open(temporary, "w", encoding="utf-8") as target:
+                json.dump(
+                    {
+                        "catalogue_sha256": catalogue_digest,
+                        "imported_fingerprints": sorted(imported),
+                    },
+                    target,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                target.write("\n")
+            os.replace(temporary, BUNDLED_PLAYLIST_STATE_FILE)
+
+            if added:
+                logger.info("Added %s new songs from the built-in catalogue.", added)
+            return added
+        except Exception as exc:
+            logger.error("Could not install the built-in playlist catalogue: %s", exc)
+            return 0
+
     def load_playlist(self):
         try:
             if os.path.exists(PLAYLIST_FILE):
@@ -5211,13 +5414,17 @@ class BotGUI(QtWidgets.QWidget):
                     (d.get('name', 'Song'),
                         self.bot.sanitize_song(d.get('content') or d.get('song', '')))
                     for d in data
+                    if isinstance(d, dict)
                 ]
-                self.bot.song_index = 0
-                if self.bot.playlist:
-                    self.bot.song_name, self.bot.song = self.bot.playlist[0]
-                else:
-                    self.bot.song_name = ""; self.bot.song = ""
-                self.refresh_list()
+            self._install_bundled_playlist()
+            self.bot.song_index = 0
+            if self.bot.playlist:
+                self.bot.song_name, self.bot.song = self.bot.playlist[0]
+            else:
+                self.bot.song_name = ""; self.bot.song = ""
+            if self.bot.playlist and not os.path.exists(PLAYLIST_FILE):
+                self._save_playlist_silent()
+            self.refresh_list()
         except Exception as e:
             logger.error(f"Load playlist error: {e}")
 
