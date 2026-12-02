@@ -25,6 +25,7 @@ EXE_FILE = DIST_DIR / "AstraKeys.exe"
 BUILD_INFO_FILE = DIST_DIR / "AstraKeys-build.json"
 CHECKSUM_FILE = DIST_DIR / "AstraKeys.exe.sha256"
 COMPILATION_REPORT = BUILD_DIR / "nuitka-compilation-report.xml"
+BUNDLED_CATALOG_FILE = ROOT / "assets" / "bundled_playlist.json.gz"
 EXPECTED_NUITKA = "4.4"
 
 
@@ -154,6 +155,12 @@ def run() -> None:
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "build_playlist_catalog.py")],
+        cwd=ROOT,
+        check=True,
+    )
+
     command = [
         sys.executable,
         "-m",
@@ -188,6 +195,9 @@ def run() -> None:
         "--include-package-data=certifi",
         str(APP_FILE),
     ]
+    if BUNDLED_CATALOG_FILE.is_file():
+        relative_target = BUNDLED_CATALOG_FILE.relative_to(ROOT).as_posix()
+        command.append(f"--include-data-files={BUNDLED_CATALOG_FILE}={relative_target}")
 
     print(f"Building AstraKeys v{version} with Nuitka {nuitka_version}...")
     print("Target: Windows x64, self-contained one-file executable.")

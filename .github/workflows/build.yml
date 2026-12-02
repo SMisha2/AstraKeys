@@ -12,6 +12,7 @@ on:
       - "**.bat"
       - "requirements*.txt"
       - "assets/**"
+      - "!assets/shared_catalog/**"
   workflow_dispatch:
     inputs:
       version:

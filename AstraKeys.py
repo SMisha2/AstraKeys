@@ -29,6 +29,8 @@ from datetime import datetime
 
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
+from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
+from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from astrakeys_core.notes import (
     MIXED_TOKEN_RE,
@@ -65,6 +67,20 @@ from astrakeys_core.playback import (
 )
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
+from astrakeys_core.playlist_library import (
+    load_bundled_playlist,
+    load_playlist_sources,
+)
+from astrakeys_core.vp_sheets import (
+    VP_CAPTURE_PAGE_SCRIPT,
+    VP_RESPONSE_CAPTURE_SCRIPT,
+    VP_SHEETS_URL,
+    extract_vp_sheet_candidates,
+)
+from astrakeys_core.shared_catalog import (
+    build_catalog_submission_url,
+    load_shared_catalog,
+)
 from astrakeys_converter import ConverterDialog
 
 try:
@@ -180,6 +196,7 @@ _migrate_legacy_data()
 
 LOG_FILE = os.path.join(APP_DATA_DIR, "astrakeys.log")
 PLAYLIST_FILE = os.path.join(APP_DATA_DIR, "playlist.json")
+BUNDLED_PLAYLIST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "bundled_playlist.json.gz")
 SETTINGS_FILE = os.path.join(APP_DATA_DIR, "app_settings.json")
 PEDAL_FILE = os.path.join(APP_DATA_DIR, "pedal_settings.json")
 RECORDINGS_INDEX = os.path.join(APP_DATA_DIR, "recordings_index.json")
@@ -629,10 +646,56 @@ LANGUAGES = {
         'titlebar.log_tooltip': 'Лог',
         'titlebar.lang_tooltip': 'Язык',
         'titlebar.custom_theme': 'Свой цвет',
-        'playlist.section': 'ПЛЕЙЛИСТ',
+        'playlist.section': 'ЛОКАЛЬНЫЙ ПЛЕЙЛИСТ',
+        'playlist.local_tab': 'Локальный',
+        'playlist.shared_tab': 'Общий каталог',
+        'playlist.shared_intro': 'Общий каталог AstraKeys: одобренные песни сообщества. Свои композиции можно отправить на проверку. VP Sheets открывается отдельно.',
+        'playlist.shared_search_placeholder': 'Введите запрос для поиска…',
+        'playlist.search_title': 'Название',
+        'playlist.search_trello': 'Доска Trello',
+        'playlist.search_label': 'Метка',
+        'playlist.shared_name_placeholder': 'Название песни для добавления из буфера',
+        'playlist.open_shared': 'Искать в VP Sheets',
+        'playlist.add_shared_selected': 'Добавить выбранную в локальный',
+        'playlist.import_clipboard': 'Добавить ноты из буфера',
+        'playlist.shared_api_note': 'Песни из каталога можно добавить в локальный плейлист двойным щелчком. Чтобы поделиться своей композицией, выбери её во вкладке «Локальный» и нажми значок облака. Публикации проверяются перед добавлением.',
+        'playlist.shared_count': 'Песен в каталоге: {total} · Показано: {shown}',
+        'playlist.shared_open_error': 'Не удалось открыть VP Sheets в браузере.',
+        'playlist.shared_query_copied': 'Поисковый запрос скопирован — вставь его в поле поиска на сайте.',
+        'playlist.already_local': 'Эта песня уже есть в локальном плейлисте.',
+        'playlist.select_shared_song': 'Сначала выбери песню во встроенном каталоге.',
+        'playlist.clipboard_empty': 'Буфер обмена пуст. Скопируй ноты на сайте VP Sheets и повтори.',
+        'playlist.added_to_local': 'Добавлено в локальный плейлист: {name}',
+        'playlist.refresh_online': 'Обновить общий каталог',
+        'playlist.publish_tooltip': 'Поделиться выбранной песней',
+        'playlist.online_loading': 'Загружаю общий каталог…',
+        'playlist.online_ready': 'Общий каталог: {count} песен',
+        'playlist.online_failed': 'Не удалось загрузить каталог: {error}',
+        'playlist.publish_confirm': 'Отправить «{name}»? Ноты станут видны публично в GitHub сразу после отправки. Отправляй только собственную композицию, общественное достояние или ноты, на публикацию которых у тебя есть разрешение.',
+        'playlist.publish_started': 'Открыл форму GitHub. Перед отправкой заполни поле «Source» (источник композиции). После проверки администратора песня появится в общем каталоге у всех пользователей.',
+        'playlist.publish_too_large': 'Эта песня не подходит для отправки через форму (лимит 5 000 символов).',
+        'playlist.save_failed': 'Не удалось сохранить локальный плейлист.',
+        'vp_browser.title': 'VP Sheets — общий каталог',
+        'vp_browser.back': '← Назад',
+        'vp_browser.reload': 'Обновить',
+        'vp_browser.add': 'Добавить открытую песню',
+        'vp_browser.open_external': 'В отдельном браузере',
+        'vp_browser.loading': 'Загружаю VP Sheets…',
+        'vp_browser.loading_progress': 'Загружаю… {value}%',
+        'vp_browser.ready': 'Готово',
+        'vp_browser.load_failed': 'Не удалось загрузить страницу',
+        'vp_browser.capture': 'Проверяю открытую композицию…',
+        'vp_browser.hint': 'Найди песню через поиск VP Sheets, открой её, затем нажми «Добавить открытую песню». Можно также выделить ноты на странице перед добавлением.',
+        'vp_browser.not_found': 'Ноты не найдены',
+        'vp_browser.not_found_details': 'Не удалось извлечь ноты с этой страницы. Открой композицию полностью; если ноты видны, выдели их мышью и снова нажми «Добавить открытую песню».',
+        'vp_browser.import_title': 'Добавление песни в локальный плейлист',
+        'vp_browser.candidate_label': 'Найденные варианты',
+        'vp_browser.song_name': 'Название песни',
+        'vp_browser.notes': 'Ноты',
+        'vp_browser.add_to_local': 'Добавить в локальный плейлист',
         'playlist.add_tooltip': 'Добавить', 'playlist.remove_tooltip': 'Удалить',
         'playlist.rename_tooltip': 'Переименовать', 'playlist.save_tooltip': 'Сохранить',
-        'playlist.load_tooltip': 'Загрузить', 'playlist.manage_recordings': 'Записи',
+        'playlist.load_tooltip': 'Загрузить', 'playlist.bulk_import_tooltip': 'Импортировать много песен', 'playlist.manage_recordings': 'Записи',
         'playlist.overlay': 'Ноты', 'playlist.history': 'История',
         'playlist.hotkeys': 'Хоткеи', 'playlist.profile': 'Профиль песни',
         'converter.open': '🎼 MIDI-конвертер',
@@ -742,9 +805,57 @@ LANGUAGES = {
         'titlebar.about_tooltip': 'About', 'titlebar.theme_tooltip': 'Theme',
         'titlebar.log_tooltip': 'Log', 'titlebar.lang_tooltip': 'Language',
         'titlebar.custom_theme': 'Custom color',
-        'playlist.section': 'PLAYLIST', 'playlist.add_tooltip': 'Add',
-        'playlist.remove_tooltip': 'Remove', 'playlist.rename_tooltip': 'Rename',
+        'playlist.section': 'LOCAL PLAYLIST',
+        'playlist.local_tab': 'Local',
+        'playlist.shared_tab': 'Shared catalogue',
+        'playlist.shared_intro': 'AstraKeys community catalogue with reviewed songs. You can submit your own arrangements for review. VP Sheets opens separately.',
+        'playlist.shared_search_placeholder': 'Enter your search…',
+        'playlist.search_title': 'Title',
+        'playlist.search_trello': 'Trello board',
+        'playlist.search_label': 'Label',
+        'playlist.shared_name_placeholder': 'Song title for clipboard import',
+        'playlist.open_shared': 'Search VP Sheets',
+        'playlist.add_shared_selected': 'Add selected to local',
+        'playlist.import_clipboard': 'Add notes from clipboard',
+        'playlist.shared_api_note': 'Double-click a catalogue song to add it to your local playlist. To share your own arrangement, select it in the Local tab and click the cloud icon. Submissions are reviewed before publication.',
+        'playlist.shared_count': 'Songs in catalogue: {total} · Shown: {shown}',
+        'playlist.shared_open_error': 'Could not open VP Sheets in your browser.',
+        'playlist.shared_query_copied': 'Search query copied. Paste it into the website search field.',
+        'playlist.already_local': 'This song is already in your local playlist.',
+        'playlist.select_shared_song': 'Select a song in the built-in catalogue first.',
+        'playlist.clipboard_empty': 'The clipboard is empty. Copy notes on VP Sheets and try again.',
+        'playlist.added_to_local': 'Added to local playlist: {name}',
+        'playlist.refresh_online': 'Refresh shared catalogue',
+        'playlist.publish_tooltip': 'Share the selected song',
+        'playlist.online_loading': 'Loading shared catalogue…',
+        'playlist.online_ready': 'Shared catalogue: {count} songs',
+        'playlist.online_failed': 'Could not load catalogue: {error}',
+        'playlist.publish_confirm': 'Submit “{name}”? Its notes will be visible in a public GitHub issue immediately. Only submit your own arrangement, public-domain material, or notes you have permission to publish.',
+        'playlist.publish_started': 'Opened the GitHub submission form. Fill in the Source field before submitting. After maintainer review, the song will appear in the shared catalogue for everyone.',
+        'playlist.publish_too_large': 'This song is too large for the in-app submission form (5,000-character limit).',
+        'playlist.save_failed': 'Could not save the local playlist.',
+        'vp_browser.title': 'VP Sheets — shared catalogue',
+        'vp_browser.back': '← Back',
+        'vp_browser.reload': 'Reload',
+        'vp_browser.add': 'Add current sheet',
+        'vp_browser.open_external': 'Open in browser',
+        'vp_browser.loading': 'Loading VP Sheets…',
+        'vp_browser.loading_progress': 'Loading… {value}%',
+        'vp_browser.ready': 'Ready',
+        'vp_browser.load_failed': 'Could not load the page',
+        'vp_browser.capture': 'Reading the open sheet…',
+        'vp_browser.hint': 'Search VP Sheets, open a song, then click “Add current sheet”. You can also select the notes on the page before importing.',
+        'vp_browser.not_found': 'No notes found',
+        'vp_browser.not_found_details': 'Could not extract notes from this page. Open the full sheet; if the notes are visible, select them with the mouse and click “Add current sheet” again.',
+        'vp_browser.import_title': 'Add song to local playlist',
+        'vp_browser.candidate_label': 'Detected options',
+        'vp_browser.song_name': 'Song title',
+        'vp_browser.notes': 'Notes',
+        'vp_browser.add_to_local': 'Add to local playlist',
+        'playlist.add_tooltip': 'Add', 'playlist.remove_tooltip': 'Remove',
+        'playlist.rename_tooltip': 'Rename',
         'playlist.save_tooltip': 'Save', 'playlist.load_tooltip': 'Load',
+        'playlist.bulk_import_tooltip': 'Bulk import songs',
         'playlist.manage_recordings': 'Recordings', 'playlist.overlay': 'Notes',
         'playlist.history': 'History', 'playlist.hotkeys': 'Hotkeys',
         'playlist.profile': 'Profile',
@@ -854,9 +965,57 @@ LANGUAGES = {
         'titlebar.about_tooltip': 'Про програму', 'titlebar.theme_tooltip': 'Тема',
         'titlebar.log_tooltip': 'Лог', 'titlebar.lang_tooltip': 'Мова',
         'titlebar.custom_theme': 'Свій колір',
-        'playlist.section': 'ПЛЕЙЛИСТ', 'playlist.add_tooltip': 'Додати',
+        'playlist.section': 'ЛОКАЛЬНИЙ ПЛЕЙЛИСТ',
+        'playlist.local_tab': 'Локальний',
+        'playlist.shared_tab': 'Спільний каталог',
+        'playlist.shared_intro': 'Спільний каталог AstraKeys із перевіреними піснями спільноти. Власні композиції можна надіслати на перевірку. VP Sheets відкривається окремо.',
+        'playlist.shared_search_placeholder': 'Введіть запит для пошуку…',
+        'playlist.search_title': 'Назва',
+        'playlist.search_trello': 'Дошка Trello',
+        'playlist.search_label': 'Мітка',
+        'playlist.shared_name_placeholder': 'Назва пісні для імпорту з буфера',
+        'playlist.open_shared': 'Шукати у VP Sheets',
+        'playlist.add_shared_selected': 'Додати вибрану до локального',
+        'playlist.import_clipboard': 'Додати ноти з буфера',
+        'playlist.shared_api_note': 'Двічі клацни пісню в каталозі, щоб додати її до локального плейлиста. Щоб поділитися власною композицією, вибери її у вкладці «Локальний» і натисни значок хмари. Публікації перевіряються перед додаванням.',
+        'playlist.shared_count': 'Пісень у каталозі: {total} · Показано: {shown}',
+        'playlist.shared_open_error': 'Не вдалося відкрити VP Sheets у браузері.',
+        'playlist.shared_query_copied': 'Пошуковий запит скопійовано — встав його в поле пошуку на сайті.',
+        'playlist.already_local': 'Ця пісня вже є в локальному плейлисті.',
+        'playlist.select_shared_song': 'Спочатку вибери пісню у вбудованому каталозі.',
+        'playlist.clipboard_empty': 'Буфер обміну порожній. Скопіюй ноти на VP Sheets і повтори.',
+        'playlist.added_to_local': 'Додано до локального плейлиста: {name}',
+        'playlist.refresh_online': 'Оновити спільний каталог',
+        'playlist.publish_tooltip': 'Поділитися вибраною піснею',
+        'playlist.online_loading': 'Завантажую спільний каталог…',
+        'playlist.online_ready': 'Спільний каталог: {count} пісень',
+        'playlist.online_failed': 'Не вдалося завантажити каталог: {error}',
+        'playlist.publish_confirm': 'Надіслати «{name}»? Ноти одразу стануть видимими у публічному GitHub issue. Надсилай лише власну композицію, суспільне надбання або ноти, на публікацію яких маєш дозвіл.',
+        'playlist.publish_started': 'Відкрито форму GitHub. Перед надсиланням заповни поле «Source» (джерело композиції). Після перевірки адміністратора пісня з’явиться у спільному каталозі для всіх.',
+        'playlist.publish_too_large': 'Ця пісня завелика для надсилання через форму (ліміт 5 000 символів).',
+        'playlist.save_failed': 'Не вдалося зберегти локальний плейлист.',
+        'vp_browser.title': 'VP Sheets — спільний каталог',
+        'vp_browser.back': '← Назад',
+        'vp_browser.reload': 'Оновити',
+        'vp_browser.add': 'Додати відкриту пісню',
+        'vp_browser.open_external': 'В окремому браузері',
+        'vp_browser.loading': 'Завантажую VP Sheets…',
+        'vp_browser.loading_progress': 'Завантажую… {value}%',
+        'vp_browser.ready': 'Готово',
+        'vp_browser.load_failed': 'Не вдалося завантажити сторінку',
+        'vp_browser.capture': 'Перевіряю відкриту композицію…',
+        'vp_browser.hint': 'Знайди пісню через пошук VP Sheets, відкрий її, а потім натисни «Додати відкриту пісню». Також можна виділити ноти на сторінці перед додаванням.',
+        'vp_browser.not_found': 'Ноти не знайдено',
+        'vp_browser.not_found_details': 'Не вдалося отримати ноти з цієї сторінки. Відкрий композицію повністю; якщо ноти видно, виділи їх мишкою та знову натисни «Додати відкриту пісню».',
+        'vp_browser.import_title': 'Додавання пісні до локального плейлиста',
+        'vp_browser.candidate_label': 'Знайдені варіанти',
+        'vp_browser.song_name': 'Назва пісні',
+        'vp_browser.notes': 'Ноти',
+        'vp_browser.add_to_local': 'Додати до локального плейлиста',
+        'playlist.add_tooltip': 'Додати',
         'playlist.remove_tooltip': 'Видалити', 'playlist.rename_tooltip': 'Перейменувати',
         'playlist.save_tooltip': 'Зберегти', 'playlist.load_tooltip': 'Завантажити',
+        'playlist.bulk_import_tooltip': 'Імпортувати багато пісень',
         'playlist.manage_recordings': 'Записи', 'playlist.overlay': 'Ноти',
         'playlist.history': 'Історія', 'playlist.hotkeys': 'Хоткеї',
         'playlist.profile': 'Профіль',
@@ -4385,9 +4544,264 @@ class LogViewerDialog(QtWidgets.QDialog):
 #                            MAIN GUI
 # ═══════════════════════════════════════════════════════════════════
 
+class _BulkPlaylistImportWorker(QtCore.QObject):
+    progress = QtCore.pyqtSignal(int, int, str)
+    completed = QtCore.pyqtSignal(object, object)
+
+    def __init__(self, sources):
+        super().__init__()
+        self.sources = list(sources)
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        try:
+            songs, errors = load_playlist_sources(
+                self.sources,
+                progress=self.progress.emit,
+            )
+            self.completed.emit(songs, errors)
+        except Exception as exc:  # noqa: BLE001 - return an import error to the GUI thread
+            self.completed.emit([], [str(exc)])
+
+
+class _SharedCatalogWorker(QtCore.QObject):
+    completed = QtCore.pyqtSignal(object, object)
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        try:
+            songs = load_shared_catalog()
+            self.completed.emit(songs, "")
+        except Exception as exc:  # noqa: BLE001 - report network errors to the GUI
+            self.completed.emit([], str(exc))
+
+
+class VPSheetsBrowserDialog(QtWidgets.QDialog):
+    """Embedded official VP Sheets browser with a safe import-to-local action."""
+
+    song_added = QtCore.pyqtSignal(str, str)
+
+    def __init__(self, search_query="", search_field="title", parent=None):
+        super().__init__(parent)
+        self.search_query = str(search_query or "").strip()
+        self.search_field = search_field if search_field in {"title", "trello", "label"} else "title"
+        self._initial_query_applied = False
+        self.setWindowTitle(tr('vp_browser.title'))
+        self.setMinimumSize(780, 620)
+        self.resize(1120, 820)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+
+        toolbar = QtWidgets.QHBoxLayout()
+        self.back_button = QtWidgets.QPushButton(tr('vp_browser.back'))
+        self.back_button.clicked.connect(self._go_back)
+        toolbar.addWidget(self.back_button)
+
+        self.reload_button = QtWidgets.QPushButton(tr('vp_browser.reload'))
+        self.reload_button.clicked.connect(self._reload)
+        toolbar.addWidget(self.reload_button)
+
+        self.page_status = QtWidgets.QLabel(tr('vp_browser.loading'))
+        self.page_status.setObjectName("status_normal")
+        toolbar.addWidget(self.page_status, 1)
+
+        self.add_button = QtWidgets.QPushButton(tr('vp_browser.add'))
+        self.add_button.setProperty("role", "primary")
+        self.add_button.clicked.connect(self.capture_current_sheet)
+        toolbar.addWidget(self.add_button)
+
+        self.external_button = QtWidgets.QPushButton(
+            tr('vp_browser.open_external')
+        )
+        self.external_button.clicked.connect(
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(VP_SHEETS_URL))
+        )
+        toolbar.addWidget(self.external_button)
+        layout.addLayout(toolbar)
+
+        self.view = QWebEngineView(self)
+        self.profile_dir = os.path.join(APP_DATA_DIR, "vp_sheets_browser")
+        self.cache_dir = os.path.join(self.profile_dir, "cache")
+        os.makedirs(self.cache_dir, exist_ok=True)
+
+        self.profile = QWebEngineProfile("AstraKeysVP", self)
+        self.profile.setPersistentStoragePath(self.profile_dir)
+        self.profile.setCachePath(self.cache_dir)
+        self.page = QWebEnginePage(self.profile, self.view)
+        self.view.setPage(self.page)
+
+        capture_script = QWebEngineScript()
+        capture_script.setName("AstraKeysVPResponseCapture")
+        capture_script.setInjectionPoint(
+            QWebEngineScript.InjectionPoint.DocumentCreation
+        )
+        capture_script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        capture_script.setRunsOnSubFrames(False)
+        capture_script.setSourceCode(VP_RESPONSE_CAPTURE_SCRIPT)
+        self.page.scripts().insert(capture_script)
+
+        self.view.loadStarted.connect(
+            lambda: self.page_status.setText(tr('vp_browser.loading'))
+        )
+        self.view.loadProgress.connect(self._update_load_progress)
+        self.view.loadFinished.connect(self._on_load_finished)
+        layout.addWidget(self.view, 1)
+
+        hint = QtWidgets.QLabel(tr('vp_browser.hint'))
+        hint.setWordWrap(True)
+        hint.setObjectName("status_normal")
+        layout.addWidget(hint)
+
+        self.view.setUrl(QtCore.QUrl(VP_SHEETS_URL))
+
+    def _go_back(self):
+        if self.page.history().canGoBack():
+            self.page.back()
+
+    def _reload(self):
+        self.page.reload()
+
+    def _update_load_progress(self, progress):
+        if progress < 100:
+            self.page_status.setText(
+                tr('vp_browser.loading_progress', value=int(progress))
+            )
+
+    def _on_load_finished(self, ok):
+        self.page_status.setText(
+            tr('vp_browser.ready') if ok else tr('vp_browser.load_failed')
+        )
+        if ok and self.search_query and not self._initial_query_applied:
+            self._initial_query_applied = True
+            QtCore.QTimer.singleShot(350, self._apply_initial_search)
+
+    def _apply_initial_search(self):
+        # Fill the selected field in VP Sheets' own search UI. The site
+        # currently exposes separate title, Trello and label inputs.
+        query = json.dumps(self.search_query, ensure_ascii=False)
+        search_field = json.dumps(self.search_field)
+        script = f"""
+        (() => {{
+            const query = {query};
+            const searchField = {search_field};
+            const expectedPlaceholder = 'search by ' + searchField;
+            const input = Array.from(document.querySelectorAll('input'))
+                .find((element) => String(
+                    (element.placeholder || '') + ' ' +
+                    (element.getAttribute('aria-label') || '')
+                ).toLowerCase().includes(expectedPlaceholder));
+            if (!input) return false;
+            const setter = Object.getOwnPropertyDescriptor(
+                HTMLInputElement.prototype, 'value'
+            ).set;
+            setter.call(input, query);
+            input.dispatchEvent(new Event('input', {{bubbles: true}}));
+            input.dispatchEvent(new Event('change', {{bubbles: true}}));
+            const button = Array.from(
+                document.querySelectorAll('button, input[type="submit"]')
+            ).find((element) => String(
+                element.innerText || element.value || ''
+            ).trim().toLowerCase() === 'search');
+            if (button) button.click();
+            return true;
+        }})()
+        """
+        self.page.runJavaScript(script)
+
+    def capture_current_sheet(self):
+        self.page_status.setText(tr('vp_browser.capture'))
+        self.page.runJavaScript(
+            VP_CAPTURE_PAGE_SCRIPT,
+            self._handle_page_snapshot,
+        )
+
+    def _handle_page_snapshot(self, snapshot):
+        candidates = extract_vp_sheet_candidates(snapshot)
+        if not candidates:
+            self.page_status.setText(tr('vp_browser.not_found'))
+            QtWidgets.QMessageBox.information(
+                self,
+                tr('ui.info'),
+                tr('vp_browser.not_found_details'),
+            )
+            return
+
+        self._show_import_preview(candidates)
+
+    def _show_import_preview(self, candidates):
+        preview = QtWidgets.QDialog(self)
+        preview.setWindowTitle(tr('vp_browser.import_title'))
+        preview.setMinimumSize(650, 540)
+        layout = QtWidgets.QVBoxLayout(preview)
+
+        layout.addWidget(QtWidgets.QLabel(tr('vp_browser.candidate_label')))
+        candidate_combo = QtWidgets.QComboBox()
+        for index, (name, content) in enumerate(candidates):
+            candidate_combo.addItem(f"{name} · {len(content):,}", index)
+        layout.addWidget(candidate_combo)
+
+        layout.addWidget(QtWidgets.QLabel(tr('vp_browser.song_name')))
+        name_input = QtWidgets.QLineEdit(candidates[0][0])
+        layout.addWidget(name_input)
+
+        layout.addWidget(QtWidgets.QLabel(tr('vp_browser.notes')))
+        notes_input = QtWidgets.QPlainTextEdit()
+        notes_input.setPlainText(candidates[0][1])
+        layout.addWidget(notes_input, 1)
+
+        def select_candidate(index):
+            if 0 <= index < len(candidates):
+                name, content = candidates[index]
+                name_input.setText(name)
+                notes_input.setPlainText(content)
+
+        candidate_combo.currentIndexChanged.connect(select_candidate)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch()
+        cancel_button = QtWidgets.QPushButton(tr('ui.cancel'))
+        cancel_button.clicked.connect(preview.reject)
+        buttons.addWidget(cancel_button)
+
+        add_button = QtWidgets.QPushButton(tr('vp_browser.add_to_local'))
+        add_button.setProperty("role", "primary")
+
+        def confirm_import():
+            name = name_input.text().strip() or "VP Sheets"
+            content = notes_input.toPlainText().strip()
+            if not content:
+                QtWidgets.QMessageBox.warning(
+                    preview, tr('ui.warning'), tr('recording.empty')
+                )
+                return
+            self.song_added.emit(name, content)
+            preview.accept()
+            self.accept()
+
+        add_button.clicked.connect(confirm_import)
+        buttons.addWidget(add_button)
+        layout.addLayout(buttons)
+        preview.exec()
+
+
 class BotGUI(QtWidgets.QWidget):
     _update_requested = QtCore.pyqtSignal()
 
+
+    def _fill_shared_search_types(self):
+        if not hasattr(self, "shared_search_type"):
+            return
+        selected = self.shared_search_type.currentData()
+        self.shared_search_type.blockSignals(True)
+        self.shared_search_type.clear()
+        self.shared_search_type.addItem(tr('playlist.search_title'), "title")
+        self.shared_search_type.addItem(tr('playlist.search_trello'), "trello")
+        self.shared_search_type.addItem(tr('playlist.search_label'), "label")
+        index = self.shared_search_type.findData(selected)
+        self.shared_search_type.setCurrentIndex(index if index >= 0 else 0)
+        self.shared_search_type.blockSignals(False)
 
     def _build_help_text(self):
         hk = self.bot.hotkeys
@@ -4422,6 +4836,12 @@ class BotGUI(QtWidgets.QWidget):
     def __init__(self, bot):
         super().__init__()
         self.bot = bot
+        self.shared_catalog = []
+        self.bundled_shared_catalog = []
+        self.online_shared_catalog = []
+        self._online_catalog_loaded = False
+        self._shared_catalog_thread = None
+        self._shared_catalog_worker = None
         self._i18n_widgets = {}
         self._animations = []
         self._rec_pulse_anim = None
@@ -4604,21 +5024,119 @@ class BotGUI(QtWidgets.QWidget):
         bl.setContentsMargins(16, 14, 16, 14); bl.setSpacing(16)
 
         left = QtWidgets.QVBoxLayout(); left.setSpacing(8)
-        self._lbl('playlist.section', left, obj_name='section_label')
+
+        self.playlist_tabs = QtWidgets.QTabWidget()
+
+        local_page = QtWidgets.QWidget()
+        local_layout = QtWidgets.QVBoxLayout(local_page)
+        local_layout.setContentsMargins(8, 8, 8, 8)
+        local_layout.setSpacing(8)
+        self._lbl('playlist.section', local_layout, obj_name='section_label')
         self.song_list = QtWidgets.QListWidget()
         self.song_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
         self.song_list.model().rowsMoved.connect(self.handle_rows_moved)
         self.song_list.currentRowChanged.connect(self._on_song_selected)
-        left.addWidget(self.song_list, 1)
-        pl_btns = QtWidgets.QHBoxLayout(); pl_btns.setSpacing(4)
-        for sym, key, cb in [("＋", 'playlist.add_tooltip', self.add_song),
-                                ("🗑", 'playlist.remove_tooltip', self.remove_song),
-                                ("✏", 'playlist.rename_tooltip', self.rename_song),
-                                ("💾", 'playlist.save_tooltip', self.save_playlist),
-                                ("📂", 'playlist.load_tooltip', self.load_playlist_dialog)]:
-            b = self._icon_btn(sym, key); b.clicked.connect(cb); pl_btns.addWidget(b)
+        local_layout.addWidget(self.song_list, 1)
+
+        pl_btns = QtWidgets.QHBoxLayout()
+        pl_btns.setSpacing(4)
+        for sym, key, cb in [
+            ("＋", 'playlist.add_tooltip', self.add_song),
+            ("🗑", 'playlist.remove_tooltip', self.remove_song),
+            ("✏", 'playlist.rename_tooltip', self.rename_song),
+            ("💾", 'playlist.save_tooltip', self.save_playlist),
+            ("📂", 'playlist.load_tooltip', self.load_playlist_dialog),
+            ("📚", 'playlist.bulk_import_tooltip', self.import_songs_bulk),
+        ]:
+            button = self._icon_btn(sym, key)
+            button.clicked.connect(cb)
+            pl_btns.addWidget(button)
+        self.publish_song_btn = self._icon_btn("☁", 'playlist.publish_tooltip')
+        self.publish_song_btn.clicked.connect(self.publish_selected_song)
+        pl_btns.addWidget(self.publish_song_btn)
         pl_btns.addStretch()
-        left.addLayout(pl_btns)
+        local_layout.addLayout(pl_btns)
+        self.playlist_tabs.addTab(local_page, tr('playlist.local_tab'))
+
+        shared_page = QtWidgets.QWidget()
+        shared_layout = QtWidgets.QVBoxLayout(shared_page)
+        shared_layout.setContentsMargins(8, 8, 8, 8)
+        shared_layout.setSpacing(8)
+        shared_intro = self._lbl(
+            'playlist.shared_intro',
+            shared_layout,
+            obj_name='status_normal',
+        )
+        shared_intro.setWordWrap(True)
+
+        search_row = QtWidgets.QHBoxLayout()
+        self.shared_search_type = QtWidgets.QComboBox()
+        self._fill_shared_search_types()
+        self.shared_search_type.setMinimumWidth(128)
+        search_row.addWidget(self.shared_search_type)
+
+        self.shared_search_input = QtWidgets.QLineEdit()
+        self.shared_search_input.setPlaceholderText(tr('playlist.shared_search_placeholder'))
+        self._i18n_widgets.setdefault(
+            'playlist.shared_search_placeholder', []
+        ).append(('placeholder', self.shared_search_input))
+        self.shared_search_input.textChanged.connect(self.refresh_shared_catalog)
+        search_row.addWidget(self.shared_search_input, 1)
+        shared_layout.addLayout(search_row)
+
+        self.shared_catalog_info = QtWidgets.QLabel()
+        self.shared_catalog_info.setObjectName("status_normal")
+        shared_layout.addWidget(self.shared_catalog_info)
+
+        self.shared_song_list = QtWidgets.QListWidget()
+        self.shared_song_list.itemDoubleClicked.connect(
+            lambda _item: self.add_shared_selected_to_local()
+        )
+        shared_layout.addWidget(self.shared_song_list, 1)
+
+        self.shared_song_name_input = QtWidgets.QLineEdit()
+        self.shared_song_name_input.setPlaceholderText(
+            tr('playlist.shared_name_placeholder')
+        )
+        self._i18n_widgets.setdefault(
+            'playlist.shared_name_placeholder', []
+        ).append(('placeholder', self.shared_song_name_input))
+        shared_layout.addWidget(self.shared_song_name_input)
+
+        shared_buttons = QtWidgets.QHBoxLayout()
+        shared_buttons.setSpacing(6)
+        self.open_shared_btn = self._tr_btn(
+            'playlist.open_shared', shared_buttons
+        )
+        self.open_shared_btn.clicked.connect(self.open_shared_catalog)
+        self.add_shared_btn = self._tr_btn(
+            'playlist.add_shared_selected', shared_buttons
+        )
+        self.add_shared_btn.clicked.connect(self.add_shared_selected_to_local)
+        self.add_clipboard_btn = self._tr_btn(
+            'playlist.import_clipboard', shared_buttons
+        )
+        self.add_clipboard_btn.clicked.connect(
+            self.import_shared_song_from_clipboard
+        )
+        self.refresh_shared_btn = self._tr_btn(
+            'playlist.refresh_online', shared_buttons
+        )
+        self.refresh_shared_btn.clicked.connect(
+            self.refresh_online_shared_catalog
+        )
+        shared_layout.addLayout(shared_buttons)
+
+        shared_note = self._lbl(
+            'playlist.shared_api_note',
+            shared_layout,
+            obj_name='status_normal',
+        )
+        shared_note.setWordWrap(True)
+
+        self.playlist_tabs.addTab(shared_page, tr('playlist.shared_tab'))
+        self.playlist_tabs.currentChanged.connect(self._on_playlist_tab_changed)
+        left.addWidget(self.playlist_tabs, 1)
 
         left_row_a = QtWidgets.QHBoxLayout()
         self.manage_btn = self._tr_btn('playlist.manage_recordings')
@@ -4893,6 +5411,10 @@ class BotGUI(QtWidgets.QWidget):
         self.mode_combo.blockSignals(False)
         self.tabs.setTabText(0, tr('settings.tab_params'))
         self.tabs.setTabText(1, tr('settings.tab_midi'))
+        self.playlist_tabs.setTabText(0, tr('playlist.local_tab'))
+        self.playlist_tabs.setTabText(1, tr('playlist.shared_tab'))
+        self._fill_shared_search_types()
+        self.refresh_shared_catalog()
         self._refresh_midi_ports()
         if hasattr(self, 'overlay_window') and self.overlay_window:
             self.overlay_window.refresh_tooltips()
@@ -5130,6 +5652,135 @@ class BotGUI(QtWidgets.QWidget):
     def open_pedal_settings(self):
         PedalSettingsDialog(self.bot, self).exec()
 
+    def import_songs_bulk(self):
+        if getattr(self, "_bulk_import_thread", None) is not None:
+            if self._bulk_import_thread.isRunning():
+                return
+
+        filters = (
+            "Коллекция AstraKeys (*.zip *.txt *.json *.mid *.midi *.kar);;"
+            "ZIP (*.zip);;MIDI (*.mid *.midi *.kar);;"
+            "Тексты и плейлисты (*.txt *.json);;Все файлы (*)"
+        )
+        paths, _selected = QtWidgets.QFileDialog.getOpenFileNames(
+            self,
+            "Добавить песни в плейлист",
+            "",
+            filters,
+        )
+        if not paths:
+            return
+
+        dialog = QtWidgets.QProgressDialog(
+            "Подготовка коллекции…",
+            "",
+            0,
+            0,
+            self,
+        )
+        dialog.setWindowTitle("Импорт коллекции")
+        dialog.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
+        dialog.setCancelButton(None)
+        dialog.setMinimumDuration(0)
+        dialog.show()
+        self._bulk_import_dialog = dialog
+
+        thread = QtCore.QThread(self)
+        worker = _BulkPlaylistImportWorker(paths)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._update_bulk_import_progress)
+        worker.completed.connect(self._finish_bulk_import)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._bulk_import_thread_finished)
+        self._bulk_import_worker = worker
+        self._bulk_import_thread = thread
+        thread.start()
+
+    def _update_bulk_import_progress(self, current, total, name):
+        dialog = getattr(self, "_bulk_import_dialog", None)
+        if dialog is None:
+            return
+        dialog.setRange(0, max(1, int(total)))
+        dialog.setValue(int(current))
+        dialog.setLabelText(f"Обрабатываю {current}/{total}: {name}")
+
+    def _bulk_import_thread_finished(self):
+        self._bulk_import_thread = None
+        self._bulk_import_worker = None
+
+    def _finish_bulk_import(self, songs, errors):
+        dialog = getattr(self, "_bulk_import_dialog", None)
+        if dialog is not None:
+            dialog.close()
+            self._bulk_import_dialog = None
+
+        self.bot.playlist = [
+            (name, content) for name, content in self.bot.playlist if content.strip()
+        ]
+        existing_contents = {
+            content.strip()
+            for _name, content in self.bot.playlist
+            if content.strip()
+        }
+        existing_names = {name.casefold() for name, _content in self.bot.playlist}
+        additions = []
+        skipped = 0
+
+        for raw_name, raw_content in songs:
+            sanitized = self.bot.sanitize_song(raw_content)
+            content = sanitized.strip()
+            if not content or content in existing_contents:
+                skipped += 1
+                continue
+
+            base_name = str(raw_name).strip() or f"Song {len(self.bot.playlist) + len(additions) + 1}"
+            name = base_name
+            suffix = 2
+            while name.casefold() in existing_names:
+                name = f"{base_name} ({suffix})"
+                suffix += 1
+
+            additions.append((name, sanitized))
+            existing_names.add(name.casefold())
+            existing_contents.add(content)
+
+        was_empty = not self.bot.playlist
+        self.bot.playlist.extend(additions)
+        if was_empty and self.bot.playlist:
+            self.bot.song_index = 0
+            self.bot.song_name, self.bot.song = self.bot.playlist[0]
+            self.bot.note_index = 0
+            self.bot.frozen_note_index = 0
+            self.bot.progress = 0
+            self.bot._reset_ctrl_state()
+            self.bot._apply_song_profile()
+
+        if additions:
+            self.refresh_list()
+            self._save_playlist_silent()
+
+        summary = (
+            f"Добавлено песен: {len(additions)}\n"
+            f"Пропущено повторов или пустых записей: {skipped}\n"
+            f"Ошибок файлов: {len(errors)}"
+        )
+        if errors:
+            details = "\n".join(errors[:8])
+            if len(errors) > 8:
+                details += f"\nИ ещё ошибок: {len(errors) - 8}"
+            summary += f"\n\nПервые ошибки:\n{details}"
+
+        QtWidgets.QMessageBox.information(
+            self,
+            "Импорт завершён",
+            summary,
+        )
+        if additions:
+            self.status_label.setText(f"Добавлено песен: {len(additions)}")
+
     def add_song(self):
         text = self.song_input.toPlainText().strip()
         if not text: return
@@ -5190,10 +5841,15 @@ class BotGUI(QtWidgets.QWidget):
         try:
             backup_playlist()
             data = [{"name": n, "content": c} for n, c in self.bot.playlist]
-            with open(PLAYLIST_FILE, 'w', encoding='utf-8') as f:
+            temporary = PLAYLIST_FILE + ".tmp"
+            with open(temporary, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(temporary, PLAYLIST_FILE)
+            return True
         except Exception as e:
             logger.error(f"save playlist: {e}")
+            return False
 
     def save_playlist(self):
         try:
@@ -5201,6 +5857,258 @@ class BotGUI(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(self, tr('ui.done'), PLAYLIST_FILE)
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, tr('ui.error'), str(e))
+
+    def _load_bundled_catalog(self):
+        """Load release-bundled songs without mixing them into the local playlist."""
+        self.bundled_shared_catalog = []
+        if os.path.isfile(BUNDLED_PLAYLIST_FILE):
+            try:
+                bundled_songs, _catalogue_digest = load_bundled_playlist(
+                    BUNDLED_PLAYLIST_FILE
+                )
+                self.bundled_shared_catalog = [
+                    (str(name).strip() or "Song", self.bot.sanitize_song(content))
+                    for name, content in bundled_songs
+                    if isinstance(content, str) and content.strip()
+                ]
+                logger.info(
+                    "Loaded %s release-bundled songs.",
+                    len(self.bundled_shared_catalog),
+                )
+            except Exception as exc:
+                logger.error("Could not load the bundled catalogue: %s", exc)
+        self._combine_shared_catalogs()
+        return len(self.bundled_shared_catalog)
+
+    def _combine_shared_catalogs(self):
+        combined = []
+        seen = set()
+        for name, content in (
+            self.bundled_shared_catalog + self.online_shared_catalog
+        ):
+            clean_content = self.bot.sanitize_song(content).strip()
+            fingerprint = clean_content.casefold()
+            if not clean_content or fingerprint in seen:
+                continue
+            seen.add(fingerprint)
+            combined.append((str(name).strip() or "Song", clean_content))
+        self.shared_catalog = combined
+        self.refresh_shared_catalog()
+
+    def _on_playlist_tab_changed(self, index):
+        if index == 1 and not self._online_catalog_loaded:
+            self.refresh_online_shared_catalog()
+
+    def refresh_online_shared_catalog(self):
+        if self._shared_catalog_thread is not None:
+            if self._shared_catalog_thread.isRunning():
+                return
+
+        self.refresh_shared_btn.setEnabled(False)
+        self.shared_catalog_info.setText(tr('playlist.online_loading'))
+        thread = QtCore.QThread(self)
+        worker = _SharedCatalogWorker()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_online_catalog_loaded)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(
+            lambda: setattr(self, "_shared_catalog_thread", None)
+        )
+        self._shared_catalog_thread = thread
+        self._shared_catalog_worker = worker
+        thread.start()
+
+    def _on_online_catalog_loaded(self, songs, error):
+        if not error:
+            self.online_shared_catalog = [
+                (str(name).strip() or "Song", self.bot.sanitize_song(content))
+                for name, content in songs
+                if isinstance(content, str) and content.strip()
+            ]
+        self._online_catalog_loaded = not bool(error)
+        self._combine_shared_catalogs()
+        self.refresh_shared_btn.setEnabled(True)
+        if error:
+            logger.warning("Could not refresh the community catalogue: %s", error)
+            self.shared_catalog_info.setText(
+                tr('playlist.online_failed', error=str(error)[:180])
+            )
+        else:
+            self.shared_catalog_info.setText(
+                tr('playlist.online_ready', count=len(self.online_shared_catalog))
+            )
+
+    def refresh_shared_catalog(self):
+        if not hasattr(self, "shared_song_list"):
+            return
+
+        search_text = self.shared_search_input.text().strip().casefold()
+        self.shared_song_list.blockSignals(True)
+        self.shared_song_list.clear()
+        visible = 0
+
+        for name, content in self.shared_catalog:
+            if search_text and (
+                search_text not in name.casefold()
+                and search_text not in content.casefold()
+            ):
+                continue
+            item = QtWidgets.QListWidgetItem(name)
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, content)
+            self.shared_song_list.addItem(item)
+            visible += 1
+
+        self.shared_song_list.blockSignals(False)
+        self.shared_catalog_info.setText(
+            tr('playlist.shared_count', total=len(self.shared_catalog), shown=visible)
+        )
+
+    def open_shared_catalog(self):
+        dialog = VPSheetsBrowserDialog(
+            search_query=self.shared_search_input.text(),
+            search_field=self.shared_search_type.currentData() or "title",
+            parent=self,
+        )
+        dialog.song_added.connect(self._add_song_to_local)
+        dialog.exec()
+    
+    def _add_song_to_local(self, raw_name, raw_content):
+        sanitized = self.bot.sanitize_song(raw_content)
+        content = sanitized.strip()
+        if not content:
+            QtWidgets.QMessageBox.warning(
+                self, tr('ui.error'), tr('recording.empty')
+            )
+            return False
+
+        if any(existing.strip() == content for _name, existing in self.bot.playlist):
+            QtWidgets.QMessageBox.information(
+                self,
+                tr('ui.info'),
+                tr('playlist.already_local'),
+            )
+            return False
+
+        base_name = str(raw_name).strip() or f"Song {len(self.bot.playlist) + 1}"
+        existing_names = {
+            name.casefold() for name, _song in self.bot.playlist
+        }
+        name = base_name
+        suffix = 2
+        while name.casefold() in existing_names:
+            name = f"{base_name} ({suffix})"
+            suffix += 1
+
+        was_empty = not self.bot.playlist
+        self.bot.playlist.append((name, sanitized))
+        if was_empty:
+            self.bot.song_index = 0
+            self.bot.song_name = name
+            self.bot.song = sanitized
+            self.bot.note_index = 0
+            self.bot.frozen_note_index = 0
+            self.bot.progress = 0
+            self.bot._reset_ctrl_state()
+            self.bot._apply_song_profile()
+
+        if not self._save_playlist_silent():
+            self.bot.playlist.pop()
+            if was_empty:
+                self.bot.song_index = 0
+                self.bot.song_name = ""
+                self.bot.song = ""
+            QtWidgets.QMessageBox.warning(
+                self, tr('ui.error'), tr('playlist.save_failed')
+            )
+            return False
+
+        self.refresh_list()
+        self.playlist_tabs.setCurrentIndex(0)
+        if was_empty:
+            self.song_list.setCurrentRow(0)
+        self.refresh()
+        self.status_label.setText(tr('playlist.added_to_local', name=name))
+        return True
+
+    def publish_selected_song(self):
+        row = self.song_list.currentRow()
+        if row < 0 or row >= len(self.bot.playlist):
+            QtWidgets.QMessageBox.information(
+                self, tr('ui.info'), tr('songs.select_first')
+            )
+            return
+
+        name, content = self.bot.playlist[row]
+        try:
+            url = build_catalog_submission_url(name, content)
+        except ValueError:
+            QtWidgets.QMessageBox.warning(
+                self, tr('ui.error'), tr('playlist.publish_too_large')
+            )
+            return
+
+        answer = QtWidgets.QMessageBox.question(
+            self,
+            tr('playlist.publish_tooltip'),
+            tr('playlist.publish_confirm', name=name),
+            QtWidgets.QMessageBox.StandardButton.Yes
+            | QtWidgets.QMessageBox.StandardButton.No,
+            QtWidgets.QMessageBox.StandardButton.No,
+        )
+        if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+
+        opened = QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+        if opened:
+            self.status_label.setText(tr('playlist.publish_started'))
+            QtWidgets.QMessageBox.information(
+                self, tr('ui.done'), tr('playlist.publish_started')
+            )
+        else:
+            QtWidgets.QApplication.clipboard().setText(url)
+            QtWidgets.QMessageBox.information(
+                self,
+                tr('ui.info'),
+                tr('playlist.publish_started') + "\nURL copied to clipboard.",
+            )
+
+    def add_shared_selected_to_local(self):
+        item = self.shared_song_list.currentItem()
+        if item is None:
+            QtWidgets.QMessageBox.information(
+                self, tr('ui.info'), tr('playlist.select_shared_song')
+            )
+            return
+
+        self._add_song_to_local(
+            item.text(),
+            item.data(QtCore.Qt.ItemDataRole.UserRole) or "",
+        )
+
+    def import_shared_song_from_clipboard(self):
+        content = QtWidgets.QApplication.clipboard().text().strip()
+        if not content:
+            QtWidgets.QMessageBox.information(
+                self, tr('ui.info'), tr('playlist.clipboard_empty')
+            )
+            return
+
+        name = self.shared_song_name_input.text().strip()
+        if not name:
+            name, ok = QtWidgets.QInputDialog.getText(
+                self,
+                tr('songs.name_title'),
+                tr('songs.name_label'),
+                text=f"VP Sheets {len(self.bot.playlist) + 1}",
+            )
+            if not ok:
+                return
+
+        if self._add_song_to_local(name, content):
+            self.shared_song_name_input.clear()
 
     def load_playlist(self):
         try:
@@ -5211,13 +6119,20 @@ class BotGUI(QtWidgets.QWidget):
                     (d.get('name', 'Song'),
                         self.bot.sanitize_song(d.get('content') or d.get('song', '')))
                     for d in data
+                    if isinstance(d, dict)
                 ]
-                self.bot.song_index = 0
-                if self.bot.playlist:
-                    self.bot.song_name, self.bot.song = self.bot.playlist[0]
-                else:
-                    self.bot.song_name = ""; self.bot.song = ""
-                self.refresh_list()
+            self._load_bundled_catalog()
+            self.bot.song_index = 0
+            if self.bot.playlist:
+                self.bot.song_name, self.bot.song = self.bot.playlist[0]
+            else:
+                self.bot.song_name = ""; self.bot.song = ""
+            if (
+                any(content.strip() for _name, content in self.bot.playlist)
+                and not os.path.exists(PLAYLIST_FILE)
+            ):
+                self._save_playlist_silent()
+            self.refresh_list()
         except Exception as e:
             logger.error(f"Load playlist error: {e}")
 

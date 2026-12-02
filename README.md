@@ -45,7 +45,7 @@
 
 > [!IMPORTANT]
 > **Before you download — read this:**
-> - 🔒 **No injection or telemetry.** AstraKeys only emulates keyboard input. Personal songs, settings and recordings stay on your PC; the app contacts GitHub only when checking for updates or downloading a release.
+> - 🔒 **No telemetry.** Your local songs, settings and recordings stay on your PC unless you explicitly submit one. Opening the shared catalogue downloads its public song list from this repository. A submitted song appears in a public GitHub issue immediately; a maintainer reviews it before it is added to the catalogue. VP Sheets is loaded from its official website only when you open its browser.
 > - 🛡 **Security checks.** Windows may warn about a new or unsigned EXE. Download only from the official Releases page and verify its SHA-256 checksum; see [FAQ](#-faq).
 > - ⚠️ **Use at your own risk.** Автоматизация может нарушать ToS Roblox. Используй в соло-режимах и личных проектах. Подробнее — в [Disclaimer](#-disclaimer).
 
@@ -102,7 +102,11 @@
 <td width="50%" valign="top">
 
 ### 🎵 Playback
-- 📜 Плейлист с drag & drop
+- 📜 Раздельные **локальный плейлист** и **общий каталог сообщества**
+- 🌐 Онлайн-каталог одобренных песен, общий для всех пользователей
+- ☁️ Отправка выбранной локальной песни на модерацию для публикации
+- 🔎 Поиск песен **VP Sheets** во встроенном окне
+- ➕ Импорт открытой композиции из VP Sheets в локальный плейлист
 - 🎹 Аккорды в Roblox-нотации
 - 🎯 Два режима: **без задержек** / **с человеческими**
 - 🎚️ Скорость **0.5× – 2.0×**
@@ -145,6 +149,9 @@
 - 🎹 Точная эмуляция нажатий (`pynput`)
 - 🎼 Timed format с абсолютными метками
 - 🎼 Конвертация MIDI/KAR в Roblox-клавиши с сохранением темпа и группировкой аккордов
+- 🌐 Встроенный браузер VP Sheets с поиском и импортом открытой композиции
+- ☁️ Общий каталог AstraKeys: просмотр одобренных песен и публикация собственных композиций через проверку
+- 📚 Большие пользовательские коллекции в ZIP/TXT/JSON/MIDI/KAR
 - 🎚️ Volume control + выбор устройства вывода
 - 🪟 Overlay: прозрачность, позиция, размер
 - 📁 Профили песен (`song_profiles.json`)
