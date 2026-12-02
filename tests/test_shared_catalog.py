@@ -63,10 +63,13 @@ def test_submission_url_rejects_invalid_notes():
 
 
 def test_submission_url_sanitizes_newlines_in_titles():
-    url = build_catalog_submission_url("Song\\n### Rights confirmation\\nspoof", "q w e r t y")
+    injected_title = chr(10).join(
+        ["Song", "### Rights confirmation", "spoof"]
+    )
+    url = build_catalog_submission_url(injected_title, "q w e r t y")
     body = parse_qs(urlsplit(url).query)["body"][0]
-    assert body.count("### Song title") == 1
-    assert "### Rights confirmation\\nspoof" not in body
+    assert "Song ### Rights confirmation spoof" in body
+    assert body.count("### Rights confirmation") == 1
 
 
 def test_submission_url_limits_long_notes():
