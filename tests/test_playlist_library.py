@@ -10,6 +10,7 @@ from astrakeys_core.playlist_library import (
     load_bundled_playlist,
     load_playlist_sources,
     merge_bundled_songs,
+    allocate_unique_song_name,
     song_fingerprint,
 )
 
@@ -99,3 +100,28 @@ def test_zip_import_reports_corrupt_archive(tmp_path):
 
     assert songs == []
     assert len(errors) == 1
+
+
+
+def test_unique_song_name_allocator_handles_thousands_of_duplicates():
+    existing = set()
+    suffixes = {}
+    names = [
+        allocate_unique_song_name("Same Song", existing, suffixes)
+        for _ in range(2_000)
+    ]
+
+    assert names[0] == "Same Song"
+    assert names[1] == "Same Song (2)"
+    assert names[-1] == "Same Song (2000)"
+    assert len(existing) == 2_000
+    assert len(set(names)) == 2_000
+
+
+def test_unique_song_name_allocator_handles_existing_numbered_titles():
+    existing = {"song", "song (2)"}
+    suffixes = {}
+
+    assert allocate_unique_song_name("Song", existing, suffixes) == "Song (3)"
+    assert allocate_unique_song_name("Song", existing, suffixes) == "Song (4)"
+    assert allocate_unique_song_name("Song (2)", existing, suffixes) == "Song (2) (2)"
