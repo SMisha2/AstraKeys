@@ -29,8 +29,18 @@ from datetime import datetime
 
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
-from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
-from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+try:
+    from PyQt6.QtWebEngineCore import (
+        QWebEnginePage,
+        QWebEngineProfile,
+        QWebEngineScript,
+    )
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+    HAS_WEBENGINE = True
+except ImportError:
+    QWebEnginePage = QWebEngineProfile = QWebEngineScript = QWebEngineView = None
+    HAS_WEBENGINE = False
 
 from astrakeys_core.notes import (
     MIXED_TOKEN_RE,
@@ -76,10 +86,18 @@ from astrakeys_core.vp_sheets import (
     VP_RESPONSE_CAPTURE_SCRIPT,
     VP_SHEETS_URL,
     extract_vp_sheet_candidates,
+    normalize_vp_sheet_notes,
 )
 from astrakeys_core.shared_catalog import (
     build_catalog_submission_url,
     load_shared_catalog,
+)
+from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
+from astrakeys_core.update_manager import (
+    FLAVORS as UPDATE_FLAVORS,
+    parse_checksum_file,
+    parse_release_catalog,
+    select_release,
 )
 from astrakeys_converter import ConverterDialog
 
@@ -123,7 +141,8 @@ except Exception:
 CURRENT_VERSION = "1.4.5"
 GITHUB_OWNER = "SMisha2"
 GITHUB_REPO = "AstraKeys"
-ASSET_NAME = "AstraKeys.exe"
+BUILD_FLAVOR = _BUILD_FLAVOR if _BUILD_FLAVOR in {"full", "lite"} else "full"
+ASSET_NAME = f"AstraKeys-{BUILD_FLAVOR}.exe"
 
 # Keep user data outside the installation directory. This makes shortcuts and
 # launches from arbitrary working directories behave consistently.
@@ -628,7 +647,7 @@ LANGUAGES = {
     'ru': {
         'app.title': 'AstraKeys',
         'app.about_title': 'О программе',
-        'app.about_text': ('AstraKeys v{version}\nАвтор: SMisha2\n\nПианино для Roblox.'),
+        'app.about_text': ('AstraKeys v{version} · {flavor}\nАвтор: SMisha2\n\nПианино для Roblox.'),
         'ui.ok': 'OK', 'ui.cancel': 'Отмена', 'ui.close': 'Закрыть',
         'ui.yes': 'Да', 'ui.no': 'Нет', 'ui.add': 'Добавить',
         'ui.remove': 'Удалить', 'ui.save': 'Сохранить', 'ui.load': 'Загрузить',
@@ -648,6 +667,9 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свой цвет',
         'playlist.section': 'ЛОКАЛЬНЫЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальный',
+        'playlist.action_add': 'Добавить', 'playlist.action_remove': 'Удалить',
+        'playlist.action_rename': 'Имя', 'playlist.action_save': 'Экспорт',
+        'playlist.action_load': 'Открыть', 'playlist.action_bulk': 'Импорт',
         'playlist.shared_tab': 'Общий каталог',
         'playlist.shared_intro': 'Общий каталог AstraKeys: одобренные песни сообщества. Свои композиции можно отправить на проверку. VP Sheets открывается отдельно.',
         'playlist.shared_search_placeholder': 'Введите запрос для поиска…',
@@ -696,7 +718,7 @@ LANGUAGES = {
         'playlist.add_tooltip': 'Добавить', 'playlist.remove_tooltip': 'Удалить',
         'playlist.rename_tooltip': 'Переименовать', 'playlist.save_tooltip': 'Сохранить',
         'playlist.load_tooltip': 'Загрузить', 'playlist.bulk_import_tooltip': 'Импортировать много песен', 'playlist.manage_recordings': 'Записи',
-        'playlist.overlay': 'Ноты', 'playlist.history': 'История',
+        'playlist.overlay': 'Оверлей', 'playlist.history': 'История',
         'playlist.hotkeys': 'Хоткеи', 'playlist.profile': 'Профиль песни',
         'converter.open': '🎼 MIDI-конвертер',
         'converter.added': 'Добавлено в плейлист: {name}',
@@ -739,6 +761,14 @@ LANGUAGES = {
         'status.preview': 'Превью',
         'help.text': 'F1 пуск · F2 рестарт · F3/F4 ±25 · F6 заморозка · F7 режим · F8 песня · F9 стоп · F12 запись',
         'overlay.pin_tooltip': 'Поверх окон', 'overlay.opacity_tooltip': 'Прозрачность',
+        'overlay.target_tooltip': 'Выбрать приложение, над которым показывать ноты',
+        'overlay.select_title': 'Поверх какого приложения показывать ноты?',
+        'overlay.select_window': 'Приложение', 'overlay.desktop': 'Свободно — поверх рабочего стола',
+        'overlay.select_hint': 'Окно будет отслеживаться: заметки останутся поверх него при перемещении и изменении размера.',
+        'overlay.windows_unavailable': 'Выбор окна доступен только в Windows.',
+        'overlay.position': 'Положение', 'overlay.top_left': 'Сверху слева',
+        'overlay.top_right': 'Сверху справа', 'overlay.bottom_left': 'Снизу слева',
+        'overlay.bottom_right': 'Снизу справа',
         'overlay.close_tooltip': 'Скрыть', 'overlay.font_size': 'Размер шрифта',
         'overlay.lines': 'Строк', 'overlay.reset': 'Сбросить', 'overlay.opacity_1pct': '1%',
         'pedal.title': 'Педали', 'pedal.placeholder': 'Символ',
@@ -765,8 +795,17 @@ LANGUAGES = {
         'editor.undo': 'Отменить', 'editor.redo': 'Вернуть',
         'editor.delete_note': 'Удалить ноту', 'editor.save_changes': 'Сохранить',
         'log.title': 'Лог', 'log.copy': 'Копировать', 'log.close': 'Закрыть',
-        'update.error': 'Ошибка', 'update.latest': 'Последняя версия',
+        'update.error': 'Ошибка', 'update.latest': 'Установлена последняя версия',
         'update.asset_missing': 'Файл не найден', 'update.version_unknown': 'Неизвестная версия',
+        'update.choose_title': 'Выбор обновления AstraKeys',
+        'update.choose_version': 'Версия',
+        'update.choose_edition': 'Редакция',
+        'update.full': 'Full — полная, со встроенным VP Sheets',
+        'update.lite': 'Lite — облегчённая, без встроенного браузера',
+        'update.no_compatible': 'Нет релизов с подходящими файлами автообновления.',
+        'update.selected_edition': 'Выбрана версия v{version}. Перед заменой файл будет проверен по SHA-256.',
+        'update.downgrade': 'Установить v{selected} вместо текущей v{current}?',
+        'vp_browser.lite_notice': 'В Lite встроенный браузер отключён для уменьшения размера. VP Sheets откроется во внешнем браузере. Для импорта песни скопируй ноты и используй импорт из буфера обмена.',
         'songs.name_title': 'Название', 'songs.name_label': 'Введите:',
         'songs.new_name': 'Новое имя:', 'songs.delete_title': 'Удаление',
         'songs.delete_text': 'Удалить "{name}"?', 'songs.default_name': 'Песня {n}',
@@ -791,7 +830,7 @@ LANGUAGES = {
     },
     'en': {
         'app.title': 'AstraKeys', 'app.about_title': 'About',
-        'app.about_text': ('AstraKeys v{version}\nAuthor: SMisha2\n\nPiano for Roblox.'),
+        'app.about_text': ('AstraKeys v{version} · {flavor}\nAuthor: SMisha2\n\nPiano for Roblox.'),
         'ui.ok': 'OK', 'ui.cancel': 'Cancel', 'ui.close': 'Close',
         'ui.yes': 'Yes', 'ui.no': 'No', 'ui.add': 'Add', 'ui.remove': 'Remove',
         'ui.save': 'Save', 'ui.load': 'Load', 'ui.import': 'Import',
@@ -807,6 +846,9 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Custom color',
         'playlist.section': 'LOCAL PLAYLIST',
         'playlist.local_tab': 'Local',
+        'playlist.action_add': 'Add', 'playlist.action_remove': 'Remove',
+        'playlist.action_rename': 'Rename', 'playlist.action_save': 'Export',
+        'playlist.action_load': 'Open', 'playlist.action_bulk': 'Import',
         'playlist.shared_tab': 'Shared catalogue',
         'playlist.shared_intro': 'AstraKeys community catalogue with reviewed songs. You can submit your own arrangements for review. VP Sheets opens separately.',
         'playlist.shared_search_placeholder': 'Enter your search…',
@@ -856,7 +898,7 @@ LANGUAGES = {
         'playlist.rename_tooltip': 'Rename',
         'playlist.save_tooltip': 'Save', 'playlist.load_tooltip': 'Load',
         'playlist.bulk_import_tooltip': 'Bulk import songs',
-        'playlist.manage_recordings': 'Recordings', 'playlist.overlay': 'Notes',
+        'playlist.manage_recordings': 'Recordings', 'playlist.overlay': 'Overlay',
         'playlist.history': 'History', 'playlist.hotkeys': 'Hotkeys',
         'playlist.profile': 'Profile',
         'converter.open': '🎼 MIDI Converter',
@@ -899,6 +941,14 @@ LANGUAGES = {
         'status.preview': 'Preview',
         'help.text': 'F1 play · F2 restart · F3/F4 ±25 · F6 freeze · F7 mode · F8 song · F9 stop · F12 record',
         'overlay.pin_tooltip': 'Pin', 'overlay.opacity_tooltip': 'Opacity',
+        'overlay.target_tooltip': 'Choose the app window for the notes overlay',
+        'overlay.select_title': 'Choose which app should appear behind the notes?',
+        'overlay.select_window': 'Application', 'overlay.desktop': 'Free — over the desktop',
+        'overlay.select_hint': 'The overlay follows this window when it moves or changes size.',
+        'overlay.windows_unavailable': 'Window selection is available on Windows only.',
+        'overlay.position': 'Position', 'overlay.top_left': 'Top left',
+        'overlay.top_right': 'Top right', 'overlay.bottom_left': 'Bottom left',
+        'overlay.bottom_right': 'Bottom right',
         'overlay.close_tooltip': 'Hide', 'overlay.font_size': 'Font size',
         'overlay.lines': 'Lines', 'overlay.reset': 'Reset', 'overlay.opacity_1pct': '1%',
         'pedal.title': 'Pedals', 'pedal.placeholder': 'Char',
@@ -925,8 +975,17 @@ LANGUAGES = {
         'editor.undo': 'Undo', 'editor.redo': 'Redo',
         'editor.delete_note': 'Delete note', 'editor.save_changes': 'Save',
         'log.title': 'Log', 'log.copy': 'Copy', 'log.close': 'Close',
-        'update.error': 'Error', 'update.latest': 'Latest version',
+        'update.error': 'Error', 'update.latest': 'The latest version is installed',
         'update.asset_missing': 'Asset missing', 'update.version_unknown': 'Unknown version',
+        'update.choose_title': 'Choose AstraKeys update',
+        'update.choose_version': 'Version',
+        'update.choose_edition': 'Edition',
+        'update.full': 'Full — includes the built-in VP Sheets browser',
+        'update.lite': 'Lite — smaller build without the embedded browser',
+        'update.no_compatible': 'No releases with compatible auto-update files were found.',
+        'update.selected_edition': 'Selected v{version}. The downloaded file will be verified with SHA-256 before replacement.',
+        'update.downgrade': 'Install v{selected} instead of the current v{current}?',
+        'vp_browser.lite_notice': 'The embedded browser is disabled in Lite to keep the download smaller. VP Sheets will open in your default browser. Copy the notes there and use Import from clipboard in AstraKeys.',
         'songs.name_title': 'Name', 'songs.name_label': 'Enter:',
         'songs.new_name': 'New name:', 'songs.delete_title': 'Delete',
         'songs.delete_text': 'Delete "{name}"?', 'songs.default_name': 'Song {n}',
@@ -951,7 +1010,7 @@ LANGUAGES = {
     },
     'uk': {
         'app.title': 'AstraKeys', 'app.about_title': 'Про програму',
-        'app.about_text': ('AstraKeys v{version}\nАвтор: SMisha2\n\nПіаніно для Roblox.'),
+        'app.about_text': ('AstraKeys v{version} · {flavor}\nАвтор: SMisha2\n\nПіаніно для Roblox.'),
         'ui.ok': 'OK', 'ui.cancel': 'Скасувати', 'ui.close': 'Закрити',
         'ui.yes': 'Так', 'ui.no': 'Ні', 'ui.add': 'Додати', 'ui.remove': 'Видалити',
         'ui.save': 'Зберегти', 'ui.load': 'Завантажити', 'ui.import': 'Імпорт',
@@ -967,6 +1026,9 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свій колір',
         'playlist.section': 'ЛОКАЛЬНИЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальний',
+        'playlist.action_add': 'Додати', 'playlist.action_remove': 'Видалити',
+        'playlist.action_rename': 'Назва', 'playlist.action_save': 'Експорт',
+        'playlist.action_load': 'Відкрити', 'playlist.action_bulk': 'Імпорт',
         'playlist.shared_tab': 'Спільний каталог',
         'playlist.shared_intro': 'Спільний каталог AstraKeys із перевіреними піснями спільноти. Власні композиції можна надіслати на перевірку. VP Sheets відкривається окремо.',
         'playlist.shared_search_placeholder': 'Введіть запит для пошуку…',
@@ -1016,7 +1078,7 @@ LANGUAGES = {
         'playlist.remove_tooltip': 'Видалити', 'playlist.rename_tooltip': 'Перейменувати',
         'playlist.save_tooltip': 'Зберегти', 'playlist.load_tooltip': 'Завантажити',
         'playlist.bulk_import_tooltip': 'Імпортувати багато пісень',
-        'playlist.manage_recordings': 'Записи', 'playlist.overlay': 'Ноти',
+        'playlist.manage_recordings': 'Записи', 'playlist.overlay': 'Оверлей',
         'playlist.history': 'Історія', 'playlist.hotkeys': 'Хоткеї',
         'playlist.profile': 'Профіль',
         'converter.open': '🎼 MIDI-конвертер',
@@ -1056,6 +1118,14 @@ LANGUAGES = {
         'status.preview': 'Прев\'ю',
         'help.text': 'F1 пуск · F2 рестарт · F3/F4 ±25 · F6 заморозка · F7 режим · F8 пісня · F9 стоп · F12 запис',
         'overlay.pin_tooltip': 'Поверх вікон', 'overlay.opacity_tooltip': 'Прозорість',
+        'overlay.target_tooltip': 'Вибрати програму, над якою показувати ноти',
+        'overlay.select_title': 'Поверх якої програми показувати ноти?',
+        'overlay.select_window': 'Програма', 'overlay.desktop': 'Вільно — поверх робочого столу',
+        'overlay.select_hint': 'Вікно відстежуватиметься: нотатки залишатимуться поверх нього під час переміщення та зміни розміру.',
+        'overlay.windows_unavailable': 'Вибір вікна доступний лише у Windows.',
+        'overlay.position': 'Положення', 'overlay.top_left': 'Зверху ліворуч',
+        'overlay.top_right': 'Зверху праворуч', 'overlay.bottom_left': 'Знизу ліворуч',
+        'overlay.bottom_right': 'Знизу праворуч',
         'overlay.close_tooltip': 'Сховати', 'overlay.font_size': 'Розмір шрифту',
         'overlay.lines': 'Рядків', 'overlay.reset': 'Скинути', 'overlay.opacity_1pct': '1%',
         'pedal.title': 'Педалі', 'pedal.placeholder': 'Символ',
@@ -1082,8 +1152,17 @@ LANGUAGES = {
         'editor.undo': 'Скасувати', 'editor.redo': 'Повернути',
         'editor.delete_note': 'Видалити ноту', 'editor.save_changes': 'Зберегти',
         'log.title': 'Лог', 'log.copy': 'Копіювати', 'log.close': 'Закрити',
-        'update.error': 'Помилка', 'update.latest': 'Остання версія',
+        'update.error': 'Помилка', 'update.latest': 'Встановлено останню версію',
         'update.asset_missing': 'Файл не знайдено', 'update.version_unknown': 'Невідома версія',
+        'update.choose_title': 'Вибір оновлення AstraKeys',
+        'update.choose_version': 'Версія',
+        'update.choose_edition': 'Редакція',
+        'update.full': 'Full — повна, із вбудованим VP Sheets',
+        'update.lite': 'Lite — полегшена, без вбудованого браузера',
+        'update.no_compatible': 'Не знайдено релізів із сумісними файлами автооновлення.',
+        'update.selected_edition': 'Вибрано версію v{version}. Перед заміною файл буде перевірено за SHA-256.',
+        'update.downgrade': 'Встановити v{selected} замість поточної v{current}?',
+        'vp_browser.lite_notice': 'У Lite вбудований браузер вимкнено, щоб зменшити розмір. VP Sheets відкриється у зовнішньому браузері. Скопіюй ноти та скористайся імпортом з буфера обміну.',
         'songs.name_title': 'Назва', 'songs.name_label': 'Введіть:',
         'songs.new_name': 'Нова назва:', 'songs.delete_title': 'Видалення',
         'songs.delete_text': 'Видалити "{name}"?', 'songs.default_name': 'Пісня {n}',
@@ -1212,14 +1291,22 @@ def activate_roblox_window():
     return False
 
 
-def fetch_latest_release_info():
-    api = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
-    try:
-        r = requests.get(api, timeout=10)
-        r.raise_for_status()
-        return r.json(), None
-    except Exception as e:
-        return None, str(e)
+def fetch_release_catalog():
+    """Fetch stable releases and retain only editions with executable + checksum."""
+    api = (
+        f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}"
+        "/releases?per_page=50"
+    )
+    response = requests.get(
+        api,
+        timeout=15,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "AstraKeys-updater",
+        },
+    )
+    response.raise_for_status()
+    return parse_release_catalog(response.json())
 
 
 def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, max_retries=3):
@@ -1558,8 +1645,11 @@ class AudioNotePlayer:
 
 class NoteOverlayWindow(QtWidgets.QWidget):
     def __init__(self, bot=None, parent_gui=None):
-        super().__init__(parent_gui)
+        # Keep the overlay as an independent top-level window so it remains
+        # visible over the selected app even when the main AstraKeys window is minimised.
+        super().__init__(None)
         self.bot = bot
+        self.parent_gui = parent_gui
         self.setWindowFlags(QtCore.Qt.WindowType.WindowStaysOnTopHint |
                             QtCore.Qt.WindowType.FramelessWindowHint |
                             QtCore.Qt.WindowType.Tool)
@@ -1572,6 +1662,11 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.text_color = "#ffd86a"
         self.highlight_bg = "rgba(255,216,106,0.35)"
         self.accent_color = "#d4af37"
+        self.target_hwnd = None
+        self.target_title = ""
+        self.target_anchor = "top-right"
+        self.user_hidden = False
+        self._target_was_available = False
         self.dragging = False
         self.drag_pos = None
         self.init_ui()
@@ -1584,7 +1679,8 @@ class NoteOverlayWindow(QtWidgets.QWidget):
                     screen.height() - self.height() - 80)
         self.update_timer = QtCore.QTimer()
         self.update_timer.timeout.connect(self._perform_update)
-        self.update_timer.start(100)
+        self.update_timer.timeout.connect(self._track_target_window)
+        self.update_timer.start(150)
         self.pending_update = None
         self.setWindowOpacity(0.0)
 
@@ -1601,6 +1697,9 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.progress_label = QtWidgets.QLabel("0%")
         self.progress_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
         tbl.addWidget(self.progress_label, 1)
+        self.target_btn = self._btn("▣", 'overlay.target_tooltip')
+        self.target_btn.clicked.connect(self.select_target_window)
+        tbl.addWidget(self.target_btn)
         self.pin_btn = self._btn("📌", 'overlay.pin_tooltip')
         self.opacity_btn = self._btn("◐", 'overlay.opacity_tooltip')
         self.close_btn = self._btn("✕", 'overlay.close_tooltip')
@@ -1642,6 +1741,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         return b
 
     def refresh_tooltips(self):
+        self.target_btn.setToolTip(tr('overlay.target_tooltip'))
         self.pin_btn.setToolTip(tr('overlay.pin_tooltip'))
         self.opacity_btn.setToolTip(tr('overlay.opacity_tooltip'))
         self.close_btn.setToolTip(tr('overlay.close_tooltip'))
@@ -1737,7 +1837,8 @@ class NoteOverlayWindow(QtWidgets.QWidget):
             if os.path.exists(OVERLAY_FILE):
                 s = json.load(open(OVERLAY_FILE, encoding="utf-8"))
                 for k in ("opacity", "font_size", "lines", "chars_per_line",
-                            "bg_color", "text_color", "highlight_bg", "accent_color"):
+                            "bg_color", "text_color", "highlight_bg", "accent_color",
+                            "target_title", "target_anchor"):
                     if k in s:
                         setattr(self, k, s[k])
         except Exception:
@@ -1747,7 +1848,8 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         try:
             json.dump({k: getattr(self, k) for k in
                         ("opacity", "font_size", "lines", "chars_per_line",
-                        "bg_color", "text_color", "highlight_bg", "accent_color")},
+                        "bg_color", "text_color", "highlight_bg", "accent_color",
+                        "target_title", "target_anchor")},
                         open(OVERLAY_FILE, "w", encoding="utf-8"), indent=2)
         except Exception:
             pass
@@ -1779,6 +1881,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.apply_settings(); self.save_settings()
 
     def show_with_fade(self):
+        self.user_hidden = False
         self.setWindowOpacity(0.0)
         super().show()
         anim = QtCore.QPropertyAnimation(self, b"windowOpacity")
@@ -1790,6 +1893,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self._fade_anim = anim   # ← держим ссылку, чтобы GC не съел
 
     def hide_with_fade(self):
+        self.user_hidden = True
         anim = QtCore.QPropertyAnimation(self, b"windowOpacity")
         anim.setDuration(220)
         anim.setStartValue(self.windowOpacity())
@@ -1815,6 +1919,202 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.dragging = False
         super().mouseReleaseEvent(e)
 
+    def _visible_windows(self):
+        """Return titled, visible top-level windows, excluding AstraKeys itself."""
+        if win32gui is None:
+            return []
+        own_handles = set()
+        try:
+            own_handles.add(int(self.winId()))
+        except Exception:
+            pass
+        if self.parent_gui is not None:
+            try:
+                own_handles.add(int(self.parent_gui.winId()))
+            except Exception:
+                pass
+
+        windows = []
+
+        def collect(hwnd, _extra):
+            try:
+                if hwnd in own_handles or not win32gui.IsWindowVisible(hwnd):
+                    return True
+                title = win32gui.GetWindowText(hwnd).strip()
+                if not title:
+                    return True
+                # Ignore tool windows and unnamed shell surfaces where possible.
+                try:
+                    class_name = win32gui.GetClassName(hwnd)
+                    if class_name in {"Shell_TrayWnd", "Progman", "WorkerW"}:
+                        return True
+                except Exception:
+                    pass
+                windows.append((title, int(hwnd)))
+            except Exception:
+                pass
+            return True
+
+        try:
+            win32gui.EnumWindows(collect, None)
+        except Exception as exc:
+            logger.warning("Could not enumerate application windows: %s", exc)
+        return sorted(windows, key=lambda item: (item[0].casefold(), item[1]))
+
+    def select_target_window(self):
+        """Choose the application window the floating notes should follow."""
+        if win32gui is None:
+            QtWidgets.QMessageBox.information(
+                self,
+                tr("overlay.select_title"),
+                tr("overlay.windows_unavailable"),
+            )
+            return
+
+        dialog = QtWidgets.QDialog(self)
+        dialog.setWindowTitle(tr("overlay.select_title"))
+        dialog.setMinimumWidth(430)
+        layout = QtWidgets.QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 18, 18, 16)
+        layout.setSpacing(10)
+
+        window_label = QtWidgets.QLabel(tr("overlay.select_window"))
+        layout.addWidget(window_label)
+        window_combo = QtWidgets.QComboBox()
+        window_combo.setMinimumHeight(36)
+        window_combo.addItem(tr("overlay.desktop"), 0)
+        windows = self._visible_windows()
+        for title, hwnd in windows:
+            window_combo.addItem(title, hwnd)
+        if self.target_title:
+            for index in range(1, window_combo.count()):
+                if window_combo.itemText(index) == self.target_title:
+                    window_combo.setCurrentIndex(index)
+                    break
+        else:
+            window_combo.setCurrentIndex(0)
+        layout.addWidget(window_combo)
+
+        position_label = QtWidgets.QLabel(tr("overlay.position"))
+        layout.addWidget(position_label)
+        position_combo = QtWidgets.QComboBox()
+        anchors = (
+            ("top-left", "overlay.top_left"),
+            ("top-right", "overlay.top_right"),
+            ("bottom-left", "overlay.bottom_left"),
+            ("bottom-right", "overlay.bottom_right"),
+        )
+        for value, label_key in anchors:
+            position_combo.addItem(tr(label_key), value)
+        anchor_index = position_combo.findData(self.target_anchor)
+        position_combo.setCurrentIndex(max(0, anchor_index))
+        layout.addWidget(position_combo)
+
+        note = QtWidgets.QLabel(
+            tr("overlay.select_hint")
+        )
+        note.setWordWrap(True)
+        note.setObjectName("status_normal")
+        layout.addWidget(note)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText(tr("ui.ok"))
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText(tr("ui.cancel"))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+
+        hwnd = int(window_combo.currentData() or 0)
+        self.target_hwnd = hwnd or None
+        self.target_title = window_combo.currentText() if hwnd else ""
+        self.target_anchor = str(position_combo.currentData() or "top-right")
+        self._target_was_available = False
+        self.user_hidden = False
+        self.save_settings()
+        if self.target_hwnd:
+            self._track_target_window()
+        else:
+            self.show()
+
+    def _resolve_target_hwnd(self):
+        if win32gui is None or not self.target_title:
+            return None
+        try:
+            if self.target_hwnd and win32gui.IsWindow(self.target_hwnd):
+                return self.target_hwnd
+        except Exception:
+            pass
+
+        matches = []
+
+        def collect(hwnd, _extra):
+            try:
+                if (
+                    win32gui.IsWindowVisible(hwnd)
+                    and win32gui.GetWindowText(hwnd).strip() == self.target_title
+                ):
+                    matches.append(int(hwnd))
+            except Exception:
+                pass
+            return True
+
+        try:
+            win32gui.EnumWindows(collect, None)
+        except Exception:
+            pass
+        self.target_hwnd = matches[0] if matches else None
+        return self.target_hwnd
+
+    def _track_target_window(self):
+        """Keep the overlay attached to the selected app without stealing focus."""
+        if not self.target_title or self.user_hidden or win32gui is None:
+            return
+        hwnd = self._resolve_target_hwnd()
+        if hwnd is None:
+            if self._target_was_available:
+                self.hide()
+            return
+
+        self._target_was_available = True
+        try:
+            current_title = win32gui.GetWindowText(hwnd).strip()
+            if current_title and current_title != self.target_title:
+                self.target_title = current_title
+                self.save_settings()
+            if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+                self.hide()
+                return
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            width = max(1, int(right - left))
+            height = max(1, int(bottom - top))
+            margin = 14
+            own_width = self.width()
+            own_height = self.height()
+            if self.target_anchor == "top-left":
+                x, y = left + margin, top + margin
+            elif self.target_anchor == "bottom-left":
+                x, y = left + margin, bottom - own_height - margin
+            elif self.target_anchor == "bottom-right":
+                x, y = right - own_width - margin, bottom - own_height - margin
+            else:
+                x, y = right - own_width - margin, top + margin
+
+            x = max(left + margin, min(x, right - own_width - margin))
+            y = max(top + margin, min(y, bottom - own_height - margin))
+            if self.pos().x() != x or self.pos().y() != y:
+                self.move(x, y)
+            if not self.isVisible():
+                self.setWindowOpacity(self.opacity)
+                self.show()
+        except Exception as exc:
+            logger.debug("Overlay target tracking skipped: %s", exc)
+
     def toggle_pin(self):
         flags = self.windowFlags()
         if flags & QtCore.Qt.WindowType.WindowStaysOnTopHint:
@@ -1837,6 +2137,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
             self.save_settings()
 
     def closeEvent(self, e):
+        self.user_hidden = True
         self.save_settings(); self.hide(); e.ignore()
 
 
@@ -2274,6 +2575,11 @@ class RobloxPianoBot(QtCore.QObject):
         self.bpm = 120
         self.speed = 1.0
         self.hotkeys = load_hotkeys()
+        if BUILD_FLAVOR == "lite":
+            # Recording is intentionally not part of Lite; do not activate it
+            # through legacy hotkeys that may remain in the user's settings.
+            self.hotkeys.pop("record", None)
+            self.hotkeys.pop("last_rec", None)
         self.song_profiles = load_profiles()
         self.play_history = load_history()
         self._play_start_time = None
@@ -4576,6 +4882,151 @@ class _SharedCatalogWorker(QtCore.QObject):
             self.completed.emit([], str(exc))
 
 
+class _ReleaseCatalogWorker(QtCore.QObject):
+    completed = QtCore.pyqtSignal(object, str)
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        try:
+            self.completed.emit(fetch_release_catalog(), "")
+        except Exception as exc:  # noqa: BLE001 - return network/API errors to the UI
+            self.completed.emit([], str(exc))
+
+
+class _UpdateDownloadWorker(QtCore.QObject):
+    progress = QtCore.pyqtSignal(int)
+    completed = QtCore.pyqtSignal(bool, str, str, str)
+
+    def __init__(self, release, flavor):
+        super().__init__()
+        self.release = release
+        self.flavor = flavor
+
+    @QtCore.pyqtSlot()
+    def run(self):
+        temporary_path = ""
+        try:
+            variant = self.release["variants"][self.flavor]
+            filename = variant["filename"]
+            install_dir = os.path.dirname(os.path.abspath(sys.argv[0]))
+            temporary_path = os.path.join(
+                install_dir,
+                f".AstraKeys-{self.flavor}-{os.getpid()}-update.exe",
+            )
+
+            def report_progress(value):
+                self.progress.emit(max(0, min(95, int(value * 0.95))))
+
+            ok, error = download_asset_to_file(
+                variant["url"],
+                temporary_path,
+                progress_callback=report_progress,
+            )
+            if not ok:
+                raise RuntimeError(error or "Could not download the update.")
+
+            checksum_response = requests.get(
+                variant["checksum_url"],
+                timeout=20,
+                headers={"User-Agent": "AstraKeys-updater"},
+            )
+            checksum_response.raise_for_status()
+            expected_digest = parse_checksum_file(
+                checksum_response.text,
+                filename,
+            )
+            actual_digest = sha256_file(temporary_path)
+            if actual_digest != expected_digest:
+                raise RuntimeError(
+                    "The downloaded update failed SHA-256 verification."
+                )
+
+            published_digest = variant.get("digest", "")
+            if published_digest.startswith("sha256:"):
+                published_digest = published_digest.split(":", 1)[1]
+                if actual_digest != published_digest:
+                    raise RuntimeError(
+                        "The GitHub asset digest does not match the downloaded file."
+                    )
+
+            self.progress.emit(100)
+            self.completed.emit(True, temporary_path, filename, "")
+        except Exception as exc:  # noqa: BLE001 - report the failure to the UI
+            if temporary_path and os.path.exists(temporary_path):
+                try:
+                    os.remove(temporary_path)
+                except OSError:
+                    pass
+            self.completed.emit(False, "", "", str(exc))
+
+
+class UpdateSelectionDialog(QtWidgets.QDialog):
+    """Let a user choose a stable release and the Full/Lite edition."""
+
+    def __init__(self, releases, current_flavor, parent=None):
+        super().__init__(parent)
+        self.releases = list(releases)
+        self.current_flavor = current_flavor if current_flavor in UPDATE_FLAVORS else "full"
+        self.setWindowTitle(tr("update.choose_title"))
+        self.setMinimumWidth(420)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        form = QtWidgets.QFormLayout()
+        self.version_combo = QtWidgets.QComboBox()
+        for release in self.releases:
+            published = str(release.get("published_at") or "")[:10]
+            label = f"v{release['version']}"
+            if published:
+                label += f"  ·  {published}"
+            self.version_combo.addItem(label, release)
+        self.flavor_combo = QtWidgets.QComboBox()
+        form.addRow(tr("update.choose_version"), self.version_combo)
+        form.addRow(tr("update.choose_edition"), self.flavor_combo)
+        layout.addLayout(form)
+
+        self.note_label = QtWidgets.QLabel()
+        self.note_label.setWordWrap(True)
+        self.note_label.setObjectName("status_normal")
+        layout.addWidget(self.note_label)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        self.version_combo.currentIndexChanged.connect(self._sync_editions)
+        self._sync_editions()
+
+    def _sync_editions(self):
+        release = self.version_combo.currentData()
+        self.flavor_combo.clear()
+        if not release:
+            self.note_label.setText(tr("update.no_compatible"))
+            return
+        variants = release.get("variants", {})
+        for flavor in UPDATE_FLAVORS:
+            if flavor not in variants:
+                continue
+            label = tr("update.full") if flavor == "full" else tr("update.lite")
+            self.flavor_combo.addItem(label, flavor)
+        preferred_index = self.flavor_combo.findData(self.current_flavor)
+        if preferred_index >= 0:
+            self.flavor_combo.setCurrentIndex(preferred_index)
+        self.note_label.setText(
+            tr("update.selected_edition", version=release["version"])
+        )
+
+    def selected_update(self):
+        release = self.version_combo.currentData()
+        flavor = self.flavor_combo.currentData()
+        if not release or flavor not in release.get("variants", {}):
+            return None, None
+        return release, flavor
+
+
 class VPSheetsBrowserDialog(QtWidgets.QDialog):
     """Embedded official VP Sheets browser with a safe import-to-local action."""
 
@@ -5031,31 +5482,57 @@ class BotGUI(QtWidgets.QWidget):
         local_layout = QtWidgets.QVBoxLayout(local_page)
         local_layout.setContentsMargins(8, 8, 8, 8)
         local_layout.setSpacing(8)
-        self._lbl('playlist.section', local_layout, obj_name='section_label')
+        self.playlist_section_label = self._lbl('playlist.section', local_layout, obj_name='section_label')
         self.song_list = QtWidgets.QListWidget()
         self.song_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
         self.song_list.model().rowsMoved.connect(self.handle_rows_moved)
         self.song_list.currentRowChanged.connect(self._on_song_selected)
         local_layout.addWidget(self.song_list, 1)
 
-        pl_btns = QtWidgets.QHBoxLayout()
+        pl_btns = (
+            QtWidgets.QVBoxLayout()
+            if BUILD_FLAVOR == "lite"
+            else QtWidgets.QHBoxLayout()
+        )
         pl_btns.setSpacing(4)
-        for sym, key, cb in [
-            ("＋", 'playlist.add_tooltip', self.add_song),
-            ("🗑", 'playlist.remove_tooltip', self.remove_song),
-            ("✏", 'playlist.rename_tooltip', self.rename_song),
-            ("💾", 'playlist.save_tooltip', self.save_playlist),
-            ("📂", 'playlist.load_tooltip', self.load_playlist_dialog),
-            ("📚", 'playlist.bulk_import_tooltip', self.import_songs_bulk),
-        ]:
-            button = self._icon_btn(sym, key)
-            button.clicked.connect(cb)
-            pl_btns.addWidget(button)
+        playlist_actions = [
+            ("＋", 'playlist.add_tooltip', 'playlist.action_add', self.add_song),
+            ("🗑", 'playlist.remove_tooltip', 'playlist.action_remove', self.remove_song),
+            ("✏", 'playlist.rename_tooltip', 'playlist.action_rename', self.rename_song),
+            ("💾", 'playlist.save_tooltip', 'playlist.action_save', self.save_playlist),
+            ("📂", 'playlist.load_tooltip', 'playlist.action_load', self.load_playlist_dialog),
+            ("📚", 'playlist.bulk_import_tooltip', 'playlist.action_bulk', self.import_songs_bulk),
+        ]
+        lite_action_row = None
+        for index, (symbol, tip_key, label_key, callback) in enumerate(playlist_actions):
+            button = self._icon_btn(symbol, tip_key)
+            button.clicked.connect(callback)
+            if BUILD_FLAVOR == "lite":
+                button.setText(tr(label_key))
+                button.setFixedSize(96, 32)
+                self._i18n_widgets.setdefault(label_key, []).append(('text', button))
+                if index % 3 == 0:
+                    lite_action_row = QtWidgets.QHBoxLayout()
+                    lite_action_row.setSpacing(5)
+                    pl_btns.addLayout(lite_action_row)
+                lite_action_row.addWidget(button)
+            else:
+                pl_btns.addWidget(button)
         self.publish_song_btn = self._icon_btn("☁", 'playlist.publish_tooltip')
         self.publish_song_btn.clicked.connect(self.publish_selected_song)
-        pl_btns.addWidget(self.publish_song_btn)
+        if BUILD_FLAVOR == "lite":
+            self.publish_song_btn.hide()
+        else:
+            pl_btns.addWidget(self.publish_song_btn)
         pl_btns.addStretch()
         local_layout.addLayout(pl_btns)
+        if BUILD_FLAVOR == "lite":
+            lite_import_row = QtWidgets.QHBoxLayout()
+            self.lite_vp_button = self._tr_btn('playlist.open_shared', lite_import_row)
+            self.lite_vp_button.clicked.connect(self.open_shared_catalog)
+            self.lite_clipboard_button = self._tr_btn('playlist.import_clipboard', lite_import_row)
+            self.lite_clipboard_button.clicked.connect(self.import_shared_song_from_clipboard)
+            local_layout.addLayout(lite_import_row)
         self.playlist_tabs.addTab(local_page, tr('playlist.local_tab'))
 
         shared_page = QtWidgets.QWidget()
@@ -5256,6 +5733,48 @@ class BotGUI(QtWidgets.QWidget):
         self.hint.setContentsMargins(18, 3, 18, 8)
         self.hint.setWordWrap(True)
         root.addWidget(self.hint)
+        self._configure_edition_ui()
+
+    def _configure_edition_ui(self):
+        """Keep Lite focused on playlist, playback and essential game controls."""
+        # Mode is already selectable in Settings; the extra toolbar toggle did
+        # the same thing and created a second place to change the same setting.
+        self.next_mode_btn.hide()
+        if BUILD_FLAVOR != "lite":
+            return
+
+        self.custom_theme_btn.hide()
+        self.log_btn.hide()
+        if self.playlist_tabs.count() > 1:
+            self.playlist_tabs.removeTab(1)
+        self.playlist_tabs.tabBar().hide()
+        if self.tabs.count() > 1:
+            self.tabs.removeTab(1)
+        self.tabs.tabBar().hide()
+
+        for widget in (
+            self.manage_btn,
+            self.history_btn,
+            self.hotkeys_btn,
+            self.profile_btn,
+            self.converter_btn,
+            self.rec_btn,
+            self.playback_btn,
+            self.stop_btn,
+            self.pause_btn,
+            self.game_mistakes_check,
+            self.mistakes_hint,
+            self.mistake_slider,
+            self.mistake_percent_lbl,
+            self.audio_enable_check,
+            self.hint,
+            self.mode_lbl,
+            self.spd_lbl,
+            self.auto_lbl,
+        ):
+            widget.hide()
+
+        self.publish_song_btn.hide()
 
     def _settings_tab(self):
         w = QtWidgets.QWidget()
@@ -5276,10 +5795,10 @@ class BotGUI(QtWidgets.QWidget):
         self.game_mistakes_check = self._tr_chk('settings.game_mistakes', v)
         self.game_mistakes_check.setChecked(self.bot.game_mistakes_enabled)
         self.game_mistakes_check.toggled.connect(self._on_game_mistakes_toggled)
-        mistakes_hint = self._lbl(
+        self.mistakes_hint = self._lbl(
             'settings.game_mistakes_hint', v, obj_name='status_normal'
         )
-        mistakes_hint.setWordWrap(True)
+        self.mistakes_hint.setWordWrap(True)
         self.mistake_slider, self.mistake_percent_lbl = self._slider_row(
             v,
             'settings.mistake_percent',
@@ -5644,7 +6163,7 @@ class BotGUI(QtWidgets.QWidget):
 
     def _auto_check_updates_if_enabled(self):
         if self.bot.check_updates_on_start and not self.bot.playing and not self.bot.is_playback:
-            self.gui_update_client()
+            self.gui_update_client(automatic=True)
 
     def open_recordings_manager(self):
         RecordingsManagerDialog(self.bot, self).exec()
@@ -5967,6 +6486,14 @@ class BotGUI(QtWidgets.QWidget):
         )
 
     def open_shared_catalog(self):
+        if not HAS_WEBENGINE:
+            QtWidgets.QMessageBox.information(
+                self,
+                tr("playlist.shared_tab"),
+                tr("vp_browser.lite_notice"),
+            )
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(VP_SHEETS_URL))
+            return
         dialog = VPSheetsBrowserDialog(
             search_query=self.shared_search_input.text(),
             search_field=self.shared_search_type.currentData() or "title",
@@ -6107,6 +6634,13 @@ class BotGUI(QtWidgets.QWidget):
             if not ok:
                 return
 
+        try:
+            normalized = normalize_vp_sheet_notes(content, title=name)
+            if normalized:
+                content = normalized
+        except Exception as exc:
+            logger.warning("VP Sheets clipboard normalization skipped: %s", exc)
+
         if self._add_song_to_local(name, content):
             self.shared_song_name_input.clear()
 
@@ -6243,7 +6777,12 @@ class BotGUI(QtWidgets.QWidget):
         elif not self.bot.is_recording and self._last_recording:
             self._stop_record_pulse()
         self._last_recording = self.bot.is_recording
-        if self.bot.is_playback:
+        if BUILD_FLAVOR == "lite":
+            self.rec_btn.hide()
+            self.playback_btn.hide()
+            self.stop_btn.hide()
+            self.pause_btn.hide()
+        elif self.bot.is_playback:
             self.playback_btn.hide(); self.stop_btn.show(); self.pause_btn.show()
         else:
             self.playback_btn.show(); self.stop_btn.hide(); self.pause_btn.hide()
@@ -6373,8 +6912,12 @@ class BotGUI(QtWidgets.QWidget):
             self.song_display.setPlainText(disp)
 
     def show_about(self):
-        QtWidgets.QMessageBox.about(self, tr('app.about_title'),
-                                        tr('app.about_text', version=CURRENT_VERSION))
+        flavor_label = tr("update.full") if BUILD_FLAVOR == "full" else tr("update.lite")
+        QtWidgets.QMessageBox.about(
+            self,
+            tr('app.about_title'),
+            tr('app.about_text', version=CURRENT_VERSION, flavor=flavor_label),
+        )
 
     def _refresh_midi_ports(self):
         ports = self.bot.list_midi_ports()
@@ -6423,67 +6966,154 @@ class BotGUI(QtWidgets.QWidget):
                 logger.error(f"MIDI test error: {e}")
         threading.Thread(target=go, daemon=True).start()
 
-    def gui_update_client(self):
-        if getattr(self, '_update_in_progress', False):
+    def gui_update_client(self, automatic=False):
+        if getattr(self, "_update_in_progress", False):
             return
-        self._update_in_progress = True
-        self.update_progress.setVisible(True); self.update_progress.setValue(0)
-        threading.Thread(target=self._update_worker, daemon=True).start()
-
-    def _update_worker(self):
-        try:
-            info, err = fetch_latest_release_info()
-            if err or not info:
-                self.show_message_box(tr('update.error'), str(err)); return
-            tag = (info.get("tag_name") or info.get("name") or "").strip()
-            latest_version = tag.lstrip("v").strip()
-            if not latest_version:
-                m = re.search(r"([0-9]+\.[0-9]+\.[0-9]+)", info.get("body", ""))
-                if m: latest_version = m.group(1)
-            if not latest_version:
-                self.show_message_box(tr('update.error'), tr('update.version_unknown')); return
-            if version_tuple(latest_version) <= version_tuple(CURRENT_VERSION):
-                self.show_message_box(tr('settings.update_btn'), tr('update.latest')); return
-            is_frozen = IS_PACKAGED_EXECUTABLE
-            if not is_frozen:
+        if not IS_PACKAGED_EXECUTABLE:
+            if not automatic:
                 self.show_message_box(
-                    tr('update.error'),
-                    "Автообновление доступно только для EXE-сборки. "
-                    "Скачайте новую версию из GitHub Releases."
+                    tr("update.error"),
+                    "Автообновление доступно только в EXE-сборке. "
+                    "Скачайте подходящую редакцию из GitHub Releases.",
+                )
+            return
+
+        self._update_in_progress = True
+        self._update_automatic = bool(automatic)
+        self.update_progress.setVisible(True)
+        self.update_progress.setValue(0)
+
+        thread = QtCore.QThread(self)
+        worker = _ReleaseCatalogWorker()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_update_catalog_loaded)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(
+            lambda: setattr(self, "_release_lookup_thread", None)
+        )
+        self._release_lookup_thread = thread
+        self._release_lookup_worker = worker
+        thread.start()
+
+    def _on_update_catalog_loaded(self, releases, error):
+        if error:
+            logger.warning("Could not check AstraKeys updates: %s", error)
+            self._finish_update(
+                tr("update.error") + ": " + str(error),
+                show_message=not self._update_automatic,
+            )
+            return
+        if not releases:
+            self._finish_update(
+                tr("update.no_compatible"),
+                show_message=not self._update_automatic,
+            )
+            return
+
+        current_flavor = BUILD_FLAVOR
+        if self._update_automatic:
+            release = select_release(releases, current_flavor)
+            flavor = current_flavor
+            if not release or release["version_tuple"] <= version_tuple(CURRENT_VERSION):
+                self._finish_update()
+                return
+        else:
+            dialog = UpdateSelectionDialog(releases, current_flavor, self)
+            if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                self._finish_update()
+                return
+            release, flavor = dialog.selected_update()
+            if not release or not flavor:
+                self._finish_update(
+                    tr("update.no_compatible"),
+                    show_message=True,
                 )
                 return
 
-            asset = next(
-                (item for item in info.get("assets", []) if item.get("name") == ASSET_NAME),
-                None,
+            selected_version = release["version_tuple"]
+            current_version = version_tuple(CURRENT_VERSION)
+            if selected_version < current_version:
+                answer = QtWidgets.QMessageBox.question(
+                    self,
+                    tr("update.choose_title"),
+                    tr(
+                        "update.downgrade",
+                        selected=f"v{release['version']}",
+                        current=f"v{CURRENT_VERSION}",
+                    ),
+                    QtWidgets.QMessageBox.StandardButton.Yes
+                    | QtWidgets.QMessageBox.StandardButton.No,
+                    QtWidgets.QMessageBox.StandardButton.No,
+                )
+                if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+                    self._finish_update()
+                    return
+            elif (
+                selected_version == current_version
+                and flavor == current_flavor
+            ):
+                self._finish_update(
+                    tr("update.latest"),
+                    show_message=True,
+                )
+                return
+
+        self._start_update_download(release, flavor)
+
+    def _start_update_download(self, release, flavor):
+        self.update_progress.setValue(0)
+        thread = QtCore.QThread(self)
+        worker = _UpdateDownloadWorker(release, flavor)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self.update_progress.setValue)
+        worker.completed.connect(self._on_update_download_completed)
+        worker.completed.connect(thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(
+            lambda: setattr(self, "_update_download_thread", None)
+        )
+        self._update_download_thread = thread
+        self._update_download_worker = worker
+        thread.start()
+
+    def _on_update_download_completed(
+        self,
+        success,
+        temporary_path,
+        target_name,
+        error,
+    ):
+        self._update_in_progress = False
+        self.update_progress.setVisible(False)
+        if not success:
+            logger.error("AstraKeys update failed: %s", error)
+            self.show_message_box(tr("update.error"), str(error))
+            return
+        try:
+            perform_replacement_and_restart(
+                temporary_path,
+                target_name,
+                IS_PACKAGED_EXECUTABLE,
             )
-            asset_url = asset.get("browser_download_url") if asset else None
-            if not asset_url:
-                self.show_message_box(tr('update.error'), tr('update.asset_missing')); return
-            expected_digest = (asset.get("digest") or "").strip().lower()
-            tmp_name = os.path.join(APP_DIR, "AstraKeys_update_tmp.exe")
-            def prog_cb(pct):
-                QtCore.QTimer.singleShot(0, lambda: self.update_progress.setValue(pct))
-            ok, derr = download_asset_to_file(asset_url, tmp_name, progress_callback=prog_cb)
-            if not ok:
-                self.show_message_box(tr('update.error'), str(derr)); return
-            if expected_digest.startswith("sha256:"):
-                actual_digest = sha256_file(tmp_name)
-                if actual_digest != expected_digest.split(":", 1)[1]:
-                    try:
-                        os.remove(tmp_name)
-                    except OSError:
-                        pass
-                    raise RuntimeError("Downloaded update failed SHA-256 verification")
-            else:
-                logger.warning("Release asset does not expose a SHA-256 digest; integrity was not verified")
-            perform_replacement_and_restart(tmp_name, ASSET_NAME, is_frozen)
-        except Exception as e:
-            logger.error(f"Update failed: {e}")
-            self.show_message_box(tr('update.error'), str(e))
-        finally:
-            self._update_in_progress = False
-            QtCore.QTimer.singleShot(0, lambda: self.update_progress.setVisible(False))
+        except Exception as exc:
+            logger.exception("Could not restart after AstraKeys update")
+            try:
+                if os.path.exists(temporary_path):
+                    os.remove(temporary_path)
+            except OSError:
+                pass
+            self.show_message_box(tr("update.error"), str(exc))
+
+    def _finish_update(self, message="", show_message=False):
+        self._update_in_progress = False
+        self.update_progress.setVisible(False)
+        if message and show_message:
+            self.show_message_box(tr("settings.update_btn"), message)
 
     def show_message_box(self, title, text):
         QtCore.QTimer.singleShot(0, lambda: QtWidgets.QMessageBox.information(self, title, text))
@@ -6557,6 +7187,14 @@ def _run_packaged_self_test(report_path=None):
             or (IS_PACKAGED_EXECUTABLE and os.path.isfile(APP_EXECUTABLE_PATH))
         ),
         "pyqt6": QtWidgets is not None,
+        "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
+        "exe_filename_matches_flavor": (
+            os.path.basename(APP_EXECUTABLE_PATH).casefold()
+            == f"AstraKeys-{BUILD_FLAVOR}.exe".casefold()
+        ),
+        "webengine_matches_edition": (
+            HAS_WEBENGINE if BUILD_FLAVOR == "full" else not HAS_WEBENGINE
+        ),
         "audio_stack": HAS_AUDIO,
         "midi_export": HAS_MIDI,
         "midi_output": HAS_MIDI_OUT,
@@ -6572,6 +7210,7 @@ def _run_packaged_self_test(report_path=None):
     report = {
         "application": "AstraKeys",
         "version": CURRENT_VERSION,
+        "flavor": BUILD_FLAVOR,
         "ok": all(checks.values()),
         "checks": checks,
     }

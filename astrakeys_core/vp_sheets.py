@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from .notes import TIMED_MARKER, sanitize_note_text
+from .notes import TIMED_MARKER, TRANSPOSE_END, TRANSPOSE_START, sanitize_note_text
 
 _CONTENT_KEYS = {
     "content",
@@ -51,6 +51,21 @@ _SCRIPT_STYLE_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_TRANSPOSE_TEXT_RE = re.compile(
+    r"\b\w*trans\w*\b"
+    r"(?:\s+(?:by|amount|shift|value|semitones|is))?"
+    r"[\s:：=,;|(){}\[\].]{0,24}([+-]?\s*\d+)\b",
+    re.IGNORECASE,
+)
+_TRANSPOSE_DISPLAY_RE = re.compile(r"\*?[⟨〈<]\s*([+-]?\s*\d+)\s*[⟩〉>]\*?")
+_TRANSPOSE_INTERNAL_RE = re.compile(
+    re.escape(TRANSPOSE_START) + r"\s*([+-]?\d+)\s*" + re.escape(TRANSPOSE_END)
+)
+_METADATA_LINE_RE = re.compile(
+    r"^(?:title|song|artist|author|creator|uploaded by|source|tempo|bpm|"
+    r"difficulty|level|shift|transpose)\s*[:：|—–-]",
+    re.IGNORECASE,
+)
 
 
 def _key(value: object) -> str:
@@ -65,18 +80,25 @@ def _plain_text(value: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
-def _normalize_notes(value: str) -> tuple[str, float]:
-    raw = _plain_text(value)
-    if not raw:
-        return "", 0.0
-    if raw.startswith(TIMED_MARKER):
-        return raw, 1.0
+def _safe_transpose(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        if isinstance(value, float) and not value.is_integer():
+            return None
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        if "%" in str(value):
+            return None
+        match = re.search(r"[+-]?\s*\d+", str(value))
+        if not match:
+            return None
+        try:
+            parsed = int(match.group(0).replace(" ", ""))
+        except ValueError:
+            return None
+    return max(-24, min(24, parsed))
 
-    notes = sanitize_note_text(raw).strip()
-    if not notes:
-        return "", 0.0
-    ratio = min(1.0, len(notes) / max(1, len(raw)))
-    return notes, ratio
 
 
 def _find_title(payload: dict[str, Any], fallback: str) -> str:
@@ -86,26 +108,206 @@ def _find_title(payload: dict[str, Any], fallback: str) -> str:
     return fallback
 
 
+def _find_artist(payload: dict[str, Any]) -> str:
+    for key, value in payload.items():
+        if _key(key) not in {
+            "artist", "artists", "author", "authors", "creator",
+            "uploadedby", "submittedby", "composer",
+        }:
+            continue
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:160]
+        if isinstance(value, list):
+            names = [
+                str(item).strip()
+                for item in value[:3]
+                if isinstance(item, str) and str(item).strip()
+            ]
+            if names:
+                return " & ".join(names)[:160]
+    return ""
+
+
+def _find_transpose(payload: dict[str, Any]) -> int | None:
+    for key, value in payload.items():
+        if _key(key) not in {
+            "transpose", "transposition", "transposeby",
+            "transposeamount", "semitoneshift",
+        }:
+            continue
+        if isinstance(value, dict):
+            for nested_key, nested_value in value.items():
+                if _key(nested_key) in {"value", "amount", "by", "semitones"}:
+                    parsed = _safe_transpose(nested_value)
+                    if parsed is not None:
+                        return parsed
+        parsed = _safe_transpose(value)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _fingerprint(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+
+def _strip_separators(value: str) -> str:
+    return re.sub(r"^[\s:：|•·—–-]+", "", value)
+
+
+def _strip_song_metadata(raw: str, title: str, artist: str) -> str:
+    text = raw.strip()
+    title = title.strip()
+    artist = artist.strip()
+
+    prefixes = []
+    if title and artist:
+        for separator in (" - ", " — ", " – ", " | ", ": ", " "):
+            prefixes.append(f"{title}{separator}{artist}")
+            prefixes.append(f"{artist}{separator}{title}")
+        prefixes.extend((f"{title}{artist}", f"{artist}{title}"))
+
+    for prefix in sorted(prefixes, key=len, reverse=True):
+        if text.casefold().startswith(prefix.casefold()):
+            return _strip_separators(text[len(prefix):])
+
+    if title and text.casefold().startswith(title.casefold()):
+        text = _strip_separators(text[len(title):])
+        if artist and text.casefold().startswith(artist.casefold()):
+            text = _strip_separators(text[len(artist):])
+
+    kept = []
+    title_keys = {_fingerprint(title)} if title else set()
+    artist_keys = {_fingerprint(artist)} if artist else set()
+    combined_keys = {
+        _fingerprint(f"{title} {artist}"),
+        _fingerprint(f"{title} - {artist}"),
+        _fingerprint(f"{title} — {artist}"),
+    } if title and artist else set()
+    for index, line in enumerate(text.splitlines()):
+        line = line.strip()
+        if not line:
+            if kept:
+                kept.append("")
+            continue
+        fingerprint = _fingerprint(line)
+        if fingerprint in title_keys | artist_keys | combined_keys:
+            continue
+        if index < 3 and _METADATA_LINE_RE.match(line):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
+def _normalize_notes(
+    value: str,
+    *,
+    title: str = "",
+    artist: str = "",
+    transpose: int | None = None,
+) -> tuple[str, float]:
+    raw = str(value or "")
+    if not raw.strip():
+        return "", 0.0
+    if raw.startswith(TIMED_MARKER):
+        return raw, 1.0
+
+    transpose_values: list[int] = []
+
+    def remove_transpose_text(match: re.Match[str]) -> str:
+        parsed = _safe_transpose(match.group(1).replace(" ", ""))
+        if parsed is not None:
+            transpose_values.append(parsed)
+        return " "
+
+    raw = _TRANSPOSE_TEXT_RE.sub(remove_transpose_text, raw.replace("−", "-"))
+
+    def convert_display_marker(match: re.Match[str]) -> str:
+        parsed = _safe_transpose(match.group(1).replace(" ", ""))
+        if parsed is None:
+            return " "
+        return f"{TRANSPOSE_START}{parsed}{TRANSPOSE_END}"
+
+    raw = _TRANSPOSE_DISPLAY_RE.sub(convert_display_marker, raw)
+    raw = _plain_text(raw)
+    raw = _strip_song_metadata(raw, title, artist)
+
+    early_markers = []
+
+    def notes_before(position: int) -> int:
+        return len(re.findall(r"[A-Za-z0-9]", raw[:position]))
+
+    for match in list(_TRANSPOSE_INTERNAL_RE.finditer(raw)):
+        if notes_before(match.start()) <= 5:
+            parsed = _safe_transpose(match.group(1))
+            if parsed is not None:
+                early_markers.append(parsed)
+            raw = raw[:match.start()] + " " + raw[match.end():]
+
+    notes = sanitize_note_text(raw).strip()
+    if not notes:
+        return "", 0.0
+    ratio = min(1.0, len(notes) / max(1, len(raw)))
+
+    detected = (
+        transpose_values[0] if transpose_values
+        else early_markers[0] if early_markers
+        else transpose
+    )
+    if detected is not None:
+        marker = f"{TRANSPOSE_START}{detected}{TRANSPOSE_END}"
+        if not notes.startswith(marker):
+            notes = marker + " " + notes.lstrip()
+
+    return notes, ratio
+
+
+def normalize_vp_sheet_notes(
+    value: str,
+    *,
+    title: str = "",
+    artist: str = "",
+    transpose: int | None = None,
+) -> str:
+    """Normalize clipboard/imported VP Sheets notation and preserve transpose."""
+    notes, _ratio = _normalize_notes(
+        value,
+        title=title,
+        artist=artist,
+        transpose=transpose,
+    )
+    return notes
+
+
+
 def _walk_payload(
     value: Any,
     *,
     fallback_name: str,
+    fallback_artist: str = "",
+    fallback_transpose: int | None = None,
     depth: int = 0,
-) -> Iterator[tuple[str, str, str]]:
+) -> Iterator[tuple[str, str, str, str, int | None]]:
     if depth > 12:
         return
 
     if isinstance(value, dict):
         name = _find_title(value, fallback_name)
+        artist = _find_artist(value) or fallback_artist
+        transpose = _find_transpose(value)
+        if transpose is None:
+            transpose = fallback_transpose
         for key, child in value.items():
             normalized_key = _key(key)
             if isinstance(child, str) and normalized_key in _CONTENT_KEYS:
                 if normalized_key not in _SKIP_KEYS:
-                    yield name, child, normalized_key
+                    yield name, child, normalized_key, artist, transpose
             elif isinstance(child, (dict, list)):
                 yield from _walk_payload(
                     child,
                     fallback_name=name,
+                    fallback_artist=artist,
+                    fallback_transpose=transpose,
                     depth=depth + 1,
                 )
     elif isinstance(value, list):
@@ -114,8 +316,11 @@ def _walk_payload(
                 yield from _walk_payload(
                     child,
                     fallback_name=fallback_name,
+                    fallback_artist=fallback_artist,
+                    fallback_transpose=fallback_transpose,
                     depth=depth + 1,
                 )
+
 
 
 def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
@@ -130,13 +335,25 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
 
     found: list[tuple[int, str, str]] = []
 
-    def add(name: object, raw: object, priority: int) -> None:
+    def add(
+        name: object,
+        raw: object,
+        priority: int,
+        *,
+        artist: str = "",
+        transpose: int | None = None,
+    ) -> None:
         if not isinstance(raw, str) or not raw.strip():
             return
-        notes, ratio = _normalize_notes(raw)
+        title = str(name).strip() if name else "VP Sheets"
+        notes, ratio = _normalize_notes(
+            raw,
+            title=title,
+            artist=artist,
+            transpose=transpose,
+        )
         if len(notes) < 3 or (ratio < 0.52 and len(notes) < 40):
             return
-        title = str(name).strip() if name else "VP Sheets"
         score = priority + min(len(notes), 5000) // 500
         found.append((score, title[:160] or "VP Sheets", notes))
 
@@ -157,16 +374,8 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
                 r"sheet|note|notepad|editor|textarea|pre|code",
                 selector,
             ) else 45
-            add(
-                label or document_title,
-                element.get("value"),
-                priority + 4,
-            )
-            add(
-                label or document_title,
-                element.get("text"),
-                priority,
-            )
+            add(label or document_title, element.get("value"), priority + 4)
+            add(label or document_title, element.get("text"), priority)
 
     network = snapshot.get("network", [])
     if isinstance(network, list):
@@ -174,7 +383,7 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
             if not isinstance(response, dict):
                 continue
             payload = response.get("data")
-            for name, raw, field_name in _walk_payload(
+            for name, raw, field_name, artist, transpose in _walk_payload(
                 payload,
                 fallback_name=candidate_title,
             ):
@@ -187,7 +396,13 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
                     "notes",
                     "notetext",
                 } else 70
-                add(name, raw, priority)
+                add(
+                    name,
+                    raw,
+                    priority,
+                    artist=artist,
+                    transpose=transpose,
+                )
 
     unique: dict[str, tuple[int, str, str]] = {}
     for item in found:
@@ -199,6 +414,8 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
 
     ordered = sorted(unique.values(), key=lambda item: item[0], reverse=True)
     return [(name, notes) for _score, name, notes in ordered[:30]]
+
+
 
 
 VP_SHEETS_URL = "https://vp-sheets.arijan.dev/"

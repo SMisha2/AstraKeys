@@ -11,7 +11,7 @@
 <br><br>
 
 <a href="https://github.com/SMisha2/AstraKeys/releases/latest">
-  <img src="https://img.shields.io/badge/⬇_Download_AstraKeys.exe-d4af37?style=for-the-badge&labelColor=0a0a0a&logo=windows&logoColor=d4af37" alt="Download AstraKeys.exe (portable, no install)">
+  <img src="https://img.shields.io/badge/⬇_Download_Full_%2F_Lite-d4af37?style=for-the-badge&labelColor=0a0a0a&logo=windows&logoColor=d4af37" alt="Download AstraKeys Full or Lite from Releases">
 </a>
 <a href="#-quick-start">
   <img src="https://img.shields.io/badge/⚡_Quick_Start-5cb85c?style=for-the-badge&labelColor=0a0a0a" alt="Quick start">
@@ -73,6 +73,16 @@
 <!-- ASTRAKEYS:CHANGELOG:START -->
 <p><strong>Current version: <code>v1.4.5</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
+### 🚧 Unreleased
+
+- Add separate AstraKeys Full and Lite Windows executables. Lite excludes Qt WebEngine and uses a simpler game-focused interface.
+- Keep local playlists, playback, speed and transpose controls, pedal/auto-play settings, the app-following notes overlay, external VP Sheets import and automatic updates in Lite.
+- Keep advanced recording, recording history, MIDI tools, the converter and the shared community catalogue in Full.
+- Improve VP Sheets import: strip song and artist labels, recognize `trans:`, `trans`, `transpose`, and other words containing `trans`, and apply early transpose instructions before the first note.
+- Let the floating notes overlay follow a selected open Windows application and dock to one of its four corners.
+- Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
+- Publish both editions, checksums and per-edition build manifests in one release.
+
 ### v1.4.5
 
 - Add a public, shared community song catalogue with on-demand refresh and search.
@@ -104,17 +114,18 @@
 <td width="50%" valign="top">
 
 ### 🎵 Playback
-- 📜 Раздельные **локальный плейлист** и **общий каталог сообщества**
-- 🌐 Онлайн-каталог одобренных песен, общий для всех пользователей
-- ☁️ Отправка выбранной локальной песни на модерацию для публикации
-- 🔎 Поиск песен **VP Sheets** во встроенном окне
-- ➕ Импорт открытой композиции из VP Sheets в локальный плейлист
+- 📜 Локальный плейлист с импортом и экспортом
+- 🌐 Общий каталог одобренных песен *(Full)*
+- ☁️ Публикация выбранных локальных песен на проверку *(Full)*
+- 🔎 VP Sheets: встроенный браузер *(Full)* или внешний браузер *(Lite)*
+- ➕ Импорт открытой композиции *(Full)* или нот из буфера обмена *(Lite)*
 - 🎹 Аккорды в Roblox-нотации
-- 🎯 Два режима: **без задержек** / **с человеческими**
+- 🎯 Два режима: **без задержек** / **с задержками**
 - 🎚️ Скорость **0.5× – 2.0×**
-- 🎼 Поддержка **BPM** для авто-удержания
+- 🎼 Поддержка **BPM** и авто-удержания
+- 🪟 Плавающее окно с нотами поверх выбранного приложения
 
-### 📝 Recording
+### 📝 Recording *(Full only)*
 - 🔴 Live-запись `F12`
 - ✂️ Trim, concat, undo/redo
 - 🎯 Квантизация `1/4` – `1/32`
@@ -124,7 +135,7 @@
 </td>
 <td width="50%" valign="top">
 
-### 🎼 MIDI & Audio
+### 🎼 MIDI & Audio *(Full only)*
 - 🎼 Встроенный **MIDI → Roblox-конвертер**
 - 🔗 Квантование, умная группировка аккордов и фильтры
 - 🎹 MIDI out для FreePiano / loopMIDI
@@ -133,15 +144,29 @@
 - 🎹 Playback **без педали** *(auto-hold)*
 
 ### 🎨 Interface
-- 🌗 **10 тем** + кастом
+- 🌗 **10 тем** + кастом в Full
 - 🌍 Локализация **RU / EN / UK**
-- 🪟 Overlay поверх игры
-- 📊 История прослушиваний
-- 🔄 Авто-обновления
+- 🪟 Плавающий overlay, который можно закрепить поверх выбранного приложения
+- 📊 История прослушиваний *(Full)*
+- 🔄 Авто-обновления в обеих редакциях
 
 </td>
 </tr>
 </table>
+
+### Editions
+
+| Feature | Full | Lite |
+|:---|:---:|:---:|
+| Local playlist and playback | ✓ | ✓ |
+| VP Sheets | Embedded browser + direct import | System browser + clipboard import |
+| Floating notes overlay over a selected app | ✓ | ✓ |
+| Speed, transpose, pedal and auto-play controls | ✓ | ✓ |
+| Automatic updates and Full/Lite selection | ✓ | ✓ |
+| Recording, history, MIDI and converter | ✓ | — |
+| Shared community catalogue | ✓ | — |
+
+Lite is designed for comfortable gameplay. It keeps the local playlist, playback and essential settings visible while hiding secondary studio tools.
 
 <details>
 <summary><b>📑 Full feature list</b></summary>
@@ -179,10 +204,12 @@ graph LR
     classDef final fill:#1a1a1a,stroke:#5cb85c,color:#5cb85c,stroke-width:2px
 ```
 
-1. Открой [**Releases**](https://github.com/SMisha2/AstraKeys/releases/latest) → скачай `AstraKeys.exe`
-2. Запусти **от имени администратора** (иначе Roblox не увидит нажатия)
+1. Открой [**Releases**](https://github.com/SMisha2/AstraKeys/releases/latest) и выбери `AstraKeys-full.exe` или `AstraKeys-lite.exe`.
+2. Запусти **от имени администратора** (иначе Roblox не увидит нажатия).
 3. Вставь ноты в поле ввода → открой Roblox Piano → нажми <kbd>F1</kbd>
 
+> 💡 **Full** — полная студия со встроенным VP Sheets, записью, MIDI, конвертером и общим каталогом сообщества. **Lite** — упрощённый игровой вариант: локальный плейлист, воспроизведение, скорость, транспозиция, педаль/авто-удержание и оверлей. VP Sheets открывается во внешнем браузере, а ноты импортируются из буфера. Автообновления работают в обеих редакциях.
+>
 > 💡 Первый запуск? Вставь свои ноты в поле ввода или открой MIDI-конвертер.
 
 <br>
@@ -428,7 +455,7 @@ git clone https://github.com/SMisha2/AstraKeys.git
 cd AstraKeys
 
 # 2. Install dependencies
-pip install -r requirements.txt
+pip install -r requirements-full.txt  # Full source build with embedded VP Sheets browser
 
 # 3. Run
 python AstraKeys.py
@@ -447,11 +474,13 @@ python scripts/build_windows.py
 
 Files are written to `dist/`:
 
-- `AstraKeys.exe` — portable application
-- `AstraKeys.exe.sha256` — SHA-256 checksum
-- `AstraKeys-build.json` — build environment and verification report
+- `AstraKeys-full.exe`, `AstraKeys-lite.exe` — the two portable editions
+- `AstraKeys-full.exe.sha256`, `AstraKeys-lite.exe.sha256` — per-file SHA-256 checksums
+- `AstraKeys-full-build.json`, `AstraKeys-lite-build.json` — build environment and self-test reports
 
-The same process runs in GitHub Actions. Push a tag matching `CURRENT_VERSION`, for example `v1.4.0`. GitHub Actions runs tests, compiles and launches the EXE in self-test mode, then automatically publishes a GitHub Release with the EXE, checksum, build manifest, and signed build-provenance attestation. A mismatched tag is rejected.
+The Full build includes Qt WebEngine for the embedded VP Sheets browser. Lite excludes the Chromium-based WebEngine packages; its VP Sheets button opens the official site in the system browser. The Lite self-test verifies that WebEngine was not bundled.
+
+The same process runs in GitHub Actions. After changes are merged to `main`, CI tests the code, builds both editions, launches each EXE in self-test mode and publishes one GitHub Release containing both executables, both checksums, both build manifests and separate build-provenance attestations. A release is not published if either edition fails.
 
 </details>
 
@@ -462,16 +491,28 @@ The same process runs in GitHub Actions. Push a tag matching `CURRENT_VERSION`, 
 ## ❓ FAQ
 
 <details>
-<summary><b>🛡 Antivirus deletes AstraKeys.exe</b></summary>
+<summary><b>🛡 Antivirus flags an AstraKeys executable</b></summary>
 <br>
 
 A new executable can receive a SmartScreen reputation warning, and antivirus vendors can occasionally report false positives for compiled applications. This build uses Nuitka instead of PyInstaller, but no compiler can guarantee zero detections.
 
-1. Download AstraKeys only from the [official GitHub Releases](https://github.com/SMisha2/AstraKeys/releases).
-2. Verify the file with the published `AstraKeys.exe.sha256` checksum. In PowerShell, run `Get-FileHash .\AstraKeys.exe -Algorithm SHA256` and compare the hash.
+1. Download either Full or Lite only from the [official GitHub Releases](https://github.com/SMisha2/AstraKeys/releases).
+2. Verify the matching sidecar checksum. For Full, run `Get-FileHash .\\AstraKeys-full.exe -Algorithm SHA256` in PowerShell and compare it with `AstraKeys-full.exe.sha256`. For Lite, use the corresponding `lite` names.
 3. Do not disable antivirus protection or add exclusions just to run an unknown file. If the warning persists, do not run it; report a suspected false positive to the security vendor.
 
 The release manifest shows whether the executable was Authenticode-signed. Signing requires a trusted code-signing certificate and still does not guarantee that every security product will show no warning.
+
+</details>
+
+<details>
+<summary><b>🔄 How do auto-updates work?</b></summary>
+<br>
+
+- The **Updates** button lets you choose a compatible release version and the Full/Lite edition.
+- The **Check updates** setting checks on startup and updates the same edition currently installed.
+- Lite has the same updater as Full. Updating Lite does not install WebEngine or silently change the app to Full.
+- A release is offered only when it contains the selected edition and its SHA-256 checksum.
+- The current v1.4.5 build uses the old `AstraKeys.exe` name and cannot understand the new Full/Lite asset names. The first move from v1.4.5 to the dual-edition release therefore requires one manual download; after that, automatic updates work for both editions.
 
 </details>
 

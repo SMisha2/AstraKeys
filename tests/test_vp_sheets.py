@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from astrakeys_core.vp_sheets import _plain_text, extract_vp_sheet_candidates
+from astrakeys_core.notes import TRANSPOSE_END, TRANSPOSE_START
+from astrakeys_core.vp_sheets import (
+    _plain_text,
+    extract_vp_sheet_candidates,
+    normalize_vp_sheet_notes,
+)
 
 
 def test_selected_text_is_importable():
@@ -113,3 +118,127 @@ def test_page_heading_is_used_as_selected_song_title():
     )
 
     assert candidates[0][0] == "Clair de Lune"
+
+
+
+def test_import_removes_song_title_and_artist_and_moves_early_transpose():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "documentTitle": "VP Sheets - Main Repository",
+            "network": [
+                {
+                    "data": {
+                        "title": "Golden Brown x Love Story",
+                        "artist": "TommyMuzzic & Luke Muzzic",
+                        "content": (
+                            "Golden Brown x Love Story - TommyMuzzic & Luke Muzzic"
+                            "X*⟨+1⟩*6 [qwe] r t y u i o"
+                        ),
+                    }
+                }
+            ],
+        }
+    )
+
+    assert candidates
+    name, notes = candidates[0]
+    assert name == "Golden Brown x Love Story"
+    assert notes == f"{TRANSPOSE_START}1{TRANSPOSE_END} X 6 [qwe] r t y u i o"
+
+
+def test_transpose_by_header_is_applied_before_first_note():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "documentTitle": "VP Sheets",
+            "network": [
+                {
+                    "data": {
+                        "title": "Example Song",
+                        "content": "Transpose by: +3\nq w e r t y u i o p",
+                    }
+                }
+            ],
+        }
+    )
+
+    assert candidates
+    assert candidates[0][1] == f"{TRANSPOSE_START}3{TRANSPOSE_END} q w e r t y u i o p"
+
+
+def test_numeric_transpose_metadata_is_preserved():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "network": [
+                {
+                    "data": {
+                        "title": "Example Song",
+                        "artist": "Composer",
+                        "transpose": -2,
+                        "content": "Example Song - Composer q w e r t y u i o p",
+                    }
+                }
+            ]
+        }
+    )
+
+    assert candidates
+    assert candidates[0][1] == f"{TRANSPOSE_START}-2{TRANSPOSE_END} q w e r t y u i o p"
+
+
+def test_transpose_outside_first_five_notes_stays_in_its_original_position():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "selectedText": "q w e r t y ⟨+2⟩ u i o p a s d",
+            "documentTitle": "VP Sheets",
+        }
+    )
+
+    assert candidates
+    assert candidates[0][1] == f"q w e r t y {TRANSPOSE_START}2{TRANSPOSE_END} u i o p a s d"
+
+
+
+def test_transpose_aliases_with_trans_substring_are_detected():
+    cases = (
+        "trans: +2",
+        "trans +3",
+        "transpose +4",
+        "transposition by: -2",
+        "mytransposition amount +1",
+        "transposed is −3",
+    )
+    for instruction in cases:
+        candidates = extract_vp_sheet_candidates(
+            {
+                "documentTitle": "VP Sheets",
+                "selectedText": f"{instruction}\nq w e r t y u i o p",
+            }
+        )
+        assert candidates, instruction
+        expected = {
+            "trans: +2": 2,
+            "trans +3": 3,
+            "transpose +4": 4,
+            "transposition by: -2": -2,
+            "mytransposition amount +1": 1,
+            "transposed is −3": -3,
+        }[instruction]
+        assert candidates[0][1].startswith(
+            f"{TRANSPOSE_START}{expected}{TRANSPOSE_END}"
+        ), instruction
+
+
+
+def test_clipboard_normalizer_preserves_transpose_instructions():
+    notes = normalize_vp_sheet_notes("trans: -3\nq w e r t y u i o p")
+
+    assert notes == f"{TRANSPOSE_START}-3{TRANSPOSE_END} q w e r t y u i o p"
+
+
+def test_clipboard_normalizer_can_remove_title_and_detect_transpose():
+    notes = normalize_vp_sheet_notes(
+        "Clair de Lune\ntranspose: +2\nq w e r t y u i o p",
+        title="Clair de Lune",
+    )
+
+    assert notes == f"{TRANSPOSE_START}2{TRANSPOSE_END} q w e r t y u i o p"

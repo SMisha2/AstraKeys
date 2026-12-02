@@ -1,5 +1,4 @@
 PyQt6>=6.10,<7
-PyQt6-WebEngine>=6.10,<7
 numpy>=1.26
 sounddevice>=0.4.6
 mido>=1.3
