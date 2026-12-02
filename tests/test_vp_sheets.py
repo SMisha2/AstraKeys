@@ -242,3 +242,42 @@ def test_clipboard_normalizer_can_remove_title_and_detect_transpose():
     )
 
     assert notes == f"{TRANSPOSE_START}2{TRANSPOSE_END} q w e r t y u i o p"
+
+def test_vp_title_cleans_transpose_and_partial_markdown_emphasis():
+    from astrakeys_core.vp_sheets import normalize_vp_sheet_title
+
+    assert normalize_vp_sheet_title(
+        "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+    ) == "Experience Flows in You - Tony AnnX"
+
+
+def test_title_transpose_is_moved_into_notes_and_heading_is_removed():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "network": [
+                {
+                    "data": {
+                        "title": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+                        "content": (
+                            "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+                            "\n6 q w e r t y u i o p [1q] a s d"
+                        ),
+                    }
+                }
+            ]
+        }
+    )
+
+    assert candidates
+    name, notes = candidates[0]
+    assert name == "Experience Flows in You - Tony AnnX"
+    assert notes == f"{TRANSPOSE_START}9{TRANSPOSE_END} 6 q w e r t y u i o p [1q] a s d"
+
+
+def test_selected_page_heading_is_not_imported_as_playable_notes():
+    assert extract_vp_sheet_candidates(
+        {
+            "sheetTitle": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+            "selectedText": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+        }
+    ) == []
