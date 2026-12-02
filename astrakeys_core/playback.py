@@ -90,7 +90,9 @@ def delayed_note_deadlines(
     if not math.isfinite(release_start):
         raise ValueError("Release origin must be a finite number.")
     release_deadline = release_start + delay / 2.0
-    if release_deadline <= press_deadline:
+    if release_deadline <= press_deadline or math.isclose(
+        release_deadline, press_deadline, rel_tol=0.0, abs_tol=1e-9
+    ):
         return None
     return press_deadline, release_deadline
 
