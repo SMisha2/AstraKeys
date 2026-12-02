@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from .notes import TIMED_MARKER, TRANSPOSE_END, TRANSPOSE_START, sanitize_note_text
+from .notes import ROBLOX_KEYS, TIMED_MARKER, TRANSPOSE_END, TRANSPOSE_START, sanitize_note_text
 
 _CONTENT_KEYS = {
     "content",
