@@ -29,8 +29,18 @@ from datetime import datetime
 
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
-from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
-from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+try:
+    from PyQt6.QtWebEngineCore import (
+        QWebEnginePage,
+        QWebEngineProfile,
+        QWebEngineScript,
+    )
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+    HAS_WEBENGINE = True
+except ImportError:
+    QWebEnginePage = QWebEngineProfile = QWebEngineScript = QWebEngineView = None
+    HAS_WEBENGINE = False
 
 from astrakeys_core.notes import (
     MIXED_TOKEN_RE,
@@ -81,6 +91,13 @@ from astrakeys_core.shared_catalog import (
     build_catalog_submission_url,
     load_shared_catalog,
 )
+from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
+from astrakeys_core.update_manager import (
+    FLAVORS as UPDATE_FLAVORS,
+    parse_checksum_file,
+    parse_release_catalog,
+    select_release,
+)
 from astrakeys_converter import ConverterDialog
 
 try:
@@ -123,7 +140,8 @@ except Exception:
 CURRENT_VERSION = "1.4.5"
 GITHUB_OWNER = "SMisha2"
 GITHUB_REPO = "AstraKeys"
-ASSET_NAME = "AstraKeys.exe"
+BUILD_FLAVOR = _BUILD_FLAVOR if _BUILD_FLAVOR in {"full", "lite"} else "full"
+ASSET_NAME = f"AstraKeys-{BUILD_FLAVOR}.exe"
 
 # Keep user data outside the installation directory. This makes shortcuts and
 # launches from arbitrary working directories behave consistently.
@@ -1212,14 +1230,22 @@ def activate_roblox_window():
     return False
 
 
-def fetch_latest_release_info():
-    api = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
-    try:
-        r = requests.get(api, timeout=10)
-        r.raise_for_status()
-        return r.json(), None
-    except Exception as e:
-        return None, str(e)
+def fetch_release_catalog():
+    """Fetch stable releases and retain only editions with executable + checksum."""
+    api = (
+        f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}"
+        "/releases?per_page=50"
+    )
+    response = requests.get(
+        api,
+        timeout=15,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "AstraKeys-updater",
+        },
+    )
+    response.raise_for_status()
+    return parse_release_catalog(response.json())
 
 
 def download_asset_to_file(url, dest, progress_callback=None, chunk_size=65536, max_retries=3):
