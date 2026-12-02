@@ -91,7 +91,7 @@ def test_empty_or_non_note_payloads_are_ignored():
         {
             "selectedText": "",
             "network": [
-                {"data": {"title": "Song", "content": "just a page description"}}
+                {"data": {"title": "Song", "description": "just a page description"}}
             ],
         }
     ) == []
