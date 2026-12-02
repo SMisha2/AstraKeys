@@ -10,6 +10,88 @@ from typing import TypeVar
 T = TypeVar("T")
 
 
+WHITE_KEY_ORDER = "1234567890qwertyuiopasdfghjklzxcvbnm"
+WHITE_KEY_ROWS = (
+    ("1234567890", 0.0),
+    ("qwertyuiop", 0.25),
+    ("asdfghjkl", 0.75),
+    ("zxcvbnm", 1.25),
+)
+_WHITE_KEY_POSITIONS = {
+    key: (row_index, row_offset + column)
+    for row_index, (row, row_offset) in enumerate(WHITE_KEY_ROWS)
+    for column, key in enumerate(row)
+}
+_WHITE_KEY_ORDER_INDEX = {
+    key: index for index, key in enumerate(WHITE_KEY_ORDER)
+}
+
+
+def white_key_neighbors(key: str) -> tuple[str, ...]:
+    """Return horizontal and stagger-aware vertical neighbours of a white key."""
+    if not isinstance(key, str) or key not in _WHITE_KEY_POSITIONS:
+        return ()
+
+    row_index, x_position = _WHITE_KEY_POSITIONS[key]
+    row = WHITE_KEY_ROWS[row_index][0]
+    column = row.index(key)
+    neighbors = set()
+
+    if column > 0:
+        neighbors.add(row[column - 1])
+    if column + 1 < len(row):
+        neighbors.add(row[column + 1])
+
+    # Adjacent rows are staggered. A key can overlap one or two keys above
+    # or below; the 0.75-key threshold models those nearby physical positions.
+    for adjacent_row_index in (row_index - 1, row_index + 1):
+        if not 0 <= adjacent_row_index < len(WHITE_KEY_ROWS):
+            continue
+        adjacent_row, adjacent_offset = WHITE_KEY_ROWS[adjacent_row_index]
+        for adjacent_column, adjacent_key in enumerate(adjacent_row):
+            adjacent_x = adjacent_offset + adjacent_column
+            if abs(adjacent_x - x_position) <= 0.75:
+                neighbors.add(adjacent_key)
+
+    return tuple(sorted(neighbors, key=_WHITE_KEY_ORDER_INDEX.__getitem__))
+
+
+def choose_keyboard_mistake_keys(
+    key: str,
+    percent: float,
+    *,
+    enabled: bool = True,
+    rng: random.Random | None = None,
+) -> tuple[str, ...]:
+    """Choose one or two neighbouring white keys for a probabilistic mis-hit.
+
+    Black keys and disabled/zero-percent settings always return the original
+    key. A mistake replaces the intended key; the original is not included.
+    """
+    if not enabled or not isinstance(key, str) or key not in _WHITE_KEY_POSITIONS:
+        return (key,)
+
+    try:
+        probability = float(percent)
+    except (TypeError, ValueError):
+        probability = 0.0
+    if not math.isfinite(probability):
+        probability = 0.0
+    probability = max(0.0, min(100.0, probability))
+    if probability <= 0.0:
+        return (key,)
+
+    source = rng if rng is not None else random
+    if source.random() * 100.0 >= probability:
+        return (key,)
+
+    neighbors = white_key_neighbors(key)
+    if not neighbors:
+        return (key,)
+    count = min(max(1, int(source.choice((1, 2)))), len(neighbors))
+    return tuple(source.sample(neighbors, count))
+
+
 def build_note_delay_schedule(
     notes: Iterable[T],
     min_delay_ms: float,

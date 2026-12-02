@@ -2,7 +2,27 @@ from __future__ import annotations
 
 import pytest
 
-from astrakeys_core.playback import build_note_delay_schedule
+from astrakeys_core.playback import (
+    build_note_delay_schedule,
+    choose_keyboard_mistake_keys,
+    white_key_neighbors,
+)
+
+
+class _FixedRandom:
+    def __init__(self, roll: float, count: int = 1):
+        self.roll = roll
+        self.count = count
+
+    def random(self) -> float:
+        return self.roll
+
+    def choice(self, values):
+        assert self.count in values
+        return self.count
+
+    def sample(self, population, count):
+        return list(population[:count])
 
 
 def test_delay_is_generated_for_every_note_in_a_chord():
@@ -143,3 +163,46 @@ def test_delayed_note_without_pedal_release_has_no_key_up_deadline():
 
     assert delayed_note_deadlines(10.0, 0.1) == (10.1, None)
 
+
+
+def test_white_key_neighbors_follow_staggered_rows_without_wrapping_edges():
+    assert set(white_key_neighbors("q")) == {"1", "2", "w", "a"}
+    assert set(white_key_neighbors("0")) == {"9", "p"}
+    assert "0" not in white_key_neighbors("q")
+    assert "q" not in white_key_neighbors("0")
+    assert "m" not in white_key_neighbors("1")
+
+
+def test_mistake_probability_zero_and_disabled_settings_keep_the_original_key():
+    rng = _FixedRandom(roll=0.0, count=2)
+
+    assert choose_keyboard_mistake_keys("q", 0, rng=rng) == ("q",)
+    assert choose_keyboard_mistake_keys("q", 100, enabled=False, rng=rng) == ("q",)
+    assert choose_keyboard_mistake_keys("Q", 100, rng=rng) == ("Q",)
+    assert choose_keyboard_mistake_keys("!", 100, rng=rng) == ("!",)
+
+
+def test_mistake_can_replace_a_white_note_with_one_or_two_neighbours():
+    one_key = choose_keyboard_mistake_keys(
+        "q", 100, rng=_FixedRandom(roll=0.0, count=1)
+    )
+    two_keys = choose_keyboard_mistake_keys(
+        "q", 100, rng=_FixedRandom(roll=0.0, count=2)
+    )
+
+    assert len(one_key) == 1
+    assert len(two_keys) == 2
+    assert len(set(two_keys)) == 2
+    assert "q" not in one_key
+    assert "q" not in two_keys
+    assert set(one_key).issubset(set(white_key_neighbors("q")))
+    assert set(two_keys).issubset(set(white_key_neighbors("q")))
+
+
+def test_mistake_percentage_is_applied_as_a_per_note_probability():
+    assert choose_keyboard_mistake_keys(
+        "q", 50, rng=_FixedRandom(roll=0.49, count=1)
+    ) != ("q",)
+    assert choose_keyboard_mistake_keys(
+        "q", 50, rng=_FixedRandom(roll=0.50, count=1)
+    ) == ("q",)

@@ -60,6 +60,7 @@ from astrakeys_core.midi import recording_events_to_midi_notes
 from astrakeys_core.playback import (
     build_note_delay_schedule,
     build_note_release_schedule,
+    choose_keyboard_mistake_keys,
     delayed_note_deadlines,
 )
 from astrakeys_core.audio import synthesize_audio_block
@@ -650,6 +651,9 @@ LANGUAGES = {
         'settings.mode_label': 'Режим', 'settings.mode1': 'Без задержек',
         'settings.mode2': 'С задержками',
         'settings.min_delay': 'Мин. задержка, мс', 'settings.max_delay': 'Макс. задержка, мс',
+        'settings.game_mistakes': 'Игра с ошибками',
+        'settings.game_mistakes_hint': 'Белые ноты иногда заменяются на 1–2 соседние клавиши.',
+        'settings.mistake_percent': 'Вероятность промаха',
         'settings.transpose_initial': 'Начальный транспоз',
         'settings.transpose_hint': 'Текущее в игре',
         'settings.bpm': 'Темп, BPM', 'settings.bpm_hint': '0 = Авто-удержание',
@@ -759,6 +763,9 @@ LANGUAGES = {
         'settings.mode_label': 'Mode', 'settings.mode1': 'No delays',
         'settings.mode2': 'With delays',
         'settings.min_delay': 'Min delay, ms', 'settings.max_delay': 'Max delay, ms',
+        'settings.game_mistakes': 'Play with mistakes',
+        'settings.game_mistakes_hint': 'White notes may be replaced by 1–2 neighbouring keys.',
+        'settings.mistake_percent': 'Mistake chance',
         'settings.transpose_initial': 'Initial transpose',
         'settings.transpose_hint': 'Current in-game',
         'settings.bpm': 'Tempo, BPM', 'settings.bpm_hint': '0 = auto-hold',
@@ -2058,6 +2065,11 @@ class RobloxPianoBot(QtCore.QObject):
         self.frozen_note_index = 0
         self.mode = 1
         self.active_keys = {}
+        self.game_mistakes_enabled = False
+        self.game_mistake_percent = 0
+        self._mistake_key_map = {}
+        self._mistake_key_ref_counts = {}
+        self._mistake_lock = threading.RLock()
         self.min_note_delay = 0
         self.max_note_delay = 10
         self.pending_timers = []
@@ -2126,6 +2138,18 @@ class RobloxPianoBot(QtCore.QObject):
                 self.mode = int(s.get("mode", 1))
                 self.min_note_delay = int(s.get("min_delay", 0))
                 self.max_note_delay = int(s.get("max_delay", 10))
+                self.game_mistakes_enabled = _to_bool(
+                    s.get("game_mistakes_enabled"), False
+                )
+                try:
+                    self.game_mistake_percent = int(
+                        s.get("game_mistake_percent", 0)
+                    )
+                except (TypeError, ValueError):
+                    self.game_mistake_percent = 0
+                self.game_mistake_percent = max(
+                    0, min(100, self.game_mistake_percent)
+                )
                 self.check_updates_on_start = _to_bool(s.get("check_updates_on_start"), False)
                 self.midi_out_enabled = _to_bool(s.get("midi_out_enabled"), False)
                 self.midi_port_name = s.get("midi_port_name", "")
@@ -2153,6 +2177,8 @@ class RobloxPianoBot(QtCore.QObject):
             s.update({
                 "mode": self.mode, "min_delay": self.min_note_delay,
                 "max_delay": self.max_note_delay,
+                "game_mistakes_enabled": bool(self.game_mistakes_enabled),
+                "game_mistake_percent": self.game_mistake_percent,
                 "lang": tr_obj.lang, "theme": _current_theme_key,
                 "check_updates_on_start": bool(self.check_updates_on_start),
                 "midi_out_enabled": bool(self.midi_out_enabled),
@@ -2360,9 +2386,34 @@ class RobloxPianoBot(QtCore.QObject):
         self.current_transpose = target
         self._gui_update()
 
-    def press_key(self, key):
+    def _press_key_with_mistakes(self, key, *, raw=False):
         if not key or not isinstance(key, str) or len(key) != 1:
             return
+
+        with self._mistake_lock:
+            if key in self._mistake_key_map:
+                return
+            targets = choose_keyboard_mistake_keys(
+                key,
+                self.game_mistake_percent,
+                enabled=self.game_mistakes_enabled,
+            )
+            self._mistake_key_map[key] = targets
+            for target in targets:
+                references = self._mistake_key_ref_counts.get(target, 0)
+                self._mistake_key_ref_counts[target] = references + 1
+                if references == 0:
+                    self._press_key_direct(target, raw=raw)
+
+    def press_key(self, key):
+        self._press_key_with_mistakes(key, raw=False)
+
+    def _press_key_raw(self, key):
+        """Press without managing Shift; used while a chord holds Shift."""
+        self._press_key_with_mistakes(key, raw=True)
+
+    def _press_key_direct(self, key, *, raw=False):
+        """Press one actual key after the mistake router has resolved it."""
         midi_note = key_to_midi(key)
         if midi_note is not None and self._ctrl_active:
             midi_note += 1  # Ctrl+note = sharp
@@ -2388,50 +2439,20 @@ class RobloxPianoBot(QtCore.QObject):
             base_key, needs_shift = get_keyboard_parts(key)
             if base_key is None:
                 return
+            manage_shift = needs_shift and not raw
             try:
-                if needs_shift:
+                if manage_shift:
                     self.keyboard.press(Key.shift)
                 self.keyboard.press(base_key)
                 self.active_keys[key] = True
-                if needs_shift:
-                    self.keyboard.release(Key.shift)
             except Exception as e:
                 logger.error(f"Press error: {e}")
-
-    def _press_key_raw(self, key):
-        """Нажать клавишу БЕЗ управления Shift. Shift управляется снаружи."""
-        if not key or len(key) != 1:
-            return
-        midi_note = key_to_midi(key)
-        if midi_note is not None and self._ctrl_active:
-            midi_note += 1
-        with self.lock:
-            if self.active_keys.get(key, False):
-                return
-            if midi_note is not None:
-                self._active_midi_notes[key] = midi_note
-            if self.audio_enabled and self.audio_player and midi_note is not None:
-                self.audio_player.note_on(midi_note)
-            if (self.midi_out_enabled and HAS_MIDI_OUT and self.midi_port
-                    and midi_note is not None):
-                try:
-                    with self._midi_lock:
-                        self._midi_note_on(midi_note)
-                    self.active_keys[key] = True
-                except Exception as e:
-                    logger.error(f"MIDI press error: {e}")
-                return
-            if not self.keyboard:
-                self.active_keys[key] = True
-                return
-            base_key, _ = get_keyboard_parts(key)
-            if base_key is None:
-                return
-            try:
-                self.keyboard.press(base_key)
-                self.active_keys[key] = True
-            except Exception as e:
-                logger.error(f"Press error: {e}")
+            finally:
+                if manage_shift:
+                    try:
+                        self.keyboard.release(Key.shift)
+                    except Exception:
+                        pass
 
     def _press_chord(self, keys):
         """Press a group immediately, without artificial timing gaps."""
@@ -2668,12 +2689,24 @@ class RobloxPianoBot(QtCore.QObject):
     def release_key(self, key):
         if not key or not isinstance(key, str) or len(key) != 1:
             return
+        with self._mistake_lock:
+            targets = self._mistake_key_map.pop(key, (key,))
+            for target in targets:
+                references = self._mistake_key_ref_counts.get(target, 0)
+                if references > 1:
+                    self._mistake_key_ref_counts[target] = references - 1
+                    continue
+                self._mistake_key_ref_counts.pop(target, None)
+                self._release_key_direct(target)
+
+    def _release_key_direct(self, key):
+        """Release one actual key after the mistake router has resolved it."""
         midi_note = self._active_midi_notes.pop(key, key_to_midi(key))
         with self.lock:
             if self.audio_enabled and self.audio_player and midi_note is not None:
                 self.audio_player.note_off(midi_note)
             if (self.midi_out_enabled and HAS_MIDI_OUT and self.midi_port
-                    and midi_note is not None): 
+                    and midi_note is not None):
                 try:
                     with self._midi_lock:
                         self._midi_note_off(midi_note)
@@ -2688,8 +2721,8 @@ class RobloxPianoBot(QtCore.QObject):
             if not self.keyboard:
                 self.active_keys[key] = False
                 return
-                # Никаких early-return по active_keys — отпускаем всегда.
-                # Лишний keyup для ноты, которая уже не нажата, безопасен.
+            # A safe key-up is preferable to a potentially stuck note after
+            # an interrupted playback cycle.
             try:
                 self.keyboard.release(base_key)
             except Exception as e:
@@ -2722,6 +2755,9 @@ class RobloxPianoBot(QtCore.QObject):
                     self._midi_note_counts.clear()
             except Exception:
                 pass
+        with self._mistake_lock:
+            self._mistake_key_map.clear()
+            self._mistake_key_ref_counts.clear()
         with self.lock:
             for k in list(self.active_keys.keys()):
                 if self.active_keys.get(k, False) and self.keyboard:
@@ -4703,6 +4739,23 @@ class BotGUI(QtWidgets.QWidget):
                                                             self.bot.min_note_delay, self.min_delay_changed)
         self.max_slider, self.max_lbl = self._slider_row(v, 'settings.max_delay', 0, 500,
                                                             self.bot.max_note_delay, self.max_delay_changed)
+        self.game_mistakes_check = self._tr_chk('settings.game_mistakes', v)
+        self.game_mistakes_check.setChecked(self.bot.game_mistakes_enabled)
+        self.game_mistakes_check.toggled.connect(self._on_game_mistakes_toggled)
+        mistakes_hint = self._lbl(
+            'settings.game_mistakes_hint', v, obj_name='status_normal'
+        )
+        mistakes_hint.setWordWrap(True)
+        self.mistake_slider, self.mistake_percent_lbl = self._slider_row(
+            v,
+            'settings.mistake_percent',
+            0,
+            100,
+            self.bot.game_mistake_percent,
+            self._on_game_mistake_percent_changed,
+        )
+        self.mistake_percent_lbl.setText(f"{self.bot.game_mistake_percent}%")
+        self._update_game_mistakes_ui()
         spd_row = QtWidgets.QHBoxLayout()
         self._lbl('settings.speed', spd_row, min_width=180)
         self.speed_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
@@ -4986,6 +5039,21 @@ class BotGUI(QtWidgets.QWidget):
         self.bot.mode = i + 1
         self.bot.save_app_settings()
         self._update_mode_ui()
+
+    def _on_game_mistakes_toggled(self, checked):
+        self.bot.game_mistakes_enabled = bool(checked)
+        self.bot.save_app_settings()
+        self._update_game_mistakes_ui()
+
+    def _on_game_mistake_percent_changed(self, value):
+        self.bot.game_mistake_percent = max(0, min(100, int(value)))
+        self.mistake_percent_lbl.setText(f"{self.bot.game_mistake_percent}%")
+        self._debounce_save_settings()
+
+    def _update_game_mistakes_ui(self):
+        enabled = bool(self.bot.game_mistakes_enabled)
+        self.mistake_slider.setEnabled(enabled)
+        self.mistake_percent_lbl.setEnabled(enabled)
 
     def min_delay_changed(self, v):
         self.bot.min_note_delay = v; self.min_lbl.setText(str(v))
