@@ -6993,6 +6993,7 @@ class BotGUI(QtWidgets.QWidget):
                 self.bot.song_index = min(row, max(0, len(self.bot.playlist) - 1))
 
             if not self.bot.playlist:
+                self.bot.playing = False
                 if self.bot.is_playback:
                     self.bot.stop_playback()
                 self.bot.release_all()
@@ -7003,6 +7004,7 @@ class BotGUI(QtWidgets.QWidget):
                 self.bot.playback_start_index = 0
                 self.song_display.clear()
             elif removing_current:
+                self.bot.playing = False
                 if self.bot.is_playback:
                     self.bot.stop_playback()
                 self.bot.release_all()
