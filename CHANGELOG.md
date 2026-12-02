@@ -5,7 +5,7 @@
 - Add separate AstraKeys Full and Lite Windows executables. Lite excludes Qt WebEngine and uses a simpler game-focused interface.
 - Keep local playlists, playback, speed and transpose controls, pedal/auto-play settings, the app-following notes overlay, external VP Sheets import and automatic updates in Lite.
 - Keep advanced recording, recording history, MIDI tools, the converter and the shared community catalogue in Full.
-- Improve VP Sheets import: strip song and artist labels, recognize \`trans:\`, \`trans\`, \`transpose\`, and other words containing \`trans\`, and apply early transpose instructions before the first note.
+- Improve VP Sheets import: strip song and artist labels, recognize `trans:`, `trans`, `transpose`, and other words containing `trans`, and apply early transpose instructions before the first note.
 - Let the floating notes overlay follow a selected open Windows application and dock to one of its four corners.
 - Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
 - Publish both editions, checksums and per-edition build manifests in one release.
