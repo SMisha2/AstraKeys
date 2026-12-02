@@ -235,6 +235,20 @@ def song_fingerprint(content: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def filter_playlist_indices(names: Iterable[str], query: str) -> set[int]:
+    """Return original row indices whose song titles contain a search query."""
+    normalized_query = str(query or "").strip().casefold()
+    if not normalized_query:
+        return set(range(len(names))) if isinstance(names, (list, tuple)) else {
+            index for index, _name in enumerate(names)
+        }
+    return {
+        index
+        for index, name in enumerate(names)
+        if normalized_query in str(name or "").casefold()
+    }
+
+
 def allocate_unique_song_name(
     raw_name: str,
     existing_names: set[str],
