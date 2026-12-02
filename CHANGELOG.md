@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Harden EXE updates: validate the release asset size, cap downloads, and remove partial files after failed or cancelled transfers.
+
 - Add an optional exact-time MIDI conversion mode that preserves individual note starts and releases without running grid quantization.
 - Add optional MIDI sustain-pedal (CC64) handling; keep legacy note-off behavior as the default and respect pedal events in audio-transcription MIDI output.
 - Verify the ByteDance piano checkpoint against its pinned SHA-256 digest and exact file size before use; cache successful verification for the current process.
