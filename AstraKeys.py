@@ -138,7 +138,7 @@ except Exception:
 #                            CONSTANTS
 # ═══════════════════════════════════════════════════════════════════
 
-CURRENT_VERSION = "1.4.5"
+CURRENT_VERSION = "1.4.6"
 GITHUB_OWNER = "SMisha2"
 GITHUB_REPO = "AstraKeys"
 BUILD_FLAVOR = _BUILD_FLAVOR if _BUILD_FLAVOR in {"full", "lite"} else "full"

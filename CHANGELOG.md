@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.6
+
+- Release build for AstraKeys v1.4.6.
+
+
 ## Unreleased
 
 - Add separate AstraKeys Full and Lite Windows executables. Lite excludes Qt WebEngine and uses a simpler game-focused interface.
