@@ -197,3 +197,164 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
 
     ordered = sorted(unique.values(), key=lambda item: item[0], reverse=True)
     return [(name, notes) for _score, name, notes in ordered[:30]]
+
+
+VP_SHEETS_URL = "https://vp-sheets.arijan.dev/"
+
+# Runs before the site's own JavaScript. Capturing the official page's JSON
+# responses avoids hard-coding undocumented endpoint paths or request formats.
+VP_RESPONSE_CAPTURE_SCRIPT = r"""
+(() => {
+    if (window.__astraVpCaptureInstalled) return;
+    window.__astraVpCaptureInstalled = true;
+    window.__astraVpResponses = [];
+
+    const remember = (url, data) => {
+        try {
+            const serialized = JSON.stringify(data);
+            if (!serialized || serialized.length > 1500000) return;
+            window.__astraVpResponses.push({url: String(url || ""), data});
+            if (window.__astraVpResponses.length > 40) {
+                window.__astraVpResponses.splice(0, window.__astraVpResponses.length - 40);
+            }
+        } catch (_) {}
+    };
+
+    if (typeof window.fetch === "function") {
+        const originalFetch = window.fetch;
+        window.fetch = function (...args) {
+            return originalFetch.apply(this, args).then((response) => {
+                try {
+                    const contentType = response.headers.get("content-type") || "";
+                    if (contentType.toLowerCase().includes("json")) {
+                        response.clone().json().then((data) => {
+                            remember(response.url || args[0], data);
+                        }).catch(() => {});
+                    }
+                } catch (_) {}
+                return response;
+            });
+        };
+    }
+
+    const originalOpen = XMLHttpRequest.prototype.open;
+    const originalSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (method, url) {
+        this.__astraVpUrl = url;
+        return originalOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function () {
+        this.addEventListener("load", () => {
+            try {
+                const contentType = this.getResponseHeader("content-type") || "";
+                let data = null;
+                if (this.responseType === "json") {
+                    data = this.response;
+                } else if (
+                    !this.responseType ||
+                    this.responseType === "text"
+                ) {
+                    if (
+                        contentType.toLowerCase().includes("json") ||
+                        String(this.responseText || "").trim().startsWith("{") ||
+                        String(this.responseText || "").trim().startsWith("[")
+                    ) {
+                        data = JSON.parse(this.responseText);
+                    }
+                }
+                if (data !== null) {
+                    remember(this.responseURL || this.__astraVpUrl, data);
+                }
+            } catch (_) {}
+        }, {once: true});
+        return originalSend.apply(this, arguments);
+    };
+})();
+"""
+
+VP_CAPTURE_PAGE_SCRIPT = r"""
+(() => {
+    const visible = (element) => {
+        if (!element || !element.getBoundingClientRect) return false;
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+        return rect.width > 0 && rect.height > 0 &&
+            style.display !== "none" && style.visibility !== "hidden";
+    };
+
+    const selectedText = window.getSelection
+        ? String(window.getSelection()).trim()
+        : "";
+    const active = document.activeElement;
+    let activeValue = "";
+    if (active && visible(active)) {
+        const tag = active.tagName.toLowerCase();
+        const hint = [
+            active.id,
+            active.className,
+            active.getAttribute("name"),
+            active.getAttribute("aria-label"),
+            active.getAttribute("placeholder")
+        ].join(" ").toLowerCase();
+        if (
+            tag === "textarea" ||
+            active.isContentEditable ||
+            /sheet|note|notepad|editor/.test(hint)
+        ) {
+            activeValue = String(active.value || active.innerText || active.textContent || "").trim();
+        }
+    }
+
+    const elements = [];
+    const selector = [
+        "textarea",
+        "pre",
+        "code",
+        "[contenteditable='true']",
+        "[class*='sheet' i]",
+        "[id*='sheet' i]",
+        "[class*='notepad' i]",
+        "[id*='notepad' i]",
+        "[class*='editor' i]",
+        "[id*='editor' i]",
+        "[class*='notes' i]",
+        "[id*='notes' i]"
+    ].join(",");
+    for (const element of document.querySelectorAll(selector)) {
+        if (!visible(element) || elements.length >= 100) continue;
+        const tag = element.tagName.toLowerCase();
+        const value = tag === "textarea"
+            ? String(element.value || "")
+            : String(element.innerText || element.textContent || "");
+        if (value.trim().length < 3) continue;
+        const hint = [
+            tag,
+            element.id,
+            element.className,
+            element.getAttribute("name"),
+            element.getAttribute("aria-label"),
+            element.getAttribute("placeholder")
+        ].join(" ").slice(0, 300);
+        elements.push({
+            selector: hint,
+            label: String(
+                element.getAttribute("aria-label") ||
+                element.getAttribute("placeholder") ||
+                element.getAttribute("name") ||
+                element.id ||
+                ""
+            ).slice(0, 160),
+            value: tag === "textarea" || element.isContentEditable ? value.slice(0, 250000) : "",
+            text: tag === "textarea" || element.isContentEditable ? "" : value.slice(0, 250000)
+        });
+    }
+
+    return {
+        documentTitle: String(document.title || ""),
+        selectedText: selectedText.slice(0, 250000),
+        activeValue: activeValue.slice(0, 250000),
+        elements,
+        network: (window.__astraVpResponses || []).slice(-40)
+    };
+})()
+"""
