@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.7
+
+- Release build for AstraKeys v1.4.7.
+
+
 ## 1.4.6
 
 - Release build for AstraKeys v1.4.6.
