@@ -178,8 +178,8 @@ def normalize_vp_sheet_title(value: str, *, artist: str = "") -> str:
     title_key = _fingerprint(title)
     if (
         artist_key
-        and len(title_key) == len(artist_key) + 1
-        and title_key.endswith(artist_key)
+        and len(title_key) > len(artist_key)
+        and title_key[-(len(artist_key) + 1):-1] == artist_key
         and title_key[-1] in ROBLOX_KEYS.lower()
     ):
         positions = [index for index, char in enumerate(title) if char.isalnum()]
