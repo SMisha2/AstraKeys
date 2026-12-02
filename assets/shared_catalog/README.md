@@ -6,7 +6,7 @@ This directory contains the public catalogue manifest downloaded by AstraKeys. I
 
 In AstraKeys, select a song in the Local tab and use the cloud/share button. The app opens a pre-filled GitHub issue. Review the title, notes, source and rights statement, then submit it.
 
-A submission is **not published automatically**. A repository maintainer must review it and add the exact comment `/catalog approve`. The workflow validates the submission and adds it to `catalog.json`; the next catalogue refresh makes it visible to every AstraKeys user.
+A submitted issue is public as soon as it is posted. A song is **not added to the public catalogue automatically**. A repository maintainer must review it and add the exact comment `/catalog approve`. The workflow validates the submission and adds it to `catalog.json`; the next catalogue refresh makes it visible to every AstraKeys user.
 
 ## What may be published
 
