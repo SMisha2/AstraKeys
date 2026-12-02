@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.8
+
+- Release build for AstraKeys v1.4.8.
+
+
 ## 1.4.7
 
 - Keep BPM controls limited to no-pedal playback. BPM now sets the interval between notes; notes are released after a short tap instead of being held for a full beat.

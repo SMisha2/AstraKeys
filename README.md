@@ -30,7 +30,7 @@
 
 <sub>
 <!-- ASTRAKEYS:VERSION:START -->
-<img src="https://img.shields.io/badge/version-v1.4.7-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.7">
+<img src="https://img.shields.io/badge/version-v1.4.8-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.8">
 <!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
@@ -71,7 +71,7 @@
 ## 🆕 What's new
 
 <!-- ASTRAKEYS:CHANGELOG:START -->
-<p><strong>Current version: <code>v1.4.7</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
+<p><strong>Current version: <code>v1.4.8</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
 ### 🚧 Unreleased
 
@@ -121,14 +121,9 @@
 - Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
 - Publish both editions, checksums and per-edition build manifests in one release.
 
-### v1.4.7
+### v1.4.8
 
-- Keep BPM controls limited to no-pedal playback. BPM now sets the interval between notes; notes are released after a short tap instead of being held for a full beat.
-- Remove the obsolete automatic-hold timer and retain pedal-controlled note duration only in pedal mode.
-- Make the embedded VP Sheets browser more reliable with JavaScript/local storage, a normalized browser user agent and an automatic external-browser fallback if the embedded page fails.
-- Retry the AstraKeys community catalogue through public CDN mirrors and clearly distinguish its approved-song list from VP Sheets.
-- Prefer GitHub's public Releases Atom feed for update checks, verify EXE downloads against SHA-256 sidecars and cache release metadata to avoid REST API rate limits.
-- Fix the same-version release workflow so it can safely replace the existing v1.4.7 assets after a successful Windows build.
+- Release build for AstraKeys v1.4.8.
 <!-- ASTRAKEYS:CHANGELOG:END -->
 
 <br>
