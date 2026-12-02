@@ -55,7 +55,9 @@ def test_checkpoint_download_uses_unique_atomic_temp_file(tmp_path, monkeypatch)
     monkeypatch.setattr(transcription, "BD_MIN_BYTES", 8)
 
     class Response:
-        headers = {"content-length": "8"}
+        @property
+        def headers(self):
+            return {"content-length": "8"}
 
         def __enter__(self):
             return self
