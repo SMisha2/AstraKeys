@@ -473,7 +473,7 @@ The same process runs in GitHub Actions. After changes are merged to `main`, CI 
 ## ❓ FAQ
 
 <details>
-<summary><b>🛡 Antivirus deletes AstraKeys.exe</b></summary>
+<summary><b>🛡 Antivirus flags an AstraKeys executable</b></summary>
 <br>
 
 A new executable can receive a SmartScreen reputation warning, and antivirus vendors can occasionally report false positives for compiled applications. This build uses Nuitka instead of PyInstaller, but no compiler can guarantee zero detections.
@@ -494,6 +494,7 @@ The release manifest shows whether the executable was Authenticode-signed. Signi
 - The **Check updates** setting checks on startup and updates the same edition currently installed.
 - Lite has the same updater as Full. Updating Lite does not install WebEngine or silently change the app to Full.
 - A release is offered only when it contains the selected edition and its SHA-256 checksum.
+- The current v1.4.5 build uses the old `AstraKeys.exe` name and cannot understand the new Full/Lite asset names. The first move from v1.4.5 to the dual-edition release therefore requires one manual download; after that, automatic updates work for both editions.
 
 </details>
 
