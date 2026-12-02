@@ -75,8 +75,11 @@
 
 ### 🚧 Unreleased
 
-- Add separate AstraKeys Full and Lite Windows executables; Lite excludes Qt WebEngine to reduce download size.
-- Keep playlists, MIDI, the online community catalogue and automatic updates available in both editions.
+- Add separate AstraKeys Full and Lite Windows executables. Lite excludes Qt WebEngine and uses a simpler game-focused interface.
+- Keep local playlists, playback, speed and transpose controls, pedal/auto-play settings, the app-following notes overlay, external VP Sheets import and automatic updates in Lite.
+- Keep advanced recording, recording history, MIDI tools, the converter and the shared community catalogue in Full.
+- Improve VP Sheets import: strip song and artist labels, recognize `trans:`, `trans`, `transpose`, and other words containing `trans`, and apply early transpose instructions before the first note.
+- Let the floating notes overlay follow a selected open Windows application and dock to one of its four corners.
 - Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
 - Publish both editions, checksums and per-edition build manifests in one release.
 
@@ -111,17 +114,18 @@
 <td width="50%" valign="top">
 
 ### 🎵 Playback
-- 📜 Раздельные **локальный плейлист** и **общий каталог сообщества**
-- 🌐 Онлайн-каталог одобренных песен, общий для всех пользователей
-- ☁️ Отправка выбранной локальной песни на модерацию для публикации
-- 🔎 Поиск песен **VP Sheets** во встроенном окне
-- ➕ Импорт открытой композиции из VP Sheets в локальный плейлист
+- 📜 Локальный плейлист с импортом и экспортом
+- 🌐 Общий каталог одобренных песен *(Full)*
+- ☁️ Публикация выбранных локальных песен на проверку *(Full)*
+- 🔎 VP Sheets: встроенный браузер *(Full)* или внешний браузер *(Lite)*
+- ➕ Импорт открытой композиции *(Full)* или нот из буфера обмена *(Lite)*
 - 🎹 Аккорды в Roblox-нотации
-- 🎯 Два режима: **без задержек** / **с человеческими**
+- 🎯 Два режима: **без задержек** / **с задержками**
 - 🎚️ Скорость **0.5× – 2.0×**
-- 🎼 Поддержка **BPM** для авто-удержания
+- 🎼 Поддержка **BPM** и авто-удержания
+- 🪟 Плавающее окно с нотами поверх выбранного приложения
 
-### 📝 Recording
+### 📝 Recording *(Full only)*
 - 🔴 Live-запись `F12`
 - ✂️ Trim, concat, undo/redo
 - 🎯 Квантизация `1/4` – `1/32`
@@ -131,7 +135,7 @@
 </td>
 <td width="50%" valign="top">
 
-### 🎼 MIDI & Audio
+### 🎼 MIDI & Audio *(Full only)*
 - 🎼 Встроенный **MIDI → Roblox-конвертер**
 - 🔗 Квантование, умная группировка аккордов и фильтры
 - 🎹 MIDI out для FreePiano / loopMIDI
@@ -140,15 +144,29 @@
 - 🎹 Playback **без педали** *(auto-hold)*
 
 ### 🎨 Interface
-- 🌗 **10 тем** + кастом
+- 🌗 **10 тем** + кастом в Full
 - 🌍 Локализация **RU / EN / UK**
-- 🪟 Overlay поверх игры
-- 📊 История прослушиваний
-- 🔄 Авто-обновления
+- 🪟 Плавающий overlay, который можно закрепить поверх выбранного приложения
+- 📊 История прослушиваний *(Full)*
+- 🔄 Авто-обновления в обеих редакциях
 
 </td>
 </tr>
 </table>
+
+### Editions
+
+| Feature | Full | Lite |
+|:---|:---:|:---:|
+| Local playlist and playback | ✓ | ✓ |
+| VP Sheets | Embedded browser + direct import | System browser + clipboard import |
+| Floating notes overlay over a selected app | ✓ | ✓ |
+| Speed, transpose, pedal and auto-play controls | ✓ | ✓ |
+| Automatic updates and Full/Lite selection | ✓ | ✓ |
+| Recording, history, MIDI and converter | ✓ | — |
+| Shared community catalogue | ✓ | — |
+
+Lite is designed for comfortable gameplay. It keeps the local playlist, playback and essential settings visible while hiding secondary studio tools.
 
 <details>
 <summary><b>📑 Full feature list</b></summary>
@@ -190,7 +208,7 @@ graph LR
 2. Запусти **от имени администратора** (иначе Roblox не увидит нажатия).
 3. Вставь ноты в поле ввода → открой Roblox Piano → нажми <kbd>F1</kbd>
 
-> 💡 **Full** содержит встроенный браузер VP Sheets. **Lite** компактнее: встроенный браузер исключён, VP Sheets открывается во внешнем браузере. В обеих редакциях работают плеер, плейлисты, MIDI, общий онлайн-каталог и автообновления.
+> 💡 **Full** — полная студия со встроенным VP Sheets, записью, MIDI, конвертером и общим каталогом сообщества. **Lite** — упрощённый игровой вариант: локальный плейлист, воспроизведение, скорость, транспозиция, педаль/авто-удержание и оверлей. VP Sheets открывается во внешнем браузере, а ноты импортируются из буфера. Автообновления работают в обеих редакциях.
 >
 > 💡 Первый запуск? Вставь свои ноты в поле ввода или открой MIDI-конвертер.
 
