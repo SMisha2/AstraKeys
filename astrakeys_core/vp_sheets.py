@@ -47,10 +47,10 @@ _SKIP_KEYS = {
 }
 _TAG_RE = re.compile(r"<[^>]{1,300}>")
 _SCRIPT_STYLE_RE = re.compile(
-    r"<(script|style)\\b[^>]*>.*?</\\1\\s*>",
+    r"<(script|style)\b[^>]*>.*?</\1\s*>",
     re.IGNORECASE | re.DOTALL,
 )
-_BR_RE = re.compile(r"<br\\s*/?>", re.IGNORECASE)
+_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 
 
 def _key(value: object) -> str:
@@ -60,9 +60,9 @@ def _key(value: object) -> str:
 def _plain_text(value: str) -> str:
     text = html.unescape(value)
     text = _SCRIPT_STYLE_RE.sub(" ", text)
-    text = _BR_RE.sub("\\n", text)
+    text = _BR_RE.sub("\n", text)
     text = _TAG_RE.sub(" ", text)
-    return text.replace("\\r\\n", "\\n").replace("\\r", "\\n").strip()
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
 def _normalize_notes(value: str) -> tuple[str, float]:
