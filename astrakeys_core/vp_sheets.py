@@ -176,7 +176,13 @@ def _strip_fingerprint_prefix(text: str, prefix: str) -> str | None:
     target = _fingerprint(prefix)
     if not target:
         return None
-    positions = [index for index, char in enumerate(text) if char.isalnum()]
+    excluded = set()
+    for marker in _TRANSPOSE_INTERNAL_RE.finditer(text):
+        excluded.update(range(marker.start(), marker.end()))
+    positions = [
+        index for index, char in enumerate(text)
+        if char.isalnum() and index not in excluded
+    ]
     if len(positions) < len(target):
         return None
     actual = "".join(text[index].casefold() for index in positions[:len(target)])
