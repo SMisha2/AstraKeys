@@ -63,6 +63,7 @@ def build_note_release_schedule(
     schedule.sort(key=lambda item: item[1])
     return schedule
 
+
 def delayed_note_deadlines(
     press_origin: float,
     press_delay_seconds: float,
