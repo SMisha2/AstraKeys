@@ -916,6 +916,9 @@ LANGUAGES = {
         'editor.notes_count_detail': 'Нот: {notes} · событий: {events} · длительность: {duration:.2f} с',
         'editor.duration_seconds': '{duration:.3f} с',
         'editor.note_unclosed_short': 'Не найдено отпускание',
+        'editor.page_previous': '← Предыдущие ноты',
+        'editor.page_next': 'Следующие ноты →',
+        'editor.page_label': 'Страница {page}/{pages} · ноты {first}–{last} из {total}',
         'bug.report': 'Сообщить об ошибке',
         'bug.title': 'Сообщить об ошибке или предложить улучшение',
         'bug.type': 'Тип обращения',
@@ -1181,6 +1184,9 @@ LANGUAGES = {
         'editor.notes_count_detail': 'Notes: {notes} · events: {events} · duration: {duration:.2f} s',
         'editor.duration_seconds': '{duration:.3f} s',
         'editor.note_unclosed_short': 'Release event missing',
+        'editor.page_previous': '← Previous notes',
+        'editor.page_next': 'Next notes →',
+        'editor.page_label': 'Page {page}/{pages} · notes {first}–{last} of {total}',
         'bug.report': 'Report a bug',
         'bug.title': 'Report a bug or suggest an improvement',
         'bug.type': 'Report type',
@@ -5099,6 +5105,10 @@ class RecordingEditorDialog(QtWidgets.QDialog):
         self._undo_stack = []
         self._redo_stack = []
         self._note_rows = []
+        self._note_indices = []
+        self._working_pairs = {}
+        self._note_page_size = 500
+        self._note_page = 0
         self._loading_details = False
         self._dirty = False
         self.init_ui()
@@ -5195,6 +5205,19 @@ class RecordingEditorDialog(QtWidgets.QDialog):
         self.notes_count = QtWidgets.QLabel()
         self.notes_count.setObjectName("status_normal")
         root.addWidget(self.notes_count)
+
+        notes_page_row = QtWidgets.QHBoxLayout()
+        self.notes_page_previous = HoverButton(tr("editor.page_previous"))
+        self.notes_page_previous.clicked.connect(self._previous_note_page)
+        notes_page_row.addWidget(self.notes_page_previous)
+        self.notes_page_label = QtWidgets.QLabel()
+        self.notes_page_label.setObjectName("status_normal")
+        self.notes_page_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        notes_page_row.addWidget(self.notes_page_label, 1)
+        self.notes_page_next = HoverButton(tr("editor.page_next"))
+        self.notes_page_next.clicked.connect(self._next_note_page)
+        notes_page_row.addWidget(self.notes_page_next)
+        root.addLayout(notes_page_row)
 
         history_row = QtWidgets.QHBoxLayout()
         self.undo_btn = HoverButton(tr("editor.undo"))
@@ -5403,6 +5426,7 @@ class RecordingEditorDialog(QtWidgets.QDialog):
             return
 
         self._active_json_file = json_file
+        self._note_page = 0
         self._working_events = [dict(event) for event in events]
         self._original_events = [dict(event) for event in events]
         self._undo_stack = []
@@ -5444,25 +5468,51 @@ class RecordingEditorDialog(QtWidgets.QDialog):
             if current is not None:
                 preserve_index = current.data(QtCore.Qt.ItemDataRole.UserRole)
 
+        events = self._working_events or []
+        self._working_pairs = pair_recording_events(events) if events else {}
+        self._note_indices = [
+            index
+            for index, event in enumerate(events)
+            if event["action"] == "press" or index not in self._working_pairs
+        ]
+
+        if preserve_index is not None and preserve_index >= 0:
+            try:
+                selected_position = self._note_indices.index(preserve_index)
+            except ValueError:
+                selected_position = None
+            if selected_position is not None:
+                self._note_page = selected_position // self._note_page_size
+
+        page_count = max(
+            1,
+            (len(self._note_indices) + self._note_page_size - 1)
+            // self._note_page_size,
+        )
+        self._note_page = max(0, min(self._note_page, page_count - 1))
+        page_start = self._note_page * self._note_page_size
+        page_indices = self._note_indices[
+            page_start:page_start + self._note_page_size
+        ]
+
         self._note_rows = []
         self.notes_list.setUpdatesEnabled(False)
         blocked = self.notes_list.blockSignals(True)
         try:
             self.notes_list.clear()
-            events = self._working_events or []
-            pairs = pair_recording_events(events) if events else {}
-            items = []
-            for index, event in enumerate(events):
-                if event["action"] != "press" and index in pairs:
-                    continue
+            for page_offset, index in enumerate(page_indices):
+                event = events[index]
                 start = event["time"]
-                if event["action"] == "press" and index in pairs:
-                    partner = events[pairs[index]]
-                    end = partner["time"]
-                    duration = max(0.0, end - start)
+                note_number = page_start + page_offset + 1
+                partner_index = self._working_pairs.get(index)
+
+                if event["action"] == "press" and partner_index is not None:
+                    duration = max(
+                        0.0, events[partner_index]["time"] - start
+                    )
                     label = tr(
                         "editor.note_row",
-                        number=len(items) + 1,
+                        number=note_number,
                         start=start,
                         duration=duration,
                         key=event["key"],
@@ -5470,20 +5520,18 @@ class RecordingEditorDialog(QtWidgets.QDialog):
                 elif event["action"] == "press":
                     label = tr(
                         "editor.note_unclosed",
-                        number=len(items) + 1,
+                        number=note_number,
                         start=start,
                         key=event["key"],
                     )
                 else:
                     label = tr(
                         "editor.note_unpaired_release",
-                        number=len(items) + 1,
+                        number=note_number,
                         start=start,
                         key=event["key"],
                     )
-                items.append((index, label))
 
-            for index, label in items:
                 item = QtWidgets.QListWidgetItem(label)
                 item.setData(QtCore.Qt.ItemDataRole.UserRole, index)
                 self.notes_list.addItem(item)
@@ -5494,8 +5542,6 @@ class RecordingEditorDialog(QtWidgets.QDialog):
             self.notes_list.blockSignals(blocked)
             self.notes_list.setUpdatesEnabled(True)
 
-        events = self._working_events or []
-        pairs = pair_recording_events(events) if events else {}
         starts = sum(event["action"] == "press" for event in events)
         self.notes_count.setText(
             tr(
@@ -5505,12 +5551,41 @@ class RecordingEditorDialog(QtWidgets.QDialog):
                 duration=max((event["time"] for event in events), default=0.0),
             )
         )
+        self.notes_page_label.setText(
+            tr(
+                "editor.page_label",
+                page=self._note_page + 1,
+                pages=page_count,
+                first=page_start + 1 if self._note_indices else 0,
+                last=page_start + len(page_indices),
+                total=len(self._note_indices),
+            )
+        )
+        self.notes_page_previous.setEnabled(self._note_page > 0)
+        self.notes_page_next.setEnabled(self._note_page + 1 < page_count)
         self.edit_info.setText(
             tr("editor.modified") if self._dirty else tr("editor.saved_state")
         )
         self._on_note_selected(self.notes_list.currentRow())
         self._mark_dirty()
         self._update_undo_buttons()
+
+    def _previous_note_page(self):
+        if self._note_page <= 0:
+            return
+        self._note_page -= 1
+        self._refresh_note_list(preserve_index=-1)
+
+    def _next_note_page(self):
+        page_count = max(
+            1,
+            (len(self._note_indices) + self._note_page_size - 1)
+            // self._note_page_size,
+        )
+        if self._note_page + 1 >= page_count:
+            return
+        self._note_page += 1
+        self._refresh_note_list(preserve_index=-1)
 
     def _selected_event_index(self):
         row = self.notes_list.currentRow()
@@ -5532,7 +5607,7 @@ class RecordingEditorDialog(QtWidgets.QDialog):
 
         index = self._note_rows[row]
         event = self._working_events[index]
-        pairs = pair_recording_events(self._working_events)
+        pairs = self._working_pairs
         press_index = index
         if event["action"] == "release" and index in pairs:
             press_index = pairs[index]

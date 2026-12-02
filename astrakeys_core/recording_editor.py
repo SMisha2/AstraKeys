@@ -34,7 +34,7 @@ def normalize_recording_events(events: object) -> list[dict[str, Any]]:
             raise ValueError(f"Recording event {index + 1} has an out-of-range time.")
 
         action = raw_event.get("action")
-        if action not in {"press", "release"}:
+        if not isinstance(action, str) or action not in {"press", "release"}:
             raise ValueError(f"Recording event {index + 1} has an invalid action.")
 
         key = raw_event.get("key")
@@ -79,7 +79,7 @@ def reconstruct_legacy_recording_events(events: object) -> list[dict[str, Any]]:
             duration = 0.2
         if not math.isfinite(duration):
             duration = 0.2
-        duration = min(60.0, max(0.05, duration))
+        duration = min(MAX_EVENT_TIME, max(0.05, duration))
         end = event["time"]
         start = max(0.0, end - duration)
         press = {key: value for key, value in event.items() if key != "action"}
@@ -123,7 +123,7 @@ def _assert_no_overlapping_same_key_notes(
         release = events[release_index]
         if release.get("action") != "release":
             continue
-        for key in event["key"]:
+        for key in set(event["key"]):
             intervals[key].append((
                 float(event["time"]),
                 float(release["time"]),

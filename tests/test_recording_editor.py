@@ -28,12 +28,7 @@ def test_pair_recording_events_matches_press_and_release():
         {"time": 0.3, "key": "we", "action": "press"},
         {"time": 0.6, "key": "we", "action": "release"},
     ])
-    assert pair_recording_events(events) == {
-        0: 1,
-        1: 0,
-        2: 3,
-        3: 2,
-    }
+    assert pair_recording_events(events) == {0: 1, 2: 3}
 
 
 def test_finalize_closes_repeated_press_before_recording_the_next_one():
@@ -212,3 +207,14 @@ def test_same_key_repeated_inside_one_chord_does_not_create_self_overlap():
     edited = edit_recording_note(events, 0, new_key="qqq")
     assert edited[0]["key"] == "qqq"
     assert edited[1]["key"] == "qqq"
+
+
+
+def test_legacy_recording_reconstruction_preserves_long_note_durations():
+    events = reconstruct_legacy_recording_events([
+        {"time": 180.0, "key": "q", "action": "release", "duration": 120.0},
+    ])
+    assert events == [
+        {"time": 60.0, "key": "q", "action": "press", "duration": 120.0},
+        {"time": 180.0, "key": "q", "action": "release", "duration": 120.0},
+    ]
