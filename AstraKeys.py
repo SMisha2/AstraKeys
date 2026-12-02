@@ -3868,10 +3868,16 @@ class RobloxPianoBot(QtCore.QObject):
 
             midi_path = (
                 os.path.join(RECORDINGS_DIR, midi_filename)
-                if midi_filename and HAS_MIDI
+                if midi_filename
                 else None
             )
-            midi_temp = midi_path + ".editing.tmp" if midi_path else None
+            # Without a MIDI encoder, an existing sidecar cannot be kept in
+            # sync with edited notes. Preserve it until the index commits, then
+            # detach and remove it. If saving fails, the original sidecar stays.
+            can_update_midi = bool(HAS_MIDI and midi_path)
+            midi_temp = (
+                midi_path + ".editing.tmp" if can_update_midi else None
+            )
             json_temp = json_path + ".editing.tmp"
 
             if midi_path and os.path.isfile(midi_path):
@@ -3898,12 +3904,25 @@ class RobloxPianoBot(QtCore.QObject):
             os.replace(json_temp, json_path)
 
             if midi_path:
-                entry["midi_file"] = os.path.basename(midi_path)
+                entry["midi_file"] = (
+                    os.path.basename(midi_path) if can_update_midi else None
+                )
             entry["duration"] = round(
                 max(event["time"] for event in normalized), 2
             )
             entry["date"] = datetime.now().isoformat()
             if self.save_recordings_index():
+                if midi_path and not can_update_midi:
+                    try:
+                        os.remove(midi_path)
+                    except FileNotFoundError:
+                        pass
+                    except OSError as cleanup_error:
+                        logger.warning(
+                            "Could not remove stale MIDI sidecar %s: %s",
+                            midi_path,
+                            cleanup_error,
+                        )
                 return True
 
             raise OSError("Could not save the recordings index.")
