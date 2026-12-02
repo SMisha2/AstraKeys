@@ -45,7 +45,7 @@
 
 > [!IMPORTANT]
 > **Before you download — read this:**
-> - 🔒 **No telemetry.** Personal songs, settings and recordings stay on your PC. AstraKeys contacts GitHub for updates and loads VP Sheets from its official website only when you open the shared catalogue.
+> - 🔒 **No telemetry.** Your local songs, settings and recordings stay on your PC. When you open the shared catalogue, AstraKeys downloads its public song list from this repository. Publishing opens a GitHub issue; a maintainer reviews submissions before they become public. VP Sheets is loaded from its official website only when you open its browser.
 > - 🛡 **Security checks.** Windows may warn about a new or unsigned EXE. Download only from the official Releases page and verify its SHA-256 checksum; see [FAQ](#-faq).
 > - ⚠️ **Use at your own risk.** Автоматизация может нарушать ToS Roblox. Используй в соло-режимах и личных проектах. Подробнее — в [Disclaimer](#-disclaimer).
 
@@ -102,7 +102,9 @@
 <td width="50%" valign="top">
 
 ### 🎵 Playback
-- 📜 Раздельные **локальный плейлист** и **общий каталог**
+- 📜 Раздельные **локальный плейлист** и **общий каталог сообщества**
+- 🌐 Онлайн-каталог одобренных песен, общий для всех пользователей
+- ☁️ Отправка выбранной локальной песни на модерацию для публикации
 - 🔎 Поиск песен **VP Sheets** во встроенном окне
 - ➕ Импорт открытой композиции из VP Sheets в локальный плейлист
 - 🎹 Аккорды в Roblox-нотации
@@ -148,6 +150,7 @@
 - 🎼 Timed format с абсолютными метками
 - 🎼 Конвертация MIDI/KAR в Roblox-клавиши с сохранением темпа и группировкой аккордов
 - 🌐 Встроенный браузер VP Sheets с поиском и импортом открытой композиции
+- ☁️ Общий каталог AstraKeys: просмотр одобренных песен и публикация собственных композиций через проверку
 - 📚 Большие пользовательские коллекции в ZIP/TXT/JSON/MIDI/KAR
 - 🎚️ Volume control + выбор устройства вывода
 - 🪟 Overlay: прозрачность, позиция, размер
