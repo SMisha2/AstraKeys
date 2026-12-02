@@ -659,7 +659,7 @@ LANGUAGES = {
         'playlist.add_shared_selected': 'Добавить выбранную в локальный',
         'playlist.import_clipboard': 'Добавить ноты из буфера',
         'playlist.shared_api_note': 'Песни из каталога можно добавить в локальный плейлист двойным щелчком. Чтобы поделиться своей композицией, выбери её во вкладке «Локальный» и нажми значок облака. Публикации проверяются перед добавлением.',
-        'playlist.shared_count': 'Встроенных песен: {total} · Показано: {shown}',
+        'playlist.shared_count': 'Песен в каталоге: {total} · Показано: {shown}',
         'playlist.shared_open_error': 'Не удалось открыть VP Sheets в браузере.',
         'playlist.shared_query_copied': 'Поисковый запрос скопирован — вставь его в поле поиска на сайте.',
         'playlist.already_local': 'Эта песня уже есть в локальном плейлисте.',
@@ -818,7 +818,7 @@ LANGUAGES = {
         'playlist.add_shared_selected': 'Add selected to local',
         'playlist.import_clipboard': 'Add notes from clipboard',
         'playlist.shared_api_note': 'Double-click a catalogue song to add it to your local playlist. To share your own arrangement, select it in the Local tab and click the cloud icon. Submissions are reviewed before publication.',
-        'playlist.shared_count': 'Bundled songs: {total} · Shown: {shown}',
+        'playlist.shared_count': 'Songs in catalogue: {total} · Shown: {shown}',
         'playlist.shared_open_error': 'Could not open VP Sheets in your browser.',
         'playlist.shared_query_copied': 'Search query copied. Paste it into the website search field.',
         'playlist.already_local': 'This song is already in your local playlist.',
@@ -978,7 +978,7 @@ LANGUAGES = {
         'playlist.add_shared_selected': 'Додати вибрану до локального',
         'playlist.import_clipboard': 'Додати ноти з буфера',
         'playlist.shared_api_note': 'Двічі клацни пісню в каталозі, щоб додати її до локального плейлиста. Щоб поділитися власною композицією, вибери її у вкладці «Локальний» і натисни значок хмари. Публікації перевіряються перед додаванням.',
-        'playlist.shared_count': 'Вбудованих пісень: {total} · Показано: {shown}',
+        'playlist.shared_count': 'Пісень у каталозі: {total} · Показано: {shown}',
         'playlist.shared_open_error': 'Не вдалося відкрити VP Sheets у браузері.',
         'playlist.shared_query_copied': 'Пошуковий запит скопійовано — встав його в поле пошуку на сайті.',
         'playlist.already_local': 'Ця пісня вже є в локальному плейлисті.',
@@ -5922,11 +5922,12 @@ class BotGUI(QtWidgets.QWidget):
         thread.start()
 
     def _on_online_catalog_loaded(self, songs, error):
-        self.online_shared_catalog = [
-            (str(name).strip() or "Song", self.bot.sanitize_song(content))
-            for name, content in songs
-            if isinstance(content, str) and content.strip()
-        ]
+        if not error:
+            self.online_shared_catalog = [
+                (str(name).strip() or "Song", self.bot.sanitize_song(content))
+                for name, content in songs
+                if isinstance(content, str) and content.strip()
+            ]
         self._online_catalog_loaded = not bool(error)
         self._combine_shared_catalogs()
         self.refresh_shared_btn.setEnabled(True)
