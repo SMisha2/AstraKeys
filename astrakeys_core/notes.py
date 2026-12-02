@@ -69,7 +69,7 @@ MIXED_TOKEN_RE = re.compile(
 def is_timed_note_text(text):
     if not text:
         return False
-    return len(TIMED_NOTE_RE.findall(text)) >= 3
+    return len(TIMED_NOTE_RE.findall(text)) >= 2
 
 
 def parse_timed_note_text(text, default_gap_ms=150, hold_ms=120):

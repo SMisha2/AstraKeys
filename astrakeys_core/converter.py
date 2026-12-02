@@ -116,6 +116,10 @@ def best_phase(times: list[float], step: float, samples: int = 96) -> float:
         return 0.0
     if step <= 0 or not math.isfinite(step):
         raise ValueError("Grid step must be a positive finite number.")
+    if not isinstance(samples, int) or samples < 1:
+        raise ValueError("Phase sample count must be a positive integer.")
+    if any(not math.isfinite(float(timestamp)) for timestamp in times):
+        raise ValueError("Note start times must be finite numbers.")
 
     if len(times) > 20_000:
         stride = len(times) // 20_000 + 1
@@ -143,8 +147,8 @@ def quantize(
     """Quantize note starts and group nearby notes into chords."""
     if step <= 0 or not math.isfinite(step):
         raise ValueError("Шаг сетки должен быть больше нуля.")
-    if chord_window < 0:
-        raise ValueError("Окно аккорда не может быть отрицательным.")
+    if not math.isfinite(chord_window) or chord_window < 0:
+        raise ValueError("Окно аккорда должно быть конечным и неотрицательным.")
 
     ordered = sorted(notes, key=lambda item: item[0])
     window = min(chord_window, step / 2)
@@ -255,26 +259,45 @@ class ConversionOptions:
     range_mode: str = "ctrl"
     wrap: int = 0
     rests: bool = False
+    timing_mode: str = "grid"
     min_velocity: int = 0
     min_duration_ms: float = 0.0
     include_drums: bool = False
 
     def validate(self) -> None:
-        if not 20 <= self.bpm <= 400:
+        finite_values = (
+            ("BPM", self.bpm),
+            ("Окно аккорда", self.chord_window_ms),
+            ("Минимальная длительность", self.min_duration_ms),
+        )
+        for label, value in finite_values:
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{label} должно быть числом.") from exc
+            if not math.isfinite(number):
+                raise ValueError(f"{label} должно быть конечным числом.")
+
+        bpm = float(self.bpm)
+        chord_window_ms = float(self.chord_window_ms)
+        min_duration_ms = float(self.min_duration_ms)
+        if not 20 <= bpm <= 400:
             raise ValueError("BPM должен быть в диапазоне 20–400.")
         if not 1 <= self.subdivisions <= 16:
             raise ValueError("Делений на долю должно быть от 1 до 16.")
-        if not 0 <= self.chord_window_ms <= 500:
+        if not 0 <= chord_window_ms <= 500:
             raise ValueError("Окно аккорда должно быть от 0 до 500 мс.")
         if not 0 <= self.max_chord <= 10:
-            raise ValueError("Максимум нот в аккорде должен быть от 0 до 10.")
+            raise ValueError("Максимум нот в аккорде должно быть от 0 до 10.")
         if self.range_mode not in {"ctrl", "fold", "drop"}:
             raise ValueError("Неизвестный режим обработки диапазона.")
+        if self.timing_mode not in {"grid", "exact"}:
+            raise ValueError("Неизвестный режим сохранения таймингов.")
         if not 0 <= self.wrap <= 500:
             raise ValueError("Перенос строк должен быть от 0 до 500 токенов.")
         if not 0 <= self.min_velocity <= 127:
             raise ValueError("Velocity должна быть от 0 до 127.")
-        if not 0 <= self.min_duration_ms <= 5000:
+        if not 0 <= min_duration_ms <= 5000:
             raise ValueError("Минимальная длительность должна быть от 0 до 5000 мс.")
 
 
@@ -288,6 +311,40 @@ class ConversionResult:
     output_notes: int
     chords: int
     trimmed_notes: int
+
+
+def render_timed_tokens(
+    notes: list[tuple[float, float, int, int]],
+    table: dict[int, str],
+) -> tuple[list[str], int]:
+    """Render independent press/release events without quantizing their timing.
+
+    The output uses the timed notation already understood by AstraKeys. A
+    minimum one-millisecond hold is kept because the event parser works in ms.
+    """
+    if not notes:
+        return [], 0
+
+    origin = min(item[0] for item in notes)
+    events: list[tuple[int, int, int, str, str]] = []
+    starts_per_time: dict[int, int] = defaultdict(int)
+    for start, end, pitch, _velocity in notes:
+        key = table[pitch]
+        start_ms = max(0, round((start - origin) * 1000.0))
+        end_ms = max(start_ms + 1, round((end - origin) * 1000.0))
+        starts_per_time[start_ms] += 1
+        # Release before a new press at the same timestamp avoids stuck
+        # repeated notes when two identical notes touch without a gap.
+        events.append((end_ms, 0, pitch, key, "release"))
+        events.append((start_ms, 1, pitch, key, "press"))
+
+    events.sort(key=lambda item: (item[0], item[1], item[2]))
+    tokens = [
+        f"{key} {{{timestamp}ms {action}}}"
+        for timestamp, _priority, _pitch, key, action in events
+    ]
+    chords = sum(1 for count in starts_per_time.values() if count > 1)
+    return tokens, chords
 
 
 def convert_notes(
@@ -306,10 +363,32 @@ def convert_notes(
     dropped_filter = 0
     dropped_range = 0
 
-    for start, end, pitch, velocity in notes:
+    for raw_note in notes:
+        if not isinstance(raw_note, (tuple, list)) or len(raw_note) != 4:
+            raise ValueError("Каждая MIDI-нота должна содержать start, end, pitch и velocity.")
+        raw_start, raw_end, raw_pitch, raw_velocity = raw_note
+        try:
+            start = float(raw_start)
+            end = float(raw_end)
+            pitch_number = float(raw_pitch)
+            velocity_number = float(raw_velocity)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("MIDI-нота содержит некорректные числовые данные.") from exc
+
+        if not all(math.isfinite(value) for value in (start, end, pitch_number, velocity_number)):
+            raise ValueError("MIDI-нота содержит бесконечное или неопределённое значение.")
+        if end < start:
+            raise ValueError("В MIDI-ноте время окончания не может быть раньше начала.")
+        if not pitch_number.is_integer() or not velocity_number.is_integer():
+            raise ValueError("MIDI pitch и velocity должны быть целыми числами.")
+
+        pitch = int(pitch_number)
+        velocity = int(velocity_number)
         if not 0 <= pitch <= 127:
             dropped_range += 1
             continue
+        if not 0 <= velocity <= 127:
+            raise ValueError("Velocity должна быть в диапазоне 0–127.")
         if velocity < options.min_velocity or (end - start) < min_duration:
             dropped_filter += 1
             continue
@@ -328,13 +407,18 @@ def convert_notes(
     slots, quantize_stats = quantize(
         prepared, step, options.chord_window_ms / 1000.0
     )
-    tokens, trimmed, chords = render_tokens(
+    grid_tokens, trimmed, grid_chords = render_tokens(
         slots,
         table,
         rests=options.rests,
         max_rests=16,
         max_chord=options.max_chord,
     )
+    if options.timing_mode == "exact":
+        tokens, chords = render_timed_tokens(prepared, table)
+        trimmed = 0
+    else:
+        tokens, chords = grid_tokens, grid_chords
 
     if options.wrap > 0:
         output = "\n".join(
@@ -344,14 +428,22 @@ def convert_notes(
     else:
         output = " ".join(tokens)
 
-    stats = (
-        f"Нот: {len(prepared)} из {len(notes)} "
-        f"(фильтр {dropped_filter}, вне диапазона {dropped_range}) · "
-        f"Аккордов: {chords} (срезано {trimmed}) · "
-        f"Шаг сетки: {step * 1000:.1f} мс · "
-        f"Сдвиг: средний {quantize_stats['err_mean'] * 1000:.1f} мс, "
-        f"макс {quantize_stats['err_max'] * 1000:.1f} мс"
-    )
+    if options.timing_mode == "exact":
+        stats = (
+            f"Нот: {len(prepared)} из {len(notes)} "
+            f"(фильтр {dropped_filter}, вне диапазона {dropped_range}) · "
+            f"Аккордов: {chords} · "
+            "Точный тайминг: начала и длительности сохранены"
+        )
+    else:
+        stats = (
+            f"Нот: {len(prepared)} из {len(notes)} "
+            f"(фильтр {dropped_filter}, вне диапазона {dropped_range}) · "
+            f"Аккордов: {chords} (срезано {trimmed}) · "
+            f"Шаг сетки: {step * 1000:.1f} мс · "
+            f"Сдвиг: средний {quantize_stats['err_mean'] * 1000:.1f} мс, "
+            f"макс {quantize_stats['err_max'] * 1000:.1f} мс"
+        )
 
     return ConversionResult(
         text=output,

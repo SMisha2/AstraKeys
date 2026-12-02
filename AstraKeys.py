@@ -3635,7 +3635,7 @@ class RobloxPianoBot(QtCore.QObject):
             return
         self.is_recording = True
         self.recording_events = []
-        self.recording_start_time = time.time()
+        self.recording_start_time = time.perf_counter()
         self.recording_song_name = self.song_name
         self._gui_update()
 
@@ -3801,13 +3801,13 @@ class RobloxPianoBot(QtCore.QObject):
             return
         self.playback_paused = not self.playback_paused
         if self.playback_paused:
-            self.playback_pause_time = time.time()
+            self.playback_pause_time = time.perf_counter()
         else:
-            self.playback_elapsed += time.time() - self.playback_pause_time
+            self.playback_elapsed += time.perf_counter() - self.playback_pause_time
         self._gui_update()
 
     def _playback_worker(self):
-        start = time.time()
+        start = time.perf_counter()
         self.playback_elapsed = 0
         speed = max(0.1, self.speed)
         for ev in self.playback_events:
@@ -3817,16 +3817,16 @@ class RobloxPianoBot(QtCore.QObject):
             if self.playback_limit and ev_time > self.playback_limit:
                 break
             target = start + ev_time + self.playback_elapsed
-            while time.time() < target - 0.001:
+            while time.perf_counter() < target - 0.001:
                 if self.playback_stop:
                     break
                 if self.playback_paused:
-                    self.playback_elapsed += time.time() - self.playback_pause_time
-                    self.playback_pause_time = time.time()
+                    self.playback_elapsed += time.perf_counter() - self.playback_pause_time
+                    self.playback_pause_time = time.perf_counter()
                     target = start + ev_time + self.playback_elapsed
                     time.sleep(0.05)
                     continue
-                remaining = target - time.time()
+                remaining = target - time.perf_counter()
                 if remaining > 0.05:
                     time.sleep(0.005)
                 elif remaining > 0.01:
@@ -3840,7 +3840,7 @@ class RobloxPianoBot(QtCore.QObject):
                     time.sleep(0.05)
                 if self.playback_stop:
                     break
-                self.playback_pause_time = time.time()
+                self.playback_pause_time = time.perf_counter()
             chord_str, action = ev['key'], ev['action']
             if action == 'press':
                 if ev.get('ctrl') and self.keyboard:
@@ -3870,7 +3870,7 @@ class RobloxPianoBot(QtCore.QObject):
 
     def _record_event(self, chord, action, ctrl=False):
         if self.is_recording and chord:
-            elapsed = time.time() - self.recording_start_time
+            elapsed = time.perf_counter() - self.recording_start_time
             self.recording_events.append({
                 'time': round(elapsed, 3),
                 'key': ''.join(chord),
@@ -4312,7 +4312,7 @@ class RobloxPianoBot(QtCore.QObject):
                 else:
                     if (self.is_recording and key_char and len(key_char) == 1
                             and is_valid_key(key_char)):
-                        elapsed = time.time() - self.recording_start_time
+                        elapsed = time.perf_counter() - self.recording_start_time
                         self.recording_events.append({
                             'time': round(elapsed, 3), 'key': key_char, 'action': 'press',
                         })
@@ -4338,7 +4338,7 @@ class RobloxPianoBot(QtCore.QObject):
                 else:
                     if (self.is_recording and key_char and len(key_char) == 1
                             and is_valid_key(key_char)):
-                        elapsed = time.time() - self.recording_start_time
+                        elapsed = time.perf_counter() - self.recording_start_time
                         self.recording_events.append({
                             'time': round(elapsed, 3), 'key': key_char, 'action': 'release',
                         })
@@ -5452,7 +5452,7 @@ class UpdateProgressDialog(QtWidgets.QDialog):
 class SongNotesEditorDialog(QtWidgets.QDialog):
     """Edit a song and jump directly to a selected note."""
 
-    song_saved = QtCore.pyqtSignal(str)
+    song_saved = QtCore.pyqtSignal(str, int)
     seek_requested = QtCore.pyqtSignal(int)
 
     def __init__(self, song, parent=None):

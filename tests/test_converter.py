@@ -3,6 +3,7 @@ from pathlib import Path
 import mido
 import pytest
 
+from astrakeys_core.notes import is_timed_note_text, parse_timed_note_text, sanitize_note_text
 from astrakeys_core.converter import (
     TOK_FULL,
     TOK_MAIN,
@@ -195,3 +196,70 @@ def test_conversion_rejects_notes_filtered_out_by_options():
             [(0.0, 0.01, 60, 10)],
             ConversionOptions(min_velocity=100),
         )
+
+
+
+def test_exact_timing_mode_preserves_note_starts_and_individual_durations():
+    notes = [
+        (10.0, 10.25, 60, 100),
+        (10.0, 10.50, 64, 90),
+        (10.125, 10.20, 67, 80),
+    ]
+    result = convert_notes(
+        notes,
+        ConversionOptions(timing_mode="exact", chord_window_ms=30),
+    )
+
+    assert is_timed_note_text(result.text)
+    events = parse_timed_note_text(result.text)
+    assert events is not None
+    by_key_action = {
+        (event["key"], event["action"]): event["time"]
+        for event in events
+    }
+    assert by_key_action[("t", "press")] == pytest.approx(0.0)
+    assert by_key_action[("u", "press")] == pytest.approx(0.0)
+    assert by_key_action[("o", "press")] == pytest.approx(0.125)
+    assert by_key_action[("t", "release")] == pytest.approx(0.25)
+    assert by_key_action[("u", "release")] == pytest.approx(0.5)
+    assert by_key_action[("o", "release")] == pytest.approx(0.2)
+    assert "длительности сохранены" in result.stats
+
+
+def test_single_note_exact_timing_is_recognized_as_timed_notation():
+    result = convert_notes(
+        [(4.0, 4.4, 60, 100)],
+        ConversionOptions(timing_mode="exact"),
+    )
+
+    assert len(parse_timed_note_text(result.text)) == 2
+    assert sanitize_note_text(result.text).startswith("\x03TIMED\x03")
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"bpm": float("nan")},
+        {"bpm": float("inf")},
+        {"chord_window_ms": float("nan")},
+        {"min_duration_ms": float("inf")},
+    ],
+)
+def test_conversion_options_reject_non_finite_values(kwargs):
+    with pytest.raises(ValueError, match="конечным"):
+        ConversionOptions(**kwargs).validate()
+
+
+def test_conversion_rejects_non_finite_note_times():
+    with pytest.raises(ValueError, match="бесконечное или неопределённое"):
+        convert_notes([(float("nan"), 1.0, 60, 100)])
+
+
+def test_conversion_rejects_negative_note_duration():
+    with pytest.raises(ValueError, match="окончания"):
+        convert_notes([(1.0, 0.5, 60, 100)])
+
+
+def test_conversion_rejects_invalid_timing_mode():
+    with pytest.raises(ValueError, match="режим сохранения таймингов"):
+        ConversionOptions(timing_mode="guess").validate()
