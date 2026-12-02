@@ -95,3 +95,47 @@ def test_release_schedule_rejects_invalid_note_delay(delay):
     with pytest.raises(ValueError):
         build_note_release_schedule([("C", delay)])
 
+
+def test_delayed_note_is_held_for_pedal_duration_minus_half_delay():
+    from astrakeys_core.playback import delayed_note_deadlines
+
+    timing = delayed_note_deadlines(
+        press_origin=10.0,
+        press_delay_seconds=0.1,
+        release_origin=10.5,
+    )
+
+    assert timing == (10.1, 10.55)
+    assert timing[1] - timing[0] == pytest.approx(0.45)
+
+
+def test_delayed_note_can_start_after_pedal_up_when_hold_time_remains():
+    from astrakeys_core.playback import delayed_note_deadlines
+
+    timing = delayed_note_deadlines(
+        press_origin=10.0,
+        press_delay_seconds=0.1,
+        release_origin=10.06,
+    )
+
+    assert timing == (10.1, 10.11)
+
+
+@pytest.mark.parametrize("release_origin", [10.04, 10.05])
+def test_delayed_note_is_skipped_when_its_release_is_not_after_its_press(
+    release_origin,
+):
+    from astrakeys_core.playback import delayed_note_deadlines
+
+    assert delayed_note_deadlines(
+        press_origin=10.0,
+        press_delay_seconds=0.1,
+        release_origin=release_origin,
+    ) is None
+
+
+def test_delayed_note_without_pedal_release_has_no_key_up_deadline():
+    from astrakeys_core.playback import delayed_note_deadlines
+
+    assert delayed_note_deadlines(10.0, 0.1) == (10.1, None)
+
