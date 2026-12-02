@@ -75,6 +75,7 @@ from astrakeys_core.playback import (
     choose_keyboard_mistake_keys,
     delayed_note_deadlines,
     normalize_bpm,
+    no_pedal_timing,
     should_show_bpm_controls,
 )
 from astrakeys_core.audio import synthesize_audio_block
@@ -2572,8 +2573,13 @@ class SongProfileDialog(QtWidgets.QDialog):
         self.mode_cb = QtWidgets.QComboBox()
         self.mode_cb.addItems([tr('settings.mode1'), tr('settings.mode2')])
         form.addRow(tr('settings.mode_label'), self.mode_cb)
-        self.bpm = QtWidgets.QSpinBox(); self.bpm.setRange(1, 1000)
-        form.addRow(tr('settings.bpm'), self.bpm)
+        self.bpm = QtWidgets.QSpinBox()
+        self.bpm.setRange(1, 1000)
+        self.bpm_label = QtWidgets.QLabel(tr('settings.bpm'))
+        form.addRow(self.bpm_label, self.bpm)
+        bpm_visible = bool(getattr(bot, "auto_play_no_pedal", True))
+        self.bpm_label.setVisible(bpm_visible)
+        self.bpm.setVisible(bpm_visible)
         self.speed = QtWidgets.QDoubleSpinBox()
         self.speed.setRange(0.5, 2.0); self.speed.setSingleStep(0.05); self.speed.setDecimals(2)
         form.addRow(tr('settings.speed'), self.speed)
@@ -3978,12 +3984,6 @@ class RobloxPianoBot(QtCore.QObject):
             return start if start != -1 else i
         return i
 
-    def _hold_time_seconds(self):
-        base = 60.0 / float(normalize_bpm(self.bpm))
-        base /= max(0.1, self.speed)
-        return max(0.02, base)
-
-
 
 
     def play_song(self):
@@ -4152,6 +4152,13 @@ class RobloxPianoBot(QtCore.QObject):
                 pedal_was_down = bool(self.hold_star)
                 pedal_generation = self._pedal_generation
                 pedal_cycle_generation = self._pedal_pressed_generation if pedal_was_down else None
+                no_pedal_deadline = None
+                no_pedal_tap_seconds = None
+                if self.auto_play_no_pedal and not pedal_was_down:
+                    beat_interval, no_pedal_tap_seconds = no_pedal_timing(
+                        self.bpm, self.speed
+                    )
+                    no_pedal_deadline = time.perf_counter() + beat_interval
                 self._current_chord_ctrl = bool(with_ctrl)
                 if self.mode != 2:
                     self._record_event(chord, "press", ctrl=bool(with_ctrl))
@@ -4184,6 +4191,12 @@ class RobloxPianoBot(QtCore.QObject):
 
                 self._release_ctrl()
                 # Pedal-triggered note timing is independent of the no-pedal BPM timer.
+                wait_cancelled = lambda: (
+                    (not self.playing) or self.restart
+                    or self.freeze_note or self.hold_star
+                    or self._force_release_all
+                    or self._pedal_generation != pedal_generation
+                )
                 if self.hold_star and not (
                     pedal_was_down and self._pedal_generation != pedal_generation
                 ):
@@ -4192,15 +4205,20 @@ class RobloxPianoBot(QtCore.QObject):
                     pedal_was_down = True
                     self._wait_pedal_release(timeout=10.0)
                 elif self.auto_play_no_pedal and not pedal_was_down:
-                    hold_seconds = self._hold_time_seconds()
-                    deadline = time.perf_counter() + hold_seconds
-                    self._wait_until(
-                        deadline,
-                        lambda: (not self.playing) or self.restart
-                                or self.freeze_note or self.hold_star
-                                or self._force_release_all
-                                or self._pedal_generation != pedal_generation,
+                    if no_pedal_deadline is None:
+                        beat_interval, no_pedal_tap_seconds = no_pedal_timing(
+                            self.bpm, self.speed
+                        )
+                        no_pedal_deadline = time.perf_counter() + beat_interval
+
+                    # BPM sets the gap between note starts. It must not hold
+                    # the keyboard key for the whole beat.
+                    tap_deadline = min(
+                        no_pedal_deadline,
+                        time.perf_counter() + float(no_pedal_tap_seconds or 0.0),
                     )
+                    self._wait_until(tap_deadline, wait_cancelled)
+
                     if self.hold_star:
                         pedal_cycle_generation = self._pedal_pressed_generation
                         pedal_was_down = True
@@ -4211,6 +4229,27 @@ class RobloxPianoBot(QtCore.QObject):
                     ):
                         pedal_cycle_generation = self._pedal_pressed_generation
                         pedal_was_down = True
+                    else:
+                        if current_chord:
+                            self._release_active_chord(
+                                current_chord, ctrl=self._current_chord_ctrl
+                            )
+                            current_chord = None
+                            current_note_delays = {}
+
+                        # Wait the remainder of the beat only after releasing
+                        # the note, so the tempo controls rhythm rather than hold.
+                        self._wait_until(no_pedal_deadline, wait_cancelled)
+                        if self.hold_star:
+                            pedal_cycle_generation = self._pedal_pressed_generation
+                            pedal_was_down = True
+                            self._wait_pedal_release(timeout=10.0)
+                        elif (
+                            self._pedal_generation != pedal_generation
+                            and self._pedal_released_at is not None
+                        ):
+                            pedal_cycle_generation = self._pedal_pressed_generation
+                            pedal_was_down = True
 
                 if self._force_release_all:
                     self._force_release_all = False
@@ -6740,10 +6779,12 @@ class BotGUI(QtWidgets.QWidget):
 
     def _update_pedal_bpm_visibility(self):
         widget = getattr(self, "bpm_controls_widget", None)
-        checkbox = getattr(self, "play_with_pedal_check", None)
-        if widget is not None and checkbox is not None:
+        if widget is not None:
+            play_with_pedal = not bool(
+                getattr(self.bot, "auto_play_no_pedal", True)
+            )
             widget.setVisible(
-                should_show_bpm_controls(checkbox.isChecked())
+                should_show_bpm_controls(play_with_pedal)
             )
 
     def _refresh_bpm_label(self, v):
