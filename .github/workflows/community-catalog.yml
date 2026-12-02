@@ -1,0 +1,56 @@
+name: Publish reviewed community songs
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: astrakeys-community-catalog
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event.issue.pull_request == null &&
+      startsWith(github.event.issue.title, 'AstraKeys catalog:') &&
+      github.event.comment.body == '/catalog approve' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11.9"
+
+      - name: Validate and publish reviewed song
+        id: publish
+        run: python scripts/publish_catalog_issue.py "$GITHUB_EVENT_PATH"
+
+      - name: Commit public catalogue update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/shared_catalog/catalog.json
+          git commit -m "catalog: publish community song"
+          git push origin HEAD:main
+
+      - name: Confirm publication on the issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          SONG_ID: ${{ steps.publish.outputs.song_id }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "Published to the AstraKeys shared catalogue (ID: `$SONG_ID`)."
+          gh issue close "$ISSUE_NUMBER" --reason completed
