@@ -5471,6 +5471,7 @@ class SongNotesEditorDialog(QtWidgets.QDialog):
 
         splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
         self.note_list = QtWidgets.QListWidget()
+        self.selected_note_offset = 0
         self.note_list.setMinimumWidth(210)
         self.note_list.currentRowChanged.connect(self._seek_selected_note)
         splitter.addWidget(self.note_list)
@@ -5533,7 +5534,8 @@ class SongNotesEditorDialog(QtWidgets.QDialog):
         if item is not None:
             offset = item.data(QtCore.Qt.ItemDataRole.UserRole)
             if offset is not None:
-                self.seek_requested.emit(int(offset))
+                self.selected_note_offset = int(offset)
+                self.seek_requested.emit(self.selected_note_offset)
 
     def _save(self):
         content = sanitize_note_text(self.editor.toPlainText()).strip()
@@ -5544,7 +5546,7 @@ class SongNotesEditorDialog(QtWidgets.QDialog):
                 self, tr("ui.warning"), tr("recording.empty")
             )
             return
-        self.song_saved.emit(content)
+        self.song_saved.emit(content, self.selected_note_offset)
         self.accept()
 
 
@@ -6362,7 +6364,9 @@ class BotGUI(QtWidgets.QWidget):
             lambda offset: self._seek_song_note(index, offset)
         )
         dialog.song_saved.connect(
-            lambda updated: self._save_edited_song(index, updated)
+            lambda updated, start_offset: self._save_edited_song(
+                index, updated, start_offset
+            )
         )
         dialog.exec()
 
@@ -6384,25 +6388,42 @@ class BotGUI(QtWidgets.QWidget):
         self.bot._gui_update()
         self.refresh()
 
-    def _save_edited_song(self, index, updated):
+    def _save_edited_song(self, index, updated, start_offset=0):
         if not 0 <= index < len(self.bot.playlist):
             return
         self.bot.playing = False
         if self.bot.is_playback:
             self.bot.stop_playback()
         self.bot.release_all()
-        name, _old_content = self.bot.playlist[index]
+        name, old_content = self.bot.playlist[index]
         self.bot.playlist[index] = (name, updated)
         item = self.song_list.item(index)
         if item is not None:
             item.setData(QtCore.Qt.ItemDataRole.UserRole, updated)
         if index == self.bot.song_index:
             self.bot.song = updated
-            self.bot.note_index = 0
-            self.bot.progress = 0
-            self.bot.frozen_note_index = 0
+            self.bot.note_index = max(0, min(int(start_offset), len(updated)))
+            self.bot.progress = (
+                int(self.bot.note_index * 100 / len(updated)) if updated else 0
+            )
+            self.bot.frozen_note_index = self.bot.note_index
             self.bot._reset_ctrl_state()
-        self._save_playlist_silent()
+        if not self._save_playlist_silent():
+            self.bot.playlist[index] = (name, old_content)
+            if item is not None:
+                item.setData(QtCore.Qt.ItemDataRole.UserRole, old_content)
+            if index == self.bot.song_index:
+                self.bot.song = old_content
+                self.bot.note_index = 0
+                self.bot.progress = 0
+                self.bot.frozen_note_index = 0
+            QtWidgets.QMessageBox.warning(
+                self, tr("ui.error"), tr("playlist.save_failed")
+            )
+            self.refresh()
+            return
+        self._song_display_cache = None
+        self._song_display_last_pos = -1
         self.refresh()
         self.status_label.setText(tr("player.notes_saved"))
 
@@ -6735,15 +6756,12 @@ class BotGUI(QtWidgets.QWidget):
         if not sanitized.strip():
             QtWidgets.QMessageBox.warning(self, tr('ui.error'), tr('recording.empty'))
             return
-        was_empty = len(self.bot.playlist) == 0
         self.bot.playlist.append((name.strip(), sanitized))
         item = QtWidgets.QListWidgetItem(name.strip())
         item.setData(QtCore.Qt.ItemDataRole.UserRole, sanitized)
         self.song_list.addItem(item)
-        if was_empty:
-            self.bot.song_index = 0
-            self.bot.song_name, self.bot.song = self.bot.playlist[0]
-            self.song_list.setCurrentRow(0)
+        self.song_list.setCurrentRow(len(self.bot.playlist) - 1)
+        self._save_playlist_silent()
         self.song_input.clear()
         save_draft("")
 
@@ -6931,11 +6949,9 @@ class BotGUI(QtWidgets.QWidget):
         try:
             original_name = str(raw_name or "")
             clean_name = normalize_vp_sheet_title(original_name)
-            normalized = normalize_vp_sheet_notes(
+            raw_content = normalize_vp_sheet_notes(
                 str(raw_content or ""), title=original_name
             )
-            if normalized:
-                raw_content = normalized
             raw_name = clean_name or raw_name
         except Exception as exc:
             logger.warning("VP Sheets import normalization skipped: %s", exc)
@@ -6990,8 +7006,9 @@ class BotGUI(QtWidgets.QWidget):
 
         self.refresh_list()
         self.playlist_tabs.setCurrentIndex(0)
-        if was_empty:
-            self.song_list.setCurrentRow(0)
+        # Importing a sheet should select it immediately so Play always targets
+        # the song the user has just added, not the previously selected track.
+        self.song_list.setCurrentRow(len(self.bot.playlist) - 1)
         self.refresh()
         self.status_label.setText(tr('playlist.added_to_local', name=name))
         return True
@@ -7074,9 +7091,7 @@ class BotGUI(QtWidgets.QWidget):
 
         try:
             name = normalize_vp_sheet_title(name) or name
-            normalized = normalize_vp_sheet_notes(content, title=name)
-            if normalized:
-                content = normalized
+            content = normalize_vp_sheet_notes(content, title=name)
         except Exception as exc:
             logger.warning("VP Sheets clipboard normalization skipped: %s", exc)
 
