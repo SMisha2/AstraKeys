@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import requests
 import pytest
 
 from astrakeys_core.update_manager import (
     asset_names,
+    fetch_release_catalog,
     parse_checksum_file,
+    parse_release_atom_feed,
     parse_release_catalog,
     select_release,
 )
@@ -123,3 +126,73 @@ def test_catalog_rejects_executables_with_invalid_or_oversized_metadata(size):
     parsed = parse_release_catalog([release])
 
     assert set(parsed[0]["variants"]) == {"lite"}
+
+
+def test_catalog_accepts_missing_asset_size_from_atom_fallback():
+    release = _release("1.5.0")
+    release["assets"] = [
+        {**asset, "size": None}
+        if asset["name"] == "AstraKeys-full.exe"
+        else asset
+        for asset in release["assets"]
+    ]
+    parsed = parse_release_catalog([release])
+    assert parsed[0]["variants"]["full"]["size"] is None
+
+
+def test_parse_release_atom_feed_extracts_only_stable_semver_tags():
+    atom = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>AstraKeys v1.4.7</title>
+        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.4.7"/>
+        <published>2026-12-02T13:05:41Z</published>
+      </entry>
+      <entry><title>Preview</title>
+        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.5.0-rc1"/>
+      </entry>
+    </feed>"""
+    parsed = parse_release_atom_feed(atom)
+    assert len(parsed) == 1
+    assert parsed[0]["tag_name"] == "v1.4.7"
+    assert parsed[0]["published_at"] == "2026-12-02T13:05:41Z"
+
+
+def test_fetch_release_catalog_falls_back_to_atom_when_api_is_rate_limited(monkeypatch):
+    from astrakeys_core import update_manager
+
+    atom = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>AstraKeys v1.4.7</title>
+        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.4.7"/>
+        <published>2026-12-02T13:05:41Z</published>
+      </entry>
+    </feed>"""
+    checksums = {
+        "AstraKeys-full.exe.sha256": "a" * 64 + "  AstraKeys-full.exe\n",
+        "AstraKeys-lite.exe.sha256": "b" * 64 + "  AstraKeys-lite.exe\n",
+    }
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, *, status=200, content=b"", text=""):
+            self.status, self.content, self.text = status, content, text
+        def raise_for_status(self):
+            if self.status >= 400:
+                raise requests.HTTPError(f"HTTP {self.status}")
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if "api.github.com" in url:
+            return FakeResponse(status=403)
+        if url.endswith("/releases.atom"):
+            return FakeResponse(content=atom)
+        return FakeResponse(text=checksums[url.rsplit("/", 1)[-1]])
+
+    monkeypatch.setattr(update_manager.requests, "get", fake_get)
+    releases = fetch_release_catalog()
+    assert releases[0]["version"] == "1.4.7"
+    assert set(releases[0]["variants"]) == {"full", "lite"}
+    assert releases[0]["variants"]["full"]["size"] is None
+    assert releases[0]["variants"]["lite"]["digest"] == "b" * 64
+    assert calls[0].startswith("https://api.github.com/")
+    assert any(url.endswith("/releases.atom") for url in calls)

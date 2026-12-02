@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Mapping
 from typing import Any
+from urllib.parse import unquote
+
+import requests
 
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 FLAVORS = ("full", "lite")
 MAX_UPDATE_ASSET_BYTES = 512 * 1024 * 1024
+MAX_ATOM_RELEASES = 20
+ATOM_NAMESPACE = {"atom": "http://www.w3.org/2005/Atom"}
 
 
 def version_tuple(version: str) -> tuple[int, int, int]:
@@ -72,15 +78,17 @@ def parse_release_catalog(releases: object) -> list[dict[str, Any]]:
                 continue
             executable_url = str(executable.get("browser_download_url") or "").strip()
             checksum_url = str(checksum.get("browser_download_url") or "").strip()
-            try:
-                executable_size = int(executable.get("size", 0))
-            except (TypeError, ValueError):
-                continue
-            if (
-                not executable_url
-                or not checksum_url
-                or not 0 < executable_size <= MAX_UPDATE_ASSET_BYTES
-            ):
+            raw_size = executable.get("size")
+            if raw_size in (None, ""):
+                executable_size = None
+            else:
+                try:
+                    executable_size = int(raw_size)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if not 0 < executable_size <= MAX_UPDATE_ASSET_BYTES:
+                    continue
+            if not executable_url or not checksum_url:
                 continue
             variants[flavor] = {
                 "filename": names["executable"],
@@ -139,3 +147,131 @@ def parse_checksum_file(content: str, expected_filename: str) -> str:
         if filename != expected_filename:
             raise ValueError("The release checksum does not match the selected edition.")
     return parts[0].lower()
+
+
+def parse_release_atom_feed(payload: str | bytes) -> list[dict[str, Any]]:
+    """Parse GitHub's public Releases Atom feed into stable semantic versions."""
+    try:
+        root = ET.fromstring(payload)
+    except ET.ParseError as exc:
+        raise ValueError("GitHub returned an invalid Releases Atom feed.") from exc
+
+    releases: list[dict[str, Any]] = []
+    for entry in root.findall("atom:entry", ATOM_NAMESPACE):
+        links = [
+            str(link.get("href") or "").strip()
+            for link in entry.findall("atom:link", ATOM_NAMESPACE)
+        ]
+        tag_link = next((link for link in links if "/releases/tag/" in link), "")
+        if not tag_link:
+            continue
+        tag = unquote(tag_link.rsplit("/releases/tag/", 1)[-1].split("?", 1)[0])
+        try:
+            numeric_version = version_tuple(tag)
+        except ValueError:
+            continue
+
+        def atom_text(field: str) -> str:
+            node = entry.find(f"atom:{field}", ATOM_NAMESPACE)
+            return (node.text or "").strip() if node is not None else ""
+
+        releases.append({
+            "tag_name": tag,
+            "name": atom_text("title") or f"AstraKeys {tag}",
+            "published_at": atom_text("published") or atom_text("updated"),
+            "html_url": tag_link,
+            "version_tuple": numeric_version,
+        })
+
+    releases.sort(key=lambda item: item["version_tuple"], reverse=True)
+    return releases
+
+
+def fetch_release_catalog(
+    owner: str = "SMisha2",
+    repo: str = "AstraKeys",
+    timeout: tuple[float, float] = (5.0, 15.0),
+) -> list[dict[str, Any]]:
+    """Fetch compatible releases; fall back to Atom when GitHub API is rate-limited.
+
+    Atom contains release tags, not asset metadata. In fallback mode, the
+    checksum sidecars are checked directly before a release edition is offered.
+    """
+    base_url = f"https://github.com/{owner}/{repo}"
+    api_url = f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=50"
+    api_error: Exception | None = None
+
+    try:
+        response = requests.get(
+            api_url,
+            timeout=timeout,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "AstraKeys-updater",
+            },
+        )
+        response.raise_for_status()
+        return parse_release_catalog(response.json())
+    except (requests.RequestException, TypeError, ValueError) as exc:
+        api_error = exc
+
+    try:
+        atom_response = requests.get(
+            f"{base_url}/releases.atom",
+            timeout=timeout,
+            headers={
+                "Accept": "application/atom+xml, application/xml;q=0.9",
+                "User-Agent": "AstraKeys-updater",
+                "Cache-Control": "no-cache",
+            },
+        )
+        atom_response.raise_for_status()
+        atom_releases = parse_release_atom_feed(atom_response.content)
+        verified_releases: list[dict[str, Any]] = []
+
+        for release in atom_releases[:MAX_ATOM_RELEASES]:
+            tag = release["tag_name"]
+            assets: list[dict[str, Any]] = []
+            for flavor in FLAVORS:
+                names = asset_names(flavor)
+                executable_url = f"{base_url}/releases/download/{tag}/{names['executable']}"
+                checksum_url = f"{base_url}/releases/download/{tag}/{names['checksum']}"
+                try:
+                    checksum_response = requests.get(
+                        checksum_url,
+                        timeout=timeout,
+                        headers={
+                            "User-Agent": "AstraKeys-updater",
+                            "Cache-Control": "no-cache",
+                        },
+                    )
+                    checksum_response.raise_for_status()
+                    digest = parse_checksum_file(checksum_response.text, names["executable"])
+                except (requests.RequestException, ValueError):
+                    continue
+
+                assets.extend([
+                    {
+                        "name": names["executable"],
+                        "browser_download_url": executable_url,
+                        "size": None,
+                        "digest": f"sha256:{digest}",
+                    },
+                    {"name": names["checksum"], "browser_download_url": checksum_url},
+                ])
+
+            if assets:
+                verified_releases.append({**release, "assets": assets})
+
+        catalog = parse_release_catalog(verified_releases)
+        if catalog:
+            return catalog
+        raise RuntimeError(
+            "The Releases Atom feed loaded, but no release has a valid "
+            "Full or Lite executable checksum."
+        )
+    except Exception as atom_error:  # noqa: BLE001 - combine both network diagnostics
+        raise RuntimeError(
+            "Could not load AstraKeys updates. GitHub Releases API failed "
+            f"({api_error}); the Atom fallback also failed ({atom_error})."
+        ) from atom_error

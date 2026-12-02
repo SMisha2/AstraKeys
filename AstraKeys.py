@@ -74,6 +74,8 @@ from astrakeys_core.playback import (
     build_note_release_schedule,
     choose_keyboard_mistake_keys,
     delayed_note_deadlines,
+    normalize_bpm,
+    should_show_bpm_controls,
 )
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
@@ -99,8 +101,8 @@ from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
     MAX_UPDATE_ASSET_BYTES,
+    fetch_release_catalog,
     parse_checksum_file,
-    parse_release_catalog,
     select_release,
 )
 from astrakeys_converter import ConverterDialog
@@ -698,6 +700,7 @@ LANGUAGES = {
         'playlist.publish_tooltip': 'Поделиться выбранной песней',
         'playlist.online_loading': 'Загружаю общий каталог…',
         'playlist.online_ready': 'Общий каталог: {count} песен',
+        'playlist.online_empty': 'Каталог загружен, но одобренных песен пока нет. Они появятся после проверки публикаций.',
         'playlist.online_failed': 'Не удалось загрузить каталог: {error}',
         'playlist.publish_confirm': 'Отправить «{name}»? Ноты станут видны публично в GitHub сразу после отправки. Отправляй только собственную композицию, общественное достояние или ноты, на публикацию которых у тебя есть разрешение.',
         'playlist.publish_started': 'Открыл форму GitHub. Перед отправкой заполни поле «Source» (источник композиции). После проверки администратора песня появится в общем каталоге у всех пользователей.',
@@ -747,7 +750,7 @@ LANGUAGES = {
         'settings.mistake_percent': 'Вероятность промаха',
         'settings.transpose_initial': 'Начальный транспоз',
         'settings.transpose_hint': 'Текущее в игре',
-        'settings.bpm': 'Темп, BPM', 'settings.bpm_hint': '0 = Авто-удержание',
+        'settings.bpm': 'Темп, BPM', 'settings.bpm_hint': 'Темп работает только при игре без педали',
         'settings.speed': 'Скорость', 'settings.speed_hint': '0.5×–2.0×',
         'settings.speaker_enable': 'Звук в динамиках',
         'settings.auto_update': 'Проверять обновления',
@@ -770,7 +773,7 @@ LANGUAGES = {
         'update.resume': 'Продолжить',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Подобрать транспоз под диапазон',
-        'audio.auto_play': 'Играть без педали', 'audio.auto_hold': 'Авто-удержание, мс',
+        'audio.auto_play': 'Играть без педали',
         'audio.warn_title': 'Звук недоступен',
         'audio.warn_text': 'Установите:\npip install sounddevice numpy',
         'midi.enable': 'MIDI-выход', 'midi.port': 'Порт', 'midi.test': 'Тест',
@@ -895,6 +898,7 @@ LANGUAGES = {
         'playlist.publish_tooltip': 'Share the selected song',
         'playlist.online_loading': 'Loading shared catalogue…',
         'playlist.online_ready': 'Shared catalogue: {count} songs',
+        'playlist.online_empty': 'The catalogue loaded, but no songs have been approved yet. New songs will appear after review.',
         'playlist.online_failed': 'Could not load catalogue: {error}',
         'playlist.publish_confirm': 'Submit “{name}”? Its notes will be visible in a public GitHub issue immediately. Only submit your own arrangement, public-domain material, or notes you have permission to publish.',
         'playlist.publish_started': 'Opened the GitHub submission form. Fill in the Source field before submitting. After maintainer review, the song will appear in the shared catalogue for everyone.',
@@ -945,7 +949,7 @@ LANGUAGES = {
         'settings.mistake_percent': 'Mistake chance',
         'settings.transpose_initial': 'Initial transpose',
         'settings.transpose_hint': 'Current in-game',
-        'settings.bpm': 'Tempo, BPM', 'settings.bpm_hint': '0 = auto-hold',
+        'settings.bpm': 'Tempo, BPM', 'settings.bpm_hint': 'Tempo applies only when playing without the pedal',
         'settings.speed': 'Speed', 'settings.speed_hint': '0.5x-2.0x',
         'settings.speaker_enable': 'Speaker audio',
         'settings.auto_update': 'Check updates',
@@ -968,7 +972,7 @@ LANGUAGES = {
         'update.resume': 'Resume',
         'settings.auto_transpose': 'Auto-transpose',
         'settings.auto_transpose_hint': 'Fit to range',
-        'audio.auto_play': 'Play without pedal', 'audio.auto_hold': 'Auto-hold, ms',
+        'audio.auto_play': 'Play without pedal',
         'audio.warn_title': 'Audio unavailable',
         'audio.warn_text': 'Install:\npip install sounddevice numpy',
         'midi.enable': 'MIDI output', 'midi.port': 'Port', 'midi.test': 'Test',
@@ -1093,6 +1097,7 @@ LANGUAGES = {
         'playlist.publish_tooltip': 'Поділитися вибраною піснею',
         'playlist.online_loading': 'Завантажую спільний каталог…',
         'playlist.online_ready': 'Спільний каталог: {count} пісень',
+        'playlist.online_empty': 'Каталог завантажено, але схвалених пісень поки немає. Вони з’являться після перевірки публікацій.',
         'playlist.online_failed': 'Не вдалося завантажити каталог: {error}',
         'playlist.publish_confirm': 'Надіслати «{name}»? Ноти одразу стануть видимими у публічному GitHub issue. Надсилай лише власну композицію, суспільне надбання або ноти, на публікацію яких маєш дозвіл.',
         'playlist.publish_started': 'Відкрито форму GitHub. Перед надсиланням заповни поле «Source» (джерело композиції). Після перевірки адміністратора пісня з’явиться у спільному каталозі для всіх.',
@@ -1140,7 +1145,7 @@ LANGUAGES = {
         'settings.min_delay': 'Мін. затримка, мс', 'settings.max_delay': 'Макс. затримка, мс',
         'settings.transpose_initial': 'Початковий транспоз',
         'settings.transpose_hint': 'Поточне у грі',
-        'settings.bpm': 'Темп, BPM', 'settings.bpm_hint': '0 = Авто-утримання',
+        'settings.bpm': 'Темп, BPM', 'settings.bpm_hint': 'Темп працює лише під час гри без педалі',
         'settings.speed': 'Швидкість', 'settings.speed_hint': '0.5x-2.0x',
         'settings.speaker_enable': 'Звук у динаміках',
         'settings.auto_update': 'Перевіряти оновлення',
@@ -1163,7 +1168,7 @@ LANGUAGES = {
         'update.resume': 'Продовжити',
         'settings.auto_transpose': 'Авто-транспоз',
         'settings.auto_transpose_hint': 'Підібрати під діапазон',
-        'audio.auto_play': 'Грати без педалі', 'audio.auto_hold': 'Авто-утримання, мс',
+        'audio.auto_play': 'Грати без педалі',
         'audio.warn_title': 'Звук недоступний',
         'audio.warn_text': 'Встановіть:\npip install sounddevice numpy',
         'midi.enable': 'MIDI-вихід', 'midi.port': 'Порт', 'midi.test': 'Тест',
@@ -1347,24 +1352,6 @@ def activate_roblox_window():
         except Exception:
             pass
     return False
-
-
-def fetch_release_catalog():
-    """Fetch stable releases and retain only editions with executable + checksum."""
-    api = (
-        f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}"
-        "/releases?per_page=50"
-    )
-    response = requests.get(
-        api,
-        timeout=15,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "AstraKeys-updater",
-        },
-    )
-    response.raise_for_status()
-    return parse_release_catalog(response.json())
 
 
 def _wait_for_update_resume(pause_event=None, cancel_event=None):
@@ -2585,7 +2572,7 @@ class SongProfileDialog(QtWidgets.QDialog):
         self.mode_cb = QtWidgets.QComboBox()
         self.mode_cb.addItems([tr('settings.mode1'), tr('settings.mode2')])
         form.addRow(tr('settings.mode_label'), self.mode_cb)
-        self.bpm = QtWidgets.QSpinBox(); self.bpm.setRange(0, 1000)
+        self.bpm = QtWidgets.QSpinBox(); self.bpm.setRange(1, 1000)
         form.addRow(tr('settings.bpm'), self.bpm)
         self.speed = QtWidgets.QDoubleSpinBox()
         self.speed.setRange(0.5, 2.0); self.speed.setSingleStep(0.05); self.speed.setDecimals(2)
@@ -2610,7 +2597,7 @@ class SongProfileDialog(QtWidgets.QDialog):
         if p:
             self.use_chk.setChecked(True)
             self.mode_cb.setCurrentIndex(max(0, min(1, p.get("mode", 1) - 1)))
-            self.bpm.setValue(p.get("bpm", self.bot.bpm))
+            self.bpm.setValue(normalize_bpm(p.get("bpm", self.bot.bpm)))
             self.speed.setValue(p.get("speed", self.bot.speed))
         else:
             self.bpm.setValue(self.bot.bpm)
@@ -2706,7 +2693,6 @@ class RobloxPianoBot(QtCore.QObject):
         self.audio_enabled = False
         self.audio_volume = 0.7
         self.auto_play_no_pedal = True
-        self.auto_hold_ms = 180
         self.pedal_keys = set(DEFAULT_PEDAL_KEYS)
 
         # Ctrl-маркер '~'
@@ -2767,9 +2753,8 @@ class RobloxPianoBot(QtCore.QObject):
                 self.audio_enabled = _to_bool(s.get("audio_enabled"), False) and HAS_AUDIO
                 self.audio_volume = float(s.get("audio_volume", 0.7))
                 self.auto_play_no_pedal = _to_bool(s.get("auto_play_no_pedal"), default=True)
-                self.auto_hold_ms = int(s.get("auto_hold_ms", 180))
                 self.initial_transpose = 0
-                self.bpm = int(s.get("bpm", 120))
+                self.bpm = normalize_bpm(s.get("bpm", 120))
                 self.speed = float(s.get("speed", 1.0))
                 if self.audio_player:
                     self.audio_player.set_volume(self.audio_volume)
@@ -2797,11 +2782,11 @@ class RobloxPianoBot(QtCore.QObject):
                 "audio_enabled": bool(self.audio_enabled),
                 "audio_volume": self.audio_volume,
                 "auto_play_no_pedal": bool(self.auto_play_no_pedal),
-                "auto_hold_ms": self.auto_hold_ms,
                 "bpm": self.bpm,
                 "speed": self.speed,
             })
             s.pop("initial_transpose", None)
+            s.pop("auto_hold_ms", None)
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(s, f, indent=2, ensure_ascii=False)
         except Exception as e:
@@ -3678,7 +3663,7 @@ class RobloxPianoBot(QtCore.QObject):
         if not p:
             return
         self.mode = int(p.get("mode", self.mode))
-        self.bpm = int(p.get("bpm", self.bpm))
+        self.bpm = normalize_bpm(p.get("bpm", self.bpm))
         self.speed = float(p.get("speed", self.speed))
         # Не трогаем current_transpose — он отражает состояние игры
         
@@ -3994,10 +3979,7 @@ class RobloxPianoBot(QtCore.QObject):
         return i
 
     def _hold_time_seconds(self):
-        if self.bpm > 0:
-            base = 60.0 / float(self.bpm)
-        else:
-            base = self.auto_hold_ms / 1000.0
+        base = 60.0 / float(normalize_bpm(self.bpm))
         base /= max(0.1, self.speed)
         return max(0.02, base)
 
@@ -4201,8 +4183,7 @@ class RobloxPianoBot(QtCore.QObject):
                     continue
 
                 self._release_ctrl()
-                # A pedal-triggered note cycle is independent of auto-hold,
-                # even if the pedal is released before every note has started.
+                # Pedal-triggered note timing is independent of the no-pedal BPM timer.
                 if self.hold_star and not (
                     pedal_was_down and self._pedal_generation != pedal_generation
                 ):
@@ -6338,7 +6319,7 @@ class BotGUI(QtWidgets.QWidget):
         bpm_layout.setSpacing(6)
         self._lbl('settings.bpm', bpm_layout, min_width=88)
         self.bpm_spin = QtWidgets.QSpinBox()
-        self.bpm_spin.setRange(0, 1000)
+        self.bpm_spin.setRange(1, 1000)
         self.bpm_spin.setValue(self.bot.bpm)
         self.bpm_spin.setMaximumWidth(92)
         self.bpm_spin.valueChanged.connect(self._on_bpm_changed)
@@ -6353,17 +6334,6 @@ class BotGUI(QtWidgets.QWidget):
         self.audio_enable_check = self._tr_chk('settings.speaker_enable', v)
         self.audio_enable_check.setChecked(self.bot.audio_enabled)
         self.audio_enable_check.toggled.connect(self._on_audio_toggle)
-        auto_hold_row = QtWidgets.QHBoxLayout()
-        self._lbl('audio.auto_hold', auto_hold_row)
-        self.auto_hold_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self.auto_hold_slider.setMinimum(20); self.auto_hold_slider.setMaximum(1000)
-        self.auto_hold_slider.setValue(self.bot.auto_hold_ms)
-        self.auto_hold_slider.valueChanged.connect(self._auto_hold_changed)
-        auto_hold_row.addWidget(self.auto_hold_slider, 1)
-        self.auto_hold_label = QtWidgets.QLabel(str(self.bot.auto_hold_ms))
-        self.auto_hold_label.setMinimumWidth(40)
-        auto_hold_row.addWidget(self.auto_hold_label)
-        v.addLayout(auto_hold_row)
         row2 = QtWidgets.QHBoxLayout()
         u = self._tr_btn('settings.update_btn', row2)
         u.clicked.connect(self.gui_update_client)
@@ -6772,7 +6742,9 @@ class BotGUI(QtWidgets.QWidget):
         widget = getattr(self, "bpm_controls_widget", None)
         checkbox = getattr(self, "play_with_pedal_check", None)
         if widget is not None and checkbox is not None:
-            widget.setVisible(checkbox.isChecked())
+            widget.setVisible(
+                should_show_bpm_controls(checkbox.isChecked())
+            )
 
     def _refresh_bpm_label(self, v):
         if v > 0: self.bpm_lbl.setText(f"≈ {60.0 / v:.3f}s / нота")
@@ -6793,9 +6765,6 @@ class BotGUI(QtWidgets.QWidget):
         self.bot.auto_play_no_pedal = bool(checked)
         self.bot.save_app_settings()
         self.refresh()
-
-    def _auto_hold_changed(self, v):
-        self.bot.auto_hold_ms = int(v); self.auto_hold_label.setText(str(v)); self._debounce_save_settings()
 
     def _on_auto_update_toggled(self, checked):
         self.bot.check_updates_on_start = bool(checked); self.bot.save_app_settings()
@@ -7147,10 +7116,8 @@ class BotGUI(QtWidgets.QWidget):
             self.shared_catalog_info.setText(
                 tr('playlist.online_failed', error=str(error)[:180])
             )
-        else:
-            self.shared_catalog_info.setText(
-                tr('playlist.online_ready', count=len(self.online_shared_catalog))
-            )
+        # refresh_shared_catalog() already displays the loaded count or an
+        # explicit empty-catalogue message after _combine_shared_catalogs().
 
     def refresh_shared_catalog(self):
         if not hasattr(self, "shared_song_list"):
@@ -7173,9 +7140,12 @@ class BotGUI(QtWidgets.QWidget):
             visible += 1
 
         self.shared_song_list.blockSignals(False)
-        self.shared_catalog_info.setText(
-            tr('playlist.shared_count', total=len(self.shared_catalog), shown=visible)
-        )
+        if self._online_catalog_loaded and not self.shared_catalog:
+            self.shared_catalog_info.setText(tr('playlist.online_empty'))
+        else:
+            self.shared_catalog_info.setText(
+                tr('playlist.shared_count', total=len(self.shared_catalog), shown=visible)
+            )
 
     def open_shared_catalog(self):
         if not HAS_WEBENGINE:

@@ -84,6 +84,7 @@ jobs:
       release_sha: ${{ steps.prepare.outputs.release_sha }}
       release_tag: ${{ steps.prepare.outputs.release_tag }}
       previous_tag: ${{ steps.prepare.outputs.previous_tag }}
+      rebuild_release: ${{ steps.prepare.outputs.rebuild_release }}
     steps:
       - name: Checkout latest main
         uses: actions/checkout@v7
@@ -116,13 +117,30 @@ jobs:
           fi
           latest_version="${latest_tag#v}"
 
-          if [[ -n "$VERSION_OVERRIDE" ]]; then
+          rebuild_release="false"
+          if [[ -f .release-rebuild ]]; then
+            requested_version="$(tr -d '[:space:]' < .release-rebuild)"
+            if ! [[ "$requested_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::.release-rebuild must contain a semantic version such as 1.4.7."
+              exit 1
+            fi
+            if [[ "v$requested_version" != "$latest_tag" ]]; then
+              echo "::error::Rebuild marker targets v$requested_version, but latest release is $latest_tag."
+              exit 1
+            fi
+            if [[ -n "$VERSION_OVERRIDE" && "$VERSION_OVERRIDE" != "$requested_version" ]]; then
+              echo "::error::Manual version override conflicts with .release-rebuild."
+              exit 1
+            fi
+            release_version="$requested_version"
+            rebuild_release="true"
+          elif [[ -n "$VERSION_OVERRIDE" ]]; then
             release_version="$VERSION_OVERRIDE"
           else
             release_version="$(python -c 'from scripts.release_metadata import next_release_version; import sys; print(next_release_version(sys.argv[1]))' "$latest_version")"
           fi
 
-          RELEASE_VERSION="$release_version" LATEST_VERSION="$latest_version" python - <<'PY'
+          RELEASE_VERSION="$release_version" LATEST_VERSION="$latest_version" REBUILD_RELEASE="$rebuild_release" python - <<'PY'
           import os
           from pathlib import Path
 
@@ -130,7 +148,13 @@ jobs:
 
           version = os.environ["RELEASE_VERSION"]
           latest = os.environ["LATEST_VERSION"]
-          if version_tuple(version) <= version_tuple(latest):
+          rebuilding = os.environ.get("REBUILD_RELEASE") == "true"
+          if rebuilding:
+              if version_tuple(version) != version_tuple(latest):
+                  raise SystemExit(
+                      f"Rebuild version {version} must exactly match latest release {latest}."
+                  )
+          elif version_tuple(version) <= version_tuple(latest):
               raise SystemExit(
                   f"New version {version} must be greater than latest release {latest}."
               )
@@ -176,7 +200,11 @@ jobs:
 
           tag="v$release_version"
           existing_tag="$(git ls-remote --tags --refs origin "refs/tags/$tag")"
-          if [[ -n "$existing_tag" ]]; then
+          if [[ "$rebuild_release" == "true" && -z "$existing_tag" ]]; then
+            echo "::error::Rebuild was requested, but tag $tag does not exist."
+            exit 1
+          fi
+          if [[ "$rebuild_release" != "true" && -n "$existing_tag" ]]; then
             echo "::error::Tag $tag already exists. The release may already have been partially published."
             exit 1
           fi
@@ -194,6 +222,7 @@ jobs:
           echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
           echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
           echo "previous_tag=$latest_tag" >> "$GITHUB_OUTPUT"
+          echo "rebuild_release=$rebuild_release" >> "$GITHUB_OUTPUT"
 
           {
             echo "### Automatic version calculation"
@@ -328,6 +357,13 @@ jobs:
         with:
           subject-path: release/AstraKeys-lite.exe
 
+      - name: Remove previous release and tag after the replacement build passed
+        if: ${{ needs.prepare_release.outputs.rebuild_release == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
+        run: gh release delete "$RELEASE_TAG" --yes --cleanup-tag
+
       - name: Publish release and attach both editions
         uses: softprops/action-gh-release@v3
         with:
@@ -345,3 +381,21 @@ jobs:
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check out main to clear the one-time rebuild marker
+        if: ${{ needs.prepare_release.outputs.rebuild_release == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Clear the one-time rebuild marker
+        if: ${{ needs.prepare_release.outputs.rebuild_release == 'true' }}
+        shell: bash
+        run: |
+          git pull --ff-only origin main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .release-rebuild
+          git commit -m "chore: clear v1.4.7 rebuild marker"
+          git push origin HEAD:main

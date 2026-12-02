@@ -4,10 +4,13 @@ import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import requests
 
 from astrakeys_core.shared_catalog import (
+    CATALOG_MIRROR_URLS,
     RIGHTS_CONFIRMATION,
     build_catalog_submission_url,
+    load_shared_catalog,
     parse_catalog_payload,
 )
 
@@ -75,3 +78,60 @@ def test_submission_url_sanitizes_newlines_in_titles():
 def test_submission_url_limits_long_notes():
     with pytest.raises(ValueError, match="5,000"):
         build_catalog_submission_url("Long", "q " * 3_000)
+
+
+def test_shared_catalog_retries_a_mirror_after_primary_network_failure(monkeypatch):
+    from astrakeys_core import shared_catalog
+
+    payload = json.dumps({
+        "schema_version": 1,
+        "songs": [{"name": "Mirror song", "content": "q w e r t y"}],
+    }).encode("utf-8")
+    calls = []
+
+    class FakeResponse:
+        headers = {"content-length": str(len(payload))}
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def raise_for_status(self):
+            return None
+        def iter_content(self, chunk_size):
+            yield payload
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if len(calls) == 1:
+            raise requests.ConnectionError("primary unavailable")
+        return FakeResponse()
+
+    monkeypatch.setattr(shared_catalog.requests, "get", fake_get)
+    songs = load_shared_catalog(url="https://primary.invalid/catalog.json")
+    assert songs == [("Mirror song", "q w e r t y")]
+    assert calls[1] == CATALOG_MIRROR_URLS[0]
+
+
+def test_shared_catalog_does_not_fallback_after_oversized_manifest(monkeypatch):
+    from astrakeys_core import shared_catalog
+
+    class FakeResponse:
+        headers = {"content-length": str(shared_catalog.MAX_CATALOG_BYTES + 1)}
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def raise_for_status(self):
+            return None
+        def iter_content(self, chunk_size):
+            return iter(())
+
+    calls = []
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr(shared_catalog.requests, "get", fake_get)
+    with pytest.raises(ValueError, match="too large"):
+        load_shared_catalog(url="https://primary.invalid/catalog.json")
+    assert len(calls) == 1

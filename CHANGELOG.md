@@ -2,6 +2,10 @@
 
 ## 1.4.7
 
+- Show the BPM control only in no-pedal playback; remove the auto-hold slider and legacy setting.
+- Make the shared catalogue retry GitHub Raw through public CDN mirrors and show a clear message when the approved catalogue is empty.
+- Fall back to the public Releases Atom feed when the GitHub Releases API is rate-limited.
+
 - Release build for AstraKeys v1.4.7.
 
 

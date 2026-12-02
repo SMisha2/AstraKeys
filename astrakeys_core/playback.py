@@ -178,3 +178,19 @@ def delayed_note_deadlines(
         return None
     return press_deadline, release_deadline
 
+
+
+def normalize_bpm(value: object, default: int = 120) -> int:
+    """Return a usable BPM value; legacy zero values fall back to the default."""
+    try:
+        bpm = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if bpm <= 0:
+        return default
+    return min(1000, bpm)
+
+
+def should_show_bpm_controls(play_with_pedal: bool) -> bool:
+    """Tempo controls belong to no-pedal playback, not pedal playback."""
+    return not bool(play_with_pedal)

@@ -18,6 +18,10 @@ CATALOG_URL = (
     "https://raw.githubusercontent.com/SMisha2/AstraKeys/main/"
     "assets/shared_catalog/catalog.json"
 )
+CATALOG_MIRROR_URLS = (
+    "https://cdn.jsdelivr.net/gh/SMisha2/AstraKeys@main/assets/shared_catalog/catalog.json",
+    "https://raw.githack.com/SMisha2/AstraKeys/main/assets/shared_catalog/catalog.json",
+)
 MAX_CATALOG_BYTES = 20 * 1024 * 1024
 MAX_CATALOG_SONGS = 50_000
 MAX_SONG_CHARS = 250_000
@@ -84,34 +88,6 @@ def parse_catalog_payload(payload: object) -> list[tuple[str, str]]:
     return songs
 
 
-def load_shared_catalog(
-    url: str = CATALOG_URL,
-    timeout: tuple[float, float] = (5.0, 15.0),
-) -> list[tuple[str, str]]:
-    """Download and validate the small public manifest from GitHub Raw."""
-    with requests.get(
-        url,
-        timeout=timeout,
-        headers={"Accept": "application/json", "User-Agent": "AstraKeys"},
-        stream=True,
-    ) as response:
-        response.raise_for_status()
-        content_length = response.headers.get("content-length")
-        if content_length:
-            try:
-                if int(content_length) > MAX_CATALOG_BYTES:
-                    raise ValueError("Shared catalogue is too large to load safely.")
-            except ValueError as exc:
-                if "too large" in str(exc):
-                    raise
-        payload = bytearray()
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            if not chunk:
-                continue
-            payload.extend(chunk)
-            if len(payload) > MAX_CATALOG_BYTES:
-                raise ValueError("Shared catalogue is too large to load safely.")
-    return parse_catalog_payload(bytes(payload))
 
 
 def build_catalog_submission_url(
@@ -147,3 +123,59 @@ def build_catalog_submission_url(
     )
     query = urlencode({"title": f"AstraKeys catalog: {title}", "body": body})
     return f"https://github.com/SMisha2/AstraKeys/issues/new?{query}"
+
+
+class CatalogTooLargeError(ValueError):
+    """Raised when an untrusted catalogue exceeds the configured byte limit."""
+
+
+def load_shared_catalog(
+    url: str | None = None,
+    timeout: tuple[float, float] = (5.0, 12.0),
+) -> list[tuple[str, str]]:
+    """Load the public catalogue, retrying independent CDNs if GitHub Raw fails."""
+    urls = list(dict.fromkeys(([url] if url else [CATALOG_URL]) + list(CATALOG_MIRROR_URLS)))
+    failures: list[str] = []
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "AstraKeys",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+    }
+
+    for candidate in urls:
+        try:
+            with requests.get(
+                candidate,
+                timeout=timeout,
+                headers=headers,
+                stream=True,
+            ) as response:
+                response.raise_for_status()
+                content_length = response.headers.get("content-length")
+                if content_length:
+                    try:
+                        declared_size = int(content_length)
+                    except (TypeError, ValueError):
+                        declared_size = 0
+                    if declared_size > MAX_CATALOG_BYTES:
+                        raise CatalogTooLargeError("Shared catalogue is too large to load safely.")
+
+                payload = bytearray()
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    payload.extend(chunk)
+                    if len(payload) > MAX_CATALOG_BYTES:
+                        raise CatalogTooLargeError("Shared catalogue is too large to load safely.")
+
+            return parse_catalog_payload(bytes(payload))
+        except CatalogTooLargeError:
+            raise
+        except (requests.RequestException, ValueError) as exc:
+            failures.append(f"{candidate}: {exc}")
+
+    raise RuntimeError(
+        "Could not load the AstraKeys community catalogue from GitHub or its "
+        "mirrors. Check the connection and try again. Details: " + " | ".join(failures)
+    )
