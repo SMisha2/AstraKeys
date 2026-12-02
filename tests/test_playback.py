@@ -6,6 +6,7 @@ from astrakeys_core.playback import (
     build_note_delay_schedule,
     choose_keyboard_mistake_keys,
     normalize_bpm,
+    no_pedal_timing,
     should_show_bpm_controls,
     white_key_neighbors,
 )
@@ -221,3 +222,16 @@ def test_normalize_bpm_removes_auto_hold_zero_mode(value, expected):
 def test_tempo_controls_are_visible_only_without_pedal():
     assert should_show_bpm_controls(False) is True
     assert should_show_bpm_controls(True) is False
+
+
+
+@pytest.mark.parametrize(
+    ("bpm", "speed", "expected_interval"),
+    [(120, 1.0, 0.5), (60, 1.0, 1.0), (120, 2.0, 0.25), (240, 1.0, 0.25)],
+)
+def test_no_pedal_bpm_controls_note_spacing_not_key_hold(bpm, speed, expected_interval):
+    interval, key_down = no_pedal_timing(bpm, speed)
+
+    assert interval == pytest.approx(expected_interval)
+    assert key_down <= 0.035
+    assert key_down < interval
