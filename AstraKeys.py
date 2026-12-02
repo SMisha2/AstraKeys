@@ -714,7 +714,7 @@ LANGUAGES = {
         'playlist.add_tooltip': 'Добавить', 'playlist.remove_tooltip': 'Удалить',
         'playlist.rename_tooltip': 'Переименовать', 'playlist.save_tooltip': 'Сохранить',
         'playlist.load_tooltip': 'Загрузить', 'playlist.bulk_import_tooltip': 'Импортировать много песен', 'playlist.manage_recordings': 'Записи',
-        'playlist.overlay': 'Ноты', 'playlist.history': 'История',
+        'playlist.overlay': 'Оверлей', 'playlist.history': 'История',
         'playlist.hotkeys': 'Хоткеи', 'playlist.profile': 'Профиль песни',
         'converter.open': '🎼 MIDI-конвертер',
         'converter.added': 'Добавлено в плейлист: {name}',
@@ -757,6 +757,12 @@ LANGUAGES = {
         'status.preview': 'Превью',
         'help.text': 'F1 пуск · F2 рестарт · F3/F4 ±25 · F6 заморозка · F7 режим · F8 песня · F9 стоп · F12 запись',
         'overlay.pin_tooltip': 'Поверх окон', 'overlay.opacity_tooltip': 'Прозрачность',
+        'overlay.target_tooltip': 'Выбрать приложение, над которым показывать ноты',
+        'overlay.select_title': 'Поверх какого приложения показывать ноты?',
+        'overlay.select_window': 'Приложение', 'overlay.desktop': 'Свободно — поверх рабочего стола',
+        'overlay.position': 'Положение', 'overlay.top_left': 'Сверху слева',
+        'overlay.top_right': 'Сверху справа', 'overlay.bottom_left': 'Снизу слева',
+        'overlay.bottom_right': 'Снизу справа',
         'overlay.close_tooltip': 'Скрыть', 'overlay.font_size': 'Размер шрифта',
         'overlay.lines': 'Строк', 'overlay.reset': 'Сбросить', 'overlay.opacity_1pct': '1%',
         'pedal.title': 'Педали', 'pedal.placeholder': 'Символ',
@@ -926,6 +932,12 @@ LANGUAGES = {
         'status.preview': 'Preview',
         'help.text': 'F1 play · F2 restart · F3/F4 ±25 · F6 freeze · F7 mode · F8 song · F9 stop · F12 record',
         'overlay.pin_tooltip': 'Pin', 'overlay.opacity_tooltip': 'Opacity',
+        'overlay.target_tooltip': 'Choose the app window for the notes overlay',
+        'overlay.select_title': 'Choose which app should appear behind the notes?',
+        'overlay.select_window': 'Application', 'overlay.desktop': 'Free — over the desktop',
+        'overlay.position': 'Position', 'overlay.top_left': 'Top left',
+        'overlay.top_right': 'Top right', 'overlay.bottom_left': 'Bottom left',
+        'overlay.bottom_right': 'Bottom right',
         'overlay.close_tooltip': 'Hide', 'overlay.font_size': 'Font size',
         'overlay.lines': 'Lines', 'overlay.reset': 'Reset', 'overlay.opacity_1pct': '1%',
         'pedal.title': 'Pedals', 'pedal.placeholder': 'Char',
@@ -1052,7 +1064,7 @@ LANGUAGES = {
         'playlist.remove_tooltip': 'Видалити', 'playlist.rename_tooltip': 'Перейменувати',
         'playlist.save_tooltip': 'Зберегти', 'playlist.load_tooltip': 'Завантажити',
         'playlist.bulk_import_tooltip': 'Імпортувати багато пісень',
-        'playlist.manage_recordings': 'Записи', 'playlist.overlay': 'Ноти',
+        'playlist.manage_recordings': 'Записи', 'playlist.overlay': 'Оверлей',
         'playlist.history': 'Історія', 'playlist.hotkeys': 'Хоткеї',
         'playlist.profile': 'Профіль',
         'converter.open': '🎼 MIDI-конвертер',
@@ -1092,6 +1104,12 @@ LANGUAGES = {
         'status.preview': 'Прев\'ю',
         'help.text': 'F1 пуск · F2 рестарт · F3/F4 ±25 · F6 заморозка · F7 режим · F8 пісня · F9 стоп · F12 запис',
         'overlay.pin_tooltip': 'Поверх вікон', 'overlay.opacity_tooltip': 'Прозорість',
+        'overlay.target_tooltip': 'Вибрати програму, над якою показувати ноти',
+        'overlay.select_title': 'Поверх якої програми показувати ноти?',
+        'overlay.select_window': 'Програма', 'overlay.desktop': 'Вільно — поверх робочого столу',
+        'overlay.position': 'Положення', 'overlay.top_left': 'Зверху ліворуч',
+        'overlay.top_right': 'Зверху праворуч', 'overlay.bottom_left': 'Знизу ліворуч',
+        'overlay.bottom_right': 'Знизу праворуч',
         'overlay.close_tooltip': 'Сховати', 'overlay.font_size': 'Розмір шрифту',
         'overlay.lines': 'Рядків', 'overlay.reset': 'Скинути', 'overlay.opacity_1pct': '1%',
         'pedal.title': 'Педалі', 'pedal.placeholder': 'Символ',
@@ -1625,6 +1643,11 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.text_color = "#ffd86a"
         self.highlight_bg = "rgba(255,216,106,0.35)"
         self.accent_color = "#d4af37"
+        self.target_hwnd = None
+        self.target_title = ""
+        self.target_anchor = "top-right"
+        self.user_hidden = False
+        self._target_was_available = False
         self.dragging = False
         self.drag_pos = None
         self.init_ui()
@@ -1637,7 +1660,8 @@ class NoteOverlayWindow(QtWidgets.QWidget):
                     screen.height() - self.height() - 80)
         self.update_timer = QtCore.QTimer()
         self.update_timer.timeout.connect(self._perform_update)
-        self.update_timer.start(100)
+        self.update_timer.timeout.connect(self._track_target_window)
+        self.update_timer.start(150)
         self.pending_update = None
         self.setWindowOpacity(0.0)
 
@@ -1654,6 +1678,9 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.progress_label = QtWidgets.QLabel("0%")
         self.progress_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
         tbl.addWidget(self.progress_label, 1)
+        self.target_btn = self._btn("▣", 'overlay.target_tooltip')
+        self.target_btn.clicked.connect(self.select_target_window)
+        tbl.addWidget(self.target_btn)
         self.pin_btn = self._btn("📌", 'overlay.pin_tooltip')
         self.opacity_btn = self._btn("◐", 'overlay.opacity_tooltip')
         self.close_btn = self._btn("✕", 'overlay.close_tooltip')
@@ -1695,6 +1722,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         return b
 
     def refresh_tooltips(self):
+        self.target_btn.setToolTip(tr('overlay.target_tooltip'))
         self.pin_btn.setToolTip(tr('overlay.pin_tooltip'))
         self.opacity_btn.setToolTip(tr('overlay.opacity_tooltip'))
         self.close_btn.setToolTip(tr('overlay.close_tooltip'))
@@ -1790,7 +1818,8 @@ class NoteOverlayWindow(QtWidgets.QWidget):
             if os.path.exists(OVERLAY_FILE):
                 s = json.load(open(OVERLAY_FILE, encoding="utf-8"))
                 for k in ("opacity", "font_size", "lines", "chars_per_line",
-                            "bg_color", "text_color", "highlight_bg", "accent_color"):
+                            "bg_color", "text_color", "highlight_bg", "accent_color",
+                            "target_title", "target_anchor"):
                     if k in s:
                         setattr(self, k, s[k])
         except Exception:
@@ -1800,7 +1829,8 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         try:
             json.dump({k: getattr(self, k) for k in
                         ("opacity", "font_size", "lines", "chars_per_line",
-                        "bg_color", "text_color", "highlight_bg", "accent_color")},
+                        "bg_color", "text_color", "highlight_bg", "accent_color",
+                        "target_title", "target_anchor")},
                         open(OVERLAY_FILE, "w", encoding="utf-8"), indent=2)
         except Exception:
             pass
@@ -1832,6 +1862,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.apply_settings(); self.save_settings()
 
     def show_with_fade(self):
+        self.user_hidden = False
         self.setWindowOpacity(0.0)
         super().show()
         anim = QtCore.QPropertyAnimation(self, b"windowOpacity")
@@ -1843,6 +1874,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self._fade_anim = anim   # ← держим ссылку, чтобы GC не съел
 
     def hide_with_fade(self):
+        self.user_hidden = True
         anim = QtCore.QPropertyAnimation(self, b"windowOpacity")
         anim.setDuration(220)
         anim.setStartValue(self.windowOpacity())
@@ -1868,6 +1900,202 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         self.dragging = False
         super().mouseReleaseEvent(e)
 
+    def _visible_windows(self):
+        """Return titled, visible top-level windows, excluding AstraKeys itself."""
+        if win32gui is None:
+            return []
+        own_handles = set()
+        try:
+            own_handles.add(int(self.winId()))
+        except Exception:
+            pass
+        if self.parent_gui is not None:
+            try:
+                own_handles.add(int(self.parent_gui.winId()))
+            except Exception:
+                pass
+
+        windows = []
+
+        def collect(hwnd, _extra):
+            try:
+                if hwnd in own_handles or not win32gui.IsWindowVisible(hwnd):
+                    return True
+                title = win32gui.GetWindowText(hwnd).strip()
+                if not title:
+                    return True
+                # Ignore tool windows and unnamed shell surfaces where possible.
+                try:
+                    class_name = win32gui.GetClassName(hwnd)
+                    if class_name in {"Shell_TrayWnd", "Progman", "WorkerW"}:
+                        return True
+                except Exception:
+                    pass
+                windows.append((title, int(hwnd)))
+            except Exception:
+                pass
+            return True
+
+        try:
+            win32gui.EnumWindows(collect, None)
+        except Exception as exc:
+            logger.warning("Could not enumerate application windows: %s", exc)
+        return sorted(windows, key=lambda item: (item[0].casefold(), item[1]))
+
+    def select_target_window(self):
+        """Choose the application window the floating notes should follow."""
+        if win32gui is None:
+            QtWidgets.QMessageBox.information(
+                self,
+                tr("overlay.select_title"),
+                "Выбор окна доступен только в Windows.",
+            )
+            return
+
+        dialog = QtWidgets.QDialog(self)
+        dialog.setWindowTitle(tr("overlay.select_title"))
+        dialog.setMinimumWidth(430)
+        layout = QtWidgets.QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 18, 18, 16)
+        layout.setSpacing(10)
+
+        window_label = QtWidgets.QLabel(tr("overlay.select_window"))
+        layout.addWidget(window_label)
+        window_combo = QtWidgets.QComboBox()
+        window_combo.setMinimumHeight(36)
+        window_combo.addItem(tr("overlay.desktop"), 0)
+        windows = self._visible_windows()
+        for title, hwnd in windows:
+            window_combo.addItem(title, hwnd)
+        if self.target_title:
+            for index in range(1, window_combo.count()):
+                if window_combo.itemText(index) == self.target_title:
+                    window_combo.setCurrentIndex(index)
+                    break
+        else:
+            window_combo.setCurrentIndex(0)
+        layout.addWidget(window_combo)
+
+        position_label = QtWidgets.QLabel(tr("overlay.position"))
+        layout.addWidget(position_label)
+        position_combo = QtWidgets.QComboBox()
+        anchors = (
+            ("top-left", "overlay.top_left"),
+            ("top-right", "overlay.top_right"),
+            ("bottom-left", "overlay.bottom_left"),
+            ("bottom-right", "overlay.bottom_right"),
+        )
+        for value, label_key in anchors:
+            position_combo.addItem(tr(label_key), value)
+        anchor_index = position_combo.findData(self.target_anchor)
+        position_combo.setCurrentIndex(max(0, anchor_index))
+        layout.addWidget(position_combo)
+
+        note = QtWidgets.QLabel(
+            "Окно будет отслеживаться: заметки останутся поверх него при перемещении и изменении размера."
+        )
+        note.setWordWrap(True)
+        note.setObjectName("status_normal")
+        layout.addWidget(note)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText(tr("ui.ok"))
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText(tr("ui.cancel"))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+
+        hwnd = int(window_combo.currentData() or 0)
+        self.target_hwnd = hwnd or None
+        self.target_title = window_combo.currentText() if hwnd else ""
+        self.target_anchor = str(position_combo.currentData() or "top-right")
+        self._target_was_available = False
+        self.user_hidden = False
+        self.save_settings()
+        if self.target_hwnd:
+            self._track_target_window()
+        else:
+            self.show()
+
+    def _resolve_target_hwnd(self):
+        if win32gui is None or not self.target_title:
+            return None
+        try:
+            if (
+                self.target_hwnd
+                and win32gui.IsWindow(self.target_hwnd)
+                and win32gui.GetWindowText(self.target_hwnd).strip() == self.target_title
+            ):
+                return self.target_hwnd
+        except Exception:
+            pass
+
+        matches = []
+
+        def collect(hwnd, _extra):
+            try:
+                if (
+                    win32gui.IsWindowVisible(hwnd)
+                    and win32gui.GetWindowText(hwnd).strip() == self.target_title
+                ):
+                    matches.append(int(hwnd))
+            except Exception:
+                pass
+            return True
+
+        try:
+            win32gui.EnumWindows(collect, None)
+        except Exception:
+            pass
+        self.target_hwnd = matches[0] if matches else None
+        return self.target_hwnd
+
+    def _track_target_window(self):
+        """Keep the overlay attached to the selected app without stealing focus."""
+        if not self.target_title or self.user_hidden or win32gui is None:
+            return
+        hwnd = self._resolve_target_hwnd()
+        if hwnd is None:
+            if self._target_was_available:
+                self.hide()
+            return
+
+        self._target_was_available = True
+        try:
+            if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+                self.hide()
+                return
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            width = max(1, int(right - left))
+            height = max(1, int(bottom - top))
+            margin = 14
+            own_width = self.width()
+            own_height = self.height()
+            if self.target_anchor == "top-left":
+                x, y = left + margin, top + margin
+            elif self.target_anchor == "bottom-left":
+                x, y = left + margin, bottom - own_height - margin
+            elif self.target_anchor == "bottom-right":
+                x, y = right - own_width - margin, bottom - own_height - margin
+            else:
+                x, y = right - own_width - margin, top + margin
+
+            x = max(left + margin, min(x, right - own_width - margin))
+            y = max(top + margin, min(y, bottom - own_height - margin))
+            if self.pos().x() != x or self.pos().y() != y:
+                self.move(x, y)
+            if not self.isVisible():
+                self.setWindowOpacity(self.opacity)
+                self.show()
+        except Exception as exc:
+            logger.debug("Overlay target tracking skipped: %s", exc)
+
     def toggle_pin(self):
         flags = self.windowFlags()
         if flags & QtCore.Qt.WindowType.WindowStaysOnTopHint:
@@ -1890,6 +2118,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
             self.save_settings()
 
     def closeEvent(self, e):
+        self.user_hidden = True
         self.save_settings(); self.hide(); e.ignore()
 
 
