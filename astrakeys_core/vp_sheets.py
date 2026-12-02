@@ -141,8 +141,10 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
         found.append((score, title[:160] or "VP Sheets", notes))
 
     document_title = str(snapshot.get("documentTitle") or "").strip()
-    add(document_title, snapshot.get("selectedText"), 120)
-    add(document_title, snapshot.get("activeValue"), 110)
+    sheet_title = str(snapshot.get("sheetTitle") or "").strip()
+    candidate_title = sheet_title or document_title or "VP Sheets"
+    add(candidate_title, snapshot.get("selectedText"), 120)
+    add(candidate_title, snapshot.get("activeValue"), 110)
 
     elements = snapshot.get("elements", [])
     if isinstance(elements, list):
@@ -174,7 +176,7 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
             payload = response.get("data")
             for name, raw, field_name in _walk_payload(
                 payload,
-                fallback_name=document_title or "VP Sheets",
+                fallback_name=candidate_title,
             ):
                 priority = 100 if field_name in {
                     "sheet",
@@ -285,6 +287,10 @@ VP_CAPTURE_PAGE_SCRIPT = r"""
     const selectedText = window.getSelection
         ? String(window.getSelection()).trim()
         : "";
+    const heading = document.querySelector("main h1, article h1, h1");
+    const sheetTitle = heading
+        ? String(heading.innerText || heading.textContent || "").trim().slice(0, 160)
+        : "";
     const active = document.activeElement;
     let activeValue = "";
     if (active && visible(active)) {
@@ -351,6 +357,7 @@ VP_CAPTURE_PAGE_SCRIPT = r"""
 
     return {
         documentTitle: String(document.title || ""),
+        sheetTitle,
         selectedText: selectedText.slice(0, 250000),
         activeValue: activeValue.slice(0, 250000),
         elements,
