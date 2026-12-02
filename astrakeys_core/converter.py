@@ -326,17 +326,35 @@ def render_timed_tokens(
         return [], 0
 
     origin = min(item[0] for item in notes)
-    events: list[tuple[int, int, int, str, str]] = []
-    starts_per_time: dict[int, int] = defaultdict(int)
+    notes_by_pitch: dict[int, list[tuple[int, int]]] = defaultdict(list)
     for start, end, pitch, _velocity in notes:
-        key = table[pitch]
         start_ms = max(0, round((start - origin) * 1000.0))
         end_ms = max(start_ms + 1, round((end - origin) * 1000.0))
-        starts_per_time[start_ms] += 1
-        # Release before a new press at the same timestamp avoids stuck
-        # repeated notes when two identical notes touch without a gap.
-        events.append((end_ms, 0, pitch, key, "release"))
-        events.append((start_ms, 1, pitch, key, "press"))
+        notes_by_pitch[pitch].append((start_ms, end_ms))
+
+    events: list[tuple[int, int, int, str, str]] = []
+    starts_per_time: dict[int, int] = defaultdict(int)
+    for pitch, pitch_notes in notes_by_pitch.items():
+        pitch_notes.sort()
+        merged: list[tuple[int, int]] = []
+        for start_ms, end_ms in pitch_notes:
+            if merged and merged[-1][0] == start_ms:
+                previous_start, previous_end = merged[-1]
+                merged[-1] = (previous_start, max(previous_end, end_ms))
+            else:
+                merged.append((start_ms, end_ms))
+
+        key = table[pitch]
+        for index, (start_ms, note_end_ms) in enumerate(merged):
+            # One physical keyboard key cannot represent overlapping copies
+            # of the same pitch. End the earlier press when the next begins.
+            if index + 1 < len(merged):
+                note_end_ms = min(note_end_ms, merged[index + 1][0])
+            end_ms = max(start_ms + 1, note_end_ms)
+            starts_per_time[start_ms] += 1
+            # Release before a new press at the same timestamp.
+            events.append((end_ms, 0, pitch, key, "release"))
+            events.append((start_ms, 1, pitch, key, "press"))
 
     events.sort(key=lambda item: (item[0], item[1], item[2]))
     tokens = [

@@ -267,3 +267,23 @@ def test_conversion_rejects_negative_note_duration():
 def test_conversion_rejects_invalid_timing_mode():
     with pytest.raises(ValueError, match="режим сохранения таймингов"):
         ConversionOptions(timing_mode="guess").validate()
+
+
+
+def test_exact_timing_mode_closes_overlapping_repeated_pitch_before_repress():
+    result = convert_notes(
+        [
+            (0.0, 0.5, 60, 100),
+            (0.25, 0.75, 60, 100),
+        ],
+        ConversionOptions(timing_mode="exact"),
+    )
+
+    events = parse_timed_note_text(result.text)
+    assert events is not None
+    assert [(event["time"], event["action"]) for event in events] == [
+        (0.0, "press"),
+        (0.25, "release"),
+        (0.25, "press"),
+        (0.75, "release"),
+    ]
