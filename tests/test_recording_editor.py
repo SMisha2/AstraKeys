@@ -28,7 +28,12 @@ def test_pair_recording_events_matches_press_and_release():
         {"time": 0.3, "key": "we", "action": "press"},
         {"time": 0.6, "key": "we", "action": "release"},
     ])
-    assert pair_recording_events(events) == {0: 1, 2: 3}
+    assert pair_recording_events(events) == {
+        0: 1,
+        1: 0,
+        2: 3,
+        3: 2,
+    }
 
 
 def test_finalize_closes_repeated_press_before_recording_the_next_one():
@@ -189,3 +194,21 @@ def test_an_unpaired_release_cannot_be_edited_as_a_note():
         edit_recording_note([
             {"time": 0.4, "key": "q", "action": "release"},
         ], 0, new_key="w")
+
+
+
+def test_recording_event_action_must_be_a_string():
+    with pytest.raises(ValueError, match="invalid action"):
+        normalize_recording_events([
+            {"time": 0.1, "key": "q", "action": ["press"]},
+        ])
+
+
+def test_same_key_repeated_inside_one_chord_does_not_create_self_overlap():
+    events = [
+        {"time": 0.0, "key": "qq", "action": "press"},
+        {"time": 0.2, "key": "qq", "action": "release"},
+    ]
+    edited = edit_recording_note(events, 0, new_key="qqq")
+    assert edited[0]["key"] == "qqq"
+    assert edited[1]["key"] == "qqq"
