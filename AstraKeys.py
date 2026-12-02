@@ -2083,6 +2083,10 @@ class NoteOverlayWindow(QtWidgets.QWidget):
 
         self._target_was_available = True
         try:
+            current_title = win32gui.GetWindowText(hwnd).strip()
+            if current_title and current_title != self.target_title:
+                self.target_title = current_title
+                self.save_settings()
             if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
                 self.hide()
                 return
@@ -5745,7 +5749,6 @@ class BotGUI(QtWidgets.QWidget):
 
         for widget in (
             self.manage_btn,
-            self.playlist_section_label,
             self.history_btn,
             self.hotkeys_btn,
             self.profile_btn,
