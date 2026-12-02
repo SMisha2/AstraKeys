@@ -52,6 +52,11 @@ def test_parse_submission_event_requires_rights_confirmation():
         parse_submission_event(event)
 
 
+def test_parse_submission_event_rejects_missing_event_objects():
+    with pytest.raises(TypeError, match="Missing"):
+        parse_submission_event({"issue": None, "comment": None})
+
+
 def test_publish_submission_updates_manifest_and_is_idempotent(tmp_path):
     path = tmp_path / "catalog.json"
     song_id = publish_submission(_event(), path)
