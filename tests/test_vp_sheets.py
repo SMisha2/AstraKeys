@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from astrakeys_core.vp_sheets import extract_vp_sheet_candidates
+from astrakeys_core.vp_sheets import _plain_text, extract_vp_sheet_candidates
 
 
 def test_selected_text_is_importable():
@@ -95,3 +95,21 @@ def test_empty_or_non_note_payloads_are_ignored():
             ],
         }
     ) == []
+
+
+
+def test_html_breaks_and_entities_are_normalized():
+    assert _plain_text("<p>first<br>second</p>") == "first\nsecond"
+    assert _plain_text("one&amp;two") == "one&two"
+
+
+def test_page_heading_is_used_as_selected_song_title():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "documentTitle": "VP Sheets - Main Repository",
+            "sheetTitle": "Clair de Lune",
+            "selectedText": "q w e r t y u i o p",
+        }
+    )
+
+    assert candidates[0][0] == "Clair de Lune"
