@@ -73,10 +73,13 @@ jobs:
       - name: Upload PR verification build
         uses: actions/upload-artifact@v6
         with:
-          name: AstraKeys-vp-sheets-windows-x64
+          name: AstraKeys-full-lite-windows-x64
           path: |
-            dist/AstraKeys.exe
-            dist/AstraKeys.exe.sha256
-            dist/AstraKeys-build.json
+            dist/AstraKeys-full.exe
+            dist/AstraKeys-full.exe.sha256
+            dist/AstraKeys-full-build.json
+            dist/AstraKeys-lite.exe
+            dist/AstraKeys-lite.exe.sha256
+            dist/AstraKeys-lite-build.json
           if-no-files-found: error
           retention-days: 7
