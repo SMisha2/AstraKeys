@@ -103,7 +103,7 @@ except Exception:
 #                            CONSTANTS
 # ═══════════════════════════════════════════════════════════════════
 
-CURRENT_VERSION = "1.4.2"
+CURRENT_VERSION = "1.4.3"
 GITHUB_OWNER = "SMisha2"
 GITHUB_REPO = "AstraKeys"
 ASSET_NAME = "AstraKeys.exe"

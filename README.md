@@ -30,7 +30,7 @@
 
 <sub>
 <!-- ASTRAKEYS:VERSION:START -->
-<img src="https://img.shields.io/badge/version-v1.4.2-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.2">
+<img src="https://img.shields.io/badge/version-v1.4.3-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.4.3">
 <!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
@@ -71,11 +71,11 @@
 ## 🆕 What's new
 
 <!-- ASTRAKEYS:CHANGELOG:START -->
-<p><strong>Current version: <code>v1.4.2</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
+<p><strong>Current version: <code>v1.4.3</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
-### v1.4.2
+### v1.4.3
 
-- Release build for AstraKeys v1.4.2.
+- Release build for AstraKeys v1.4.3.
 <!-- ASTRAKEYS:CHANGELOG:END -->
 
 <br>
