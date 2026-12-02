@@ -281,3 +281,35 @@ def test_selected_page_heading_is_not_imported_as_playable_notes():
             "selectedText": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
         }
     ) == []
+
+def test_title_separates_first_note_glued_to_structured_artist():
+    from astrakeys_core.vp_sheets import normalize_vp_sheet_title
+
+    title = "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+    assert normalize_vp_sheet_title(title, artist="Tony Ann") == (
+        "Experience Flows in You - Tony Ann"
+    )
+
+
+def test_import_keeps_note_glued_to_artist_as_first_playable_note():
+    candidates = extract_vp_sheet_candidates(
+        {
+            "network": [
+                {
+                    "data": {
+                        "title": "⟨+9⟩ Experience Flows in You - **T**ony AnnX",
+                        "artist": "Tony Ann",
+                        "content": (
+                            "⟨+9⟩ Experience Flows in You - **T**ony AnnX"
+                            "*⟨+1⟩*6 [qwe] r t y u i o p"
+                        ),
+                    }
+                }
+            ]
+        }
+    )
+
+    assert candidates
+    name, notes = candidates[0]
+    assert name == "Experience Flows in You - Tony Ann"
+    assert notes == f"{TRANSPOSE_START}1{TRANSPOSE_END} X 6 [qwe] r t y u i o p"
