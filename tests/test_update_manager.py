@@ -169,8 +169,8 @@ def test_fetch_release_catalog_prefers_atom_and_never_uses_rate_limited_api(monk
       </entry>
     </feed>"""
     checksums = {
-        "AstraKeys-full.exe.sha256": "a" * 64 + "  AstraKeys-full.exe\\n",
-        "AstraKeys-lite.exe.sha256": "b" * 64 + "  AstraKeys-lite.exe\\n",
+        "AstraKeys-full.exe.sha256": "a" * 64 + "  AstraKeys-full.exe\n",
+        "AstraKeys-lite.exe.sha256": "b" * 64 + "  AstraKeys-lite.exe\n",
     }
     calls = []
 
@@ -224,7 +224,7 @@ def test_fetch_release_catalog_caches_the_verified_atom_result(monkeypatch):
             return FakeResponse(content=atom)
         filename = url.rsplit("/", 1)[-1]
         digest = "a" * 64 if "full" in filename else "b" * 64
-        return FakeResponse(text=f"{digest}  {filename[:-7]}\\n")
+        return FakeResponse(text=f"{digest}  {filename[:-7]}\n")
 
     monkeypatch.setattr(update_manager.requests, "get", fake_get)
     first = fetch_release_catalog()
