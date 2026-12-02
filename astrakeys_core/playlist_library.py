@@ -1,0 +1,274 @@
+"""Bulk playlist import and preloaded song-library helpers."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
+from typing import Callable, Iterable
+
+from .converter import ConversionOptions, convert_midi_file
+
+MIDI_EXTENSIONS = {".mid", ".midi", ".kar"}
+SUPPORTED_EXTENSIONS = MIDI_EXTENSIONS | {".txt", ".json", ".zip"}
+MAX_IMPORT_SONGS = 20_000
+MAX_IMPORT_ENTRY_BYTES = 16 * 1024 * 1024
+MAX_IMPORT_TOTAL_BYTES = 256 * 1024 * 1024
+
+
+def _decode_text(data: bytes) -> str:
+    return data.decode("utf-8-sig").strip()
+
+
+def _json_songs(data: bytes, fallback_name: str) -> list[tuple[str, str]]:
+    payload = json.loads(data.decode("utf-8-sig"))
+    if isinstance(payload, dict):
+        if "content" in payload or "song" in payload:
+            items = [payload]
+        else:
+            items = payload.get("songs", payload.get("playlist", []))
+    elif isinstance(payload, list):
+        items = payload
+    else:
+        raise ValueError("JSON playlist must be a list or an object containing songs.")
+
+    if not isinstance(items, list):
+        raise ValueError("JSON playlist songs must be a list.")
+
+    result: list[tuple[str, str]] = []
+    for index, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or f"{fallback_name} {index}").strip()
+        content = item.get("content") or item.get("song") or ""
+        if isinstance(content, str) and content.strip():
+            result.append((name or f"{fallback_name} {index}", content.strip()))
+    return result
+
+
+def _convert_midi_bytes(data: bytes, suffix: str, options: ConversionOptions) -> str:
+    with tempfile.NamedTemporaryFile(
+        prefix="astrakeys-import-",
+        suffix=suffix if suffix in MIDI_EXTENSIONS else ".mid",
+        delete=False,
+    ) as temporary:
+        temporary.write(data)
+        temporary_path = Path(temporary.name)
+
+    try:
+        return convert_midi_file(temporary_path, options).text
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def _songs_from_bytes(
+    name: str,
+    suffix: str,
+    data: bytes,
+    options: ConversionOptions,
+) -> list[tuple[str, str]]:
+    if suffix == ".txt":
+        content = _decode_text(data)
+        return [(name, content)] if content else []
+    if suffix == ".json":
+        return _json_songs(data, name)
+    if suffix in MIDI_EXTENSIONS:
+        content = _convert_midi_bytes(data, suffix, options)
+        return [(name, content)] if content.strip() else []
+    return []
+
+
+def load_playlist_sources(
+    sources: Iterable[str | Path],
+    *,
+    options: ConversionOptions | None = None,
+    progress: Callable[[int, int, str], None] | None = None,
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Load TXT/JSON/MIDI songs and ZIP collections without extracting archives.
+
+    MIDI and KAR tracks are converted with the standard AstraKeys converter
+    defaults. Archives are read in place and never extracted to disk.
+    """
+    conversion_options = options or ConversionOptions()
+    conversion_options.validate()
+    files: list[Path] = []
+    for source in sources:
+        path = Path(source)
+        if path.is_dir():
+            files.extend(
+                sorted(
+                    (item for item in path.rglob("*") if item.is_file()),
+                    key=lambda item: str(item).casefold(),
+                )
+            )
+        else:
+            files.append(path)
+
+    errors: list[str] = []
+    jobs: list[tuple[Path, str | None, str, str, int]] = []
+    archives: dict[Path, zipfile.ZipFile] = {}
+    total_bytes = 0
+
+    try:
+        for path in files:
+            suffix = path.suffix.casefold()
+            if suffix == ".zip":
+                try:
+                    archive = zipfile.ZipFile(path, "r")
+                except (OSError, zipfile.BadZipFile) as exc:
+                    errors.append(f"{path.name}: не удалось открыть ZIP ({exc})")
+                    continue
+
+                eligible = [
+                    info for info in archive.infolist()
+                    if not info.is_dir()
+                    and PurePosixPath(info.filename).suffix.casefold()
+                    in (MIDI_EXTENSIONS | {".txt", ".json"})
+                ]
+                archive_size = sum(info.file_size for info in eligible)
+                if archive_size > MAX_IMPORT_TOTAL_BYTES:
+                    errors.append(
+                        f"{path.name}: архив больше допустимого лимита "
+                        f"{MAX_IMPORT_TOTAL_BYTES // (1024 * 1024)} МБ."
+                    )
+                    archive.close()
+                    continue
+
+                archives[path] = archive
+                for info in eligible:
+                    member_suffix = PurePosixPath(info.filename).suffix.casefold()
+                    title = PurePosixPath(info.filename).stem.strip() or path.stem
+                    if info.file_size > MAX_IMPORT_ENTRY_BYTES:
+                        errors.append(
+                            f"{info.filename}: файл превышает лимит "
+                            f"{MAX_IMPORT_ENTRY_BYTES // (1024 * 1024)} МБ."
+                        )
+                        continue
+                    total_bytes += info.file_size
+                    jobs.append((path, info.filename, title, member_suffix, info.file_size))
+                continue
+
+            if suffix not in (MIDI_EXTENSIONS | {".txt", ".json"}):
+                errors.append(f"{path.name}: неподдерживаемый формат.")
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError as exc:
+                errors.append(f"{path.name}: {exc}")
+                continue
+            if size > MAX_IMPORT_ENTRY_BYTES:
+                errors.append(
+                    f"{path.name}: файл превышает лимит "
+                    f"{MAX_IMPORT_ENTRY_BYTES // (1024 * 1024)} МБ."
+                )
+                continue
+            total_bytes += size
+            jobs.append((path, None, path.stem.strip() or path.name, suffix, size))
+
+        if total_bytes > MAX_IMPORT_TOTAL_BYTES:
+            return [], errors + [
+                "Общий размер коллекции превышает допустимый лимит "
+                f"{MAX_IMPORT_TOTAL_BYTES // (1024 * 1024)} МБ."
+            ]
+        if len(jobs) > MAX_IMPORT_SONGS:
+            return [], errors + [
+                f"В коллекции больше {MAX_IMPORT_SONGS:,} файлов; разделите её на части."
+            ]
+
+        songs: list[tuple[str, str]] = []
+        total = len(jobs)
+        for index, (source_path, member, name, suffix, _size) in enumerate(jobs, start=1):
+            try:
+                if member is None:
+                    data = source_path.read_bytes()
+                else:
+                    data = archives[source_path].read(member)
+                songs.extend(
+                    _songs_from_bytes(name, suffix, data, conversion_options)
+                )
+                if len(songs) > MAX_IMPORT_SONGS:
+                    raise ValueError(
+                        f"Результат содержит больше {MAX_IMPORT_SONGS:,} песен."
+                    )
+            except Exception as exc:  # noqa: BLE001 - report per-file failures, continue the import
+                errors.append(f"{name}: {exc}")
+            if progress is not None:
+                progress(index, total, name)
+
+        return songs, errors
+    finally:
+        for archive in archives.values():
+            archive.close()
+
+
+def load_bundled_playlist(path: str | Path) -> tuple[list[tuple[str, str]], str]:
+    """Read the compressed release catalogue and return its SHA-256 digest."""
+    catalogue_path = Path(path)
+    compressed = catalogue_path.read_bytes()
+    with gzip.open(catalogue_path, "rt", encoding="utf-8") as stream:
+        payload = json.load(stream)
+
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise ValueError("Unsupported bundled playlist catalogue format.")
+    items = payload.get("songs")
+    if not isinstance(items, list):
+        raise ValueError("Bundled playlist catalogue does not contain a songs list.")
+
+    songs: list[tuple[str, str]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "Song").strip()
+        content = item.get("content")
+        if isinstance(content, str) and content.strip():
+            songs.append((name or "Song", content.strip()))
+    return songs, hashlib.sha256(compressed).hexdigest()
+
+
+def song_fingerprint(content: str) -> str:
+    """Stable identity for a song's converted note sequence."""
+    normalized = content.strip().replace("\r\n", "\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def merge_bundled_songs(
+    existing: Iterable[tuple[str, str]],
+    bundled: Iterable[tuple[str, str]],
+    imported_fingerprints: Iterable[str] = (),
+) -> tuple[list[tuple[str, str]], set[str], int]:
+    """Merge newly bundled songs without replacing or resurrecting user songs."""
+    merged = list(existing)
+    imported = set(imported_fingerprints)
+    existing_content = {content.strip() for _name, content in merged if content.strip()}
+    existing_names = {name.casefold() for name, _content in merged}
+    added = 0
+
+    for raw_name, raw_content in bundled:
+        name = raw_name.strip() or "Song"
+        content = raw_content.strip()
+        if not content:
+            continue
+
+        fingerprint = song_fingerprint(content)
+        if fingerprint in imported:
+            continue
+        imported.add(fingerprint)
+
+        if content in existing_content:
+            continue
+
+        unique_name = name
+        suffix = 2
+        while unique_name.casefold() in existing_names:
+            unique_name = f"{name} ({suffix})"
+            suffix += 1
+
+        merged.append((unique_name, content))
+        existing_names.add(unique_name.casefold())
+        existing_content.add(content)
+        added += 1
+
+    return merged, imported, added
