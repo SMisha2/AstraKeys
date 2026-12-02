@@ -96,6 +96,7 @@ from astrakeys_core.shared_catalog import (
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
+    MAX_UPDATE_ASSET_BYTES,
     parse_checksum_file,
     parse_release_catalog,
     select_release,
@@ -1375,51 +1376,103 @@ def download_asset_to_file(
     max_retries=3,
     pause_event=None,
     cancel_event=None,
+    expected_size=None,
 ):
+    """Download one release asset with strict byte limits and cleanup."""
+    try:
+        expected_size = int(expected_size) if expected_size is not None else None
+    except (TypeError, ValueError):
+        return False, "Invalid expected update size."
+    if expected_size is not None and not 0 < expected_size <= MAX_UPDATE_ASSET_BYTES:
+        return False, "Update size is outside the allowed limit."
+
+    byte_limit = expected_size or MAX_UPDATE_ASSET_BYTES
+
+    def remove_partial():
+        try:
+            os.remove(dest)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.warning("Could not remove partial update file: %s", dest)
+
     for attempt in range(max_retries):
         try:
             if not _wait_for_update_resume(pause_event, cancel_event):
+                remove_partial()
                 return False, "__cancelled__"
-            with requests.get(url, stream=True, timeout=30) as r:
-                r.raise_for_status()
-                total = r.headers.get("content-length")
-                total = int(total) if total else None
+            with requests.get(url, stream=True, timeout=30) as response:
+                response.raise_for_status()
+                raw_length = response.headers.get("content-length")
+                try:
+                    declared_size = int(raw_length) if raw_length else None
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError("The update server returned an invalid Content-Length.") from exc
+
+                if declared_size is not None and declared_size < 0:
+                    raise RuntimeError("The update server returned an invalid Content-Length.")
+                if expected_size is not None and declared_size is not None:
+                    if declared_size != expected_size:
+                        raise RuntimeError(
+                            f"Update size mismatch: server declared {declared_size} "
+                            f"bytes, release metadata declares {expected_size}."
+                        )
+                total = expected_size or declared_size
                 written = 0
-                with open(dest, "wb") as f:
-                    for chunk in r.iter_content(chunk_size):
+                cancelled = False
+                with open(dest, "wb") as target:
+                    for chunk in response.iter_content(chunk_size):
                         if not _wait_for_update_resume(pause_event, cancel_event):
-                            return False, "__cancelled__"
-                        if chunk:
-                            f.write(chunk)
-                            written += len(chunk)
-                            if progress_callback and total:
-                                progress_callback(int(written * 100 // total))
-                if cancel_event is not None and cancel_event.is_set():
+                            cancelled = True
+                            break
+                        if not chunk:
+                            continue
+                        written += len(chunk)
+                        if written > byte_limit:
+                            raise RuntimeError("The downloaded update exceeds its allowed size.")
+                        target.write(chunk)
+                        if progress_callback and total:
+                            progress_callback(min(100, int(written * 100 // total)))
+
+                if cancelled or (
+                    cancel_event is not None and cancel_event.is_set()
+                ):
+                    remove_partial()
                     return False, "__cancelled__"
-                if total is None or os.path.getsize(dest) == total:
+
+                if expected_size is not None and written != expected_size:
+                    size_error = (
+                        f"Downloaded {written} bytes, expected {expected_size}."
+                    )
+                elif declared_size is not None and written != declared_size:
+                    size_error = (
+                        f"Downloaded {written} bytes, server declared {declared_size}."
+                    )
+                else:
+                    size_error = None
+
+                if size_error is None:
                     if progress_callback:
                         progress_callback(100)
                     return True, None
+
                 if attempt < max_retries - 1:
+                    remove_partial()
                     time.sleep(1)
-                    try:
-                        os.remove(dest)
-                    except Exception:
-                        pass
                     continue
-                return False, "Size mismatch"
-        except Exception as e:
+                remove_partial()
+                return False, size_error
+        except Exception as exc:
             if cancel_event is not None and cancel_event.is_set():
+                remove_partial()
                 return False, "__cancelled__"
             if attempt < max_retries - 1:
+                remove_partial()
                 time.sleep(2)
-                try:
-                    if os.path.exists(dest):
-                        os.remove(dest)
-                except Exception:
-                    pass
             else:
-                return False, str(e)
+                remove_partial()
+                return False, str(exc)
+    remove_partial()
     return False, "Retries exceeded"
 
 
@@ -5035,6 +5088,7 @@ class _UpdateDownloadWorker(QtCore.QObject):
                 progress_callback=report_progress,
                 pause_event=self.pause_event,
                 cancel_event=self.cancel_event,
+                expected_size=variant.get("size"),
             )
             if not ok:
                 raise RuntimeError(error or "Could not download the update.")
