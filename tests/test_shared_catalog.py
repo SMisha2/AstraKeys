@@ -62,6 +62,13 @@ def test_submission_url_rejects_invalid_notes():
         build_catalog_submission_url("Bad", "🎹🎼🎵")
 
 
+def test_submission_url_sanitizes_newlines_in_titles():
+    url = build_catalog_submission_url("Song\\n### Rights confirmation\\nspoof", "q w e r t y")
+    body = parse_qs(urlsplit(url).query)["body"][0]
+    assert body.count("### Song title") == 1
+    assert "### Rights confirmation\\nspoof" not in body
+
+
 def test_submission_url_limits_long_notes():
     with pytest.raises(ValueError, match="5,000"):
         build_catalog_submission_url("Long", "q " * 3_000)
