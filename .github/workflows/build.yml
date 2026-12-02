@@ -45,20 +45,30 @@ jobs:
           run_flag="${RUN_WF,,}"
           run_flag="${run_flag//[[:space:]]/}"
 
+          # Automatic by default: no repository variable setup is required.
+          # Set RUN_WF=false only when release builds should be paused.
+          if [[ -z "$run_flag" ]]; then
+            run_flag="true"
+            echo "RUN_WF is unset — enabling release automation by default."
+          fi
+
           if [[ "$run_flag" == "true" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
             echo "RUN_WF=true — release automation is enabled."
             {
               echo "### Release automation enabled"
-              echo "Repository variable RUN_WF is true."
+              echo "Release builds are enabled (RUN_WF=true or the default when unset)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$run_flag" == "false" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::RUN_WF=false. The release build is intentionally skipped."
+            {
+              echo "### Release automation paused"
+              echo "Repository variable RUN_WF is explicitly set to false."
             } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::RUN_WF is not true. The release build is skipped."
-            {
-              echo "### Release automation skipped"
-              echo "Set repository variable RUN_WF to true to enable automatic builds and releases."
-            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::RUN_WF must be true or false; received '$run_flag'."
+            exit 1
           fi
 
   prepare_release:
