@@ -167,7 +167,7 @@ def test_delayed_note_without_pedal_release_has_no_key_up_deadline():
 
 def test_white_key_neighbors_follow_staggered_rows_without_wrapping_edges():
     assert set(white_key_neighbors("q")) == {"1", "2", "w", "a"}
-    assert set(white_key_neighbors("0")) == {"9", "p"}
+    assert set(white_key_neighbors("0")) == {"9", "o", "p"}
     assert "0" not in white_key_neighbors("q")
     assert "q" not in white_key_neighbors("0")
     assert "m" not in white_key_neighbors("1")
