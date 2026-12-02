@@ -6990,6 +6990,9 @@ class BotGUI(QtWidgets.QWidget):
                 if item:
                     item.setText(new_name.strip())
                     item.setData(QtCore.Qt.ItemDataRole.UserRole, content)
+                if row < len(self._local_playlist_search_names):
+                    self._local_playlist_search_names[row] = new_name.strip().casefold()
+                self._apply_local_playlist_filter()
 
     def _save_playlist_silent(self):
         try:
@@ -7319,6 +7322,53 @@ class BotGUI(QtWidgets.QWidget):
     def load_playlist_dialog(self):
         self.load_playlist(); self.refresh_list()
 
+    def _queue_local_playlist_filter(self, *_args):
+        self._local_playlist_search_timer.start()
+
+    def _apply_local_playlist_filter(self):
+        if not hasattr(self, "song_list") or not hasattr(self, "local_search_input"):
+            return
+
+        visible_rows = filter_playlist_indices(
+            self._local_playlist_search_names,
+            self.local_search_input.text(),
+        )
+        was_updates_enabled = self.song_list.updatesEnabled()
+        was_signals_blocked = self.song_list.blockSignals(True)
+        self.song_list.setUpdatesEnabled(False)
+        try:
+            for row in range(self.song_list.count()):
+                item = self.song_list.item(row)
+                if item is not None:
+                    item.setHidden(row not in visible_rows)
+
+            query_active = bool(self.local_search_input.text().strip())
+            self.song_list.setDragDropMode(
+                QtWidgets.QAbstractItemView.DragDropMode.NoDragDrop
+                if query_active
+                else QtWidgets.QAbstractItemView.DragDropMode.InternalMove
+            )
+
+            if query_active:
+                current_item = self.song_list.currentItem()
+                if current_item is not None and current_item.isHidden():
+                    self.song_list.setCurrentRow(-1)
+            elif 0 <= self.bot.song_index < self.song_list.count():
+                self.song_list.setCurrentRow(self.bot.song_index)
+
+            self.local_playlist_count.setText(
+                tr(
+                    "playlist.local_count",
+                    shown=len(visible_rows),
+                    total=len(self._local_playlist_search_names),
+                )
+            )
+        finally:
+            self.song_list.blockSignals(was_signals_blocked)
+            self.song_list.setUpdatesEnabled(was_updates_enabled)
+            if was_updates_enabled:
+                self.song_list.update()
+
     def refresh_list(self):
         was_updates_enabled = self.song_list.updatesEnabled()
         was_signals_blocked = self.song_list.blockSignals(True)
@@ -7326,6 +7376,9 @@ class BotGUI(QtWidgets.QWidget):
         try:
             self.song_list.clear()
             names = [str(name) for name, _content in self.bot.playlist]
+            self._local_playlist_search_names = [
+                name.casefold() for name in names
+            ]
             self.song_list.addItems(names)
             for row, (_name, content) in enumerate(self.bot.playlist):
                 self.song_list.item(row).setData(
@@ -7338,6 +7391,7 @@ class BotGUI(QtWidgets.QWidget):
             self.song_list.setUpdatesEnabled(was_updates_enabled)
             if was_updates_enabled:
                 self.song_list.update()
+        self._apply_local_playlist_filter()
 
     def _on_song_selected(self, row):
         if row < 0 or row >= len(self.bot.playlist):
@@ -7364,25 +7418,52 @@ class BotGUI(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, self._rebuild_playlist_from_list)
 
     def _rebuild_playlist_from_list(self):
-        self.song_list.blockSignals(True)
-        new_playlist = []
-        for i in range(self.song_list.count()):
-            item = self.song_list.item(i)
-            content = item.data(QtCore.Qt.ItemDataRole.UserRole) or ""
-            new_playlist.append((item.text(), content))
-        current_name = self.bot.song_name
-        self.bot.playlist = new_playlist
-        self.bot.song_index = 0
-        for i, (name, _) in enumerate(self.bot.playlist):
-            if name == current_name:
-                self.bot.song_index = i
-                break
-        if self.bot.playlist:
-            self.bot.song_name, self.bot.song = self.bot.playlist[self.bot.song_index]
-        else:
-            self.bot.song_name = ""; self.bot.song = ""
-        self.song_list.setCurrentRow(self.bot.song_index)
-        self.song_list.blockSignals(False)
+        was_updates_enabled = self.song_list.updatesEnabled()
+        was_signals_blocked = self.song_list.blockSignals(True)
+        self.song_list.setUpdatesEnabled(False)
+        old_index = self.bot.song_index
+        current_song = (self.bot.song_name, self.bot.song)
+        try:
+            new_playlist = []
+            for row in range(self.song_list.count()):
+                item = self.song_list.item(row)
+                content = item.data(QtCore.Qt.ItemDataRole.UserRole) or ""
+                new_playlist.append((item.text(), content))
+
+            matching_rows = [
+                row for row, song in enumerate(new_playlist)
+                if song == current_song
+            ]
+            if matching_rows:
+                selected_index = min(
+                    matching_rows,
+                    key=lambda row: abs(row - old_index),
+                )
+            else:
+                selected_index = min(old_index, max(0, len(new_playlist) - 1))
+
+            self.bot.playlist = new_playlist
+            self.bot.song_index = selected_index
+            if new_playlist:
+                self.bot.song_name, self.bot.song = new_playlist[selected_index]
+            else:
+                self.bot.song_index = 0
+                self.bot.song_name = ""
+                self.bot.song = ""
+
+            self._local_playlist_search_names = [
+                name.casefold() for name, _content in new_playlist
+            ]
+            if new_playlist:
+                self.song_list.setCurrentRow(selected_index)
+        finally:
+            self.song_list.blockSignals(was_signals_blocked)
+            self.song_list.setUpdatesEnabled(was_updates_enabled)
+            if was_updates_enabled:
+                self.song_list.update()
+
+        self._save_playlist_silent()
+        self._apply_local_playlist_filter()
 
     def refresh(self):
         song_is_timed = bool(self.bot.song) and self.bot.song.startswith(TIMED_MARKER)
