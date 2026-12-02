@@ -262,6 +262,24 @@ def _normalize_notes(
     return notes, ratio
 
 
+def normalize_vp_sheet_notes(
+    value: str,
+    *,
+    title: str = "",
+    artist: str = "",
+    transpose: int | None = None,
+) -> str:
+    """Normalize clipboard/imported VP Sheets notation and preserve transpose."""
+    notes, _ratio = _normalize_notes(
+        value,
+        title=title,
+        artist=artist,
+        transpose=transpose,
+    )
+    return notes
+
+
+
 def _walk_payload(
     value: Any,
     *,
