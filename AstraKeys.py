@@ -7021,12 +7021,13 @@ class BotGUI(QtWidgets.QWidget):
         row = self.song_list.currentRow()
         if 0 <= row < len(self.bot.playlist):
             name, content = self.bot.playlist[row]
+            name = str(name or "Song")
             new_name, ok = QtWidgets.QInputDialog.getText(
                 self, tr('recordings.rename'), tr('songs.new_name'), text=name
             )
             if ok and new_name.strip():
                 existing_names = {
-                    existing_name.casefold()
+                    str(existing_name or "").casefold()
                     for index, (existing_name, _song) in enumerate(self.bot.playlist)
                     if index != row
                 }
@@ -7219,7 +7220,7 @@ class BotGUI(QtWidgets.QWidget):
 
         base_name = str(raw_name).strip() or f"Song {len(self.bot.playlist) + 1}"
         existing_names = {
-            name.casefold() for name, _song in self.bot.playlist
+            str(name or "").casefold() for name, _song in self.bot.playlist
         }
         name = allocate_unique_song_name(base_name, existing_names)
 
@@ -7348,7 +7349,7 @@ class BotGUI(QtWidgets.QWidget):
                 with open(PLAYLIST_FILE, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 self.bot.playlist = [
-                    (d.get('name', 'Song'),
+                    (str(d.get('name') or 'Song').strip() or 'Song',
                         self.bot.sanitize_song(d.get('content') or d.get('song', '')))
                     for d in data
                     if isinstance(d, dict)
