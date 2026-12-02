@@ -6765,7 +6765,12 @@ class BotGUI(QtWidgets.QWidget):
         elif not self.bot.is_recording and self._last_recording:
             self._stop_record_pulse()
         self._last_recording = self.bot.is_recording
-        if self.bot.is_playback:
+        if BUILD_FLAVOR == "lite":
+            self.rec_btn.hide()
+            self.playback_btn.hide()
+            self.stop_btn.hide()
+            self.pause_btn.hide()
+        elif self.bot.is_playback:
             self.playback_btn.hide(); self.stop_btn.show(); self.pause_btn.show()
         else:
             self.playback_btn.show(); self.stop_btn.hide(); self.pause_btn.hide()
