@@ -5302,7 +5302,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         # VP Sheets is a normal web app; strip QtWebEngine's token so strict
         # edge/CDN rules do not mistake the embedded browser for an old client.
         user_agent = re.sub(
-            r"\\s+QtWebEngine/\\S+", "",
+            r"\s+QtWebEngine/\S+", "",
             self.profile.httpUserAgent(),
             flags=re.IGNORECASE,
         )
