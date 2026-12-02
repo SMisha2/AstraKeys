@@ -291,7 +291,7 @@ def test_exact_timing_mode_closes_overlapping_repeated_pitch_before_repress():
 
 
 def test_exact_mode_skips_quantization_phase_search(monkeypatch):
-    import astrakeys_core.converter as converter
+    from astrakeys_core import converter
 
     def unexpected_quantize(*_args, **_kwargs):
         raise AssertionError("exact timing must not run grid quantization")

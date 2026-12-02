@@ -233,7 +233,8 @@ def _download_bytedance_checkpoint(log: Callable[[str], None]) -> None:
 
         if total != BD_EXPECTED_BYTES:
             raise RuntimeError(
-                f"Размер скачанной модели неверный ({total} вместо "
+                f"Загруженное количество байтов не совпадает с Content-Length "
+                f"или ожидаемым размером ({total} вместо "
                 f"{BD_EXPECTED_BYTES} байт)."
             )
         actual_digest = digest.hexdigest()
