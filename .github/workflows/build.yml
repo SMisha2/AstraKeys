@@ -11,7 +11,7 @@ on:
       - "**.ps1"
       - "**.bat"
       - "requirements*.txt"
-      - "assets/**"
+      - "assets/**"\n      - "!assets/shared_catalog/**"
   workflow_dispatch:
     inputs:
       version:
