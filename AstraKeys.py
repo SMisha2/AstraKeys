@@ -2575,6 +2575,11 @@ class RobloxPianoBot(QtCore.QObject):
         self.bpm = 120
         self.speed = 1.0
         self.hotkeys = load_hotkeys()
+        if BUILD_FLAVOR == "lite":
+            # Recording is intentionally not part of Lite; do not activate it
+            # through legacy hotkeys that may remain in the user's settings.
+            self.hotkeys.pop("record", None)
+            self.hotkeys.pop("last_rec", None)
         self.song_profiles = load_profiles()
         self.play_history = load_history()
         self._play_start_time = None
