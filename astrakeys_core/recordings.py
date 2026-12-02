@@ -75,7 +75,7 @@ def write_recordings_archive(file_path, index_path, recordings_dir):
 
     for entry in index_data:
         if not isinstance(entry, dict):
-            raise ValueError("The recordings index contains an invalid entry.")
+            raise TypeError("The recordings index contains an invalid entry.")
         json_name = _safe_archive_filename(entry.get("json_file"), ".json")
         if json_name.casefold() in used_names:
             raise ValueError("The recordings index contains duplicate filenames.")
