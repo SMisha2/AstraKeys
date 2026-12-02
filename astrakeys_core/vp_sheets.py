@@ -98,6 +98,14 @@ def _safe_transpose(value: object) -> int | None:
     return max(-24, min(24, parsed))
 
 
+
+def _find_title(payload: dict[str, Any], fallback: str) -> str:
+    for key, value in payload.items():
+        if _key(key) in _TITLE_KEYS and isinstance(value, str) and value.strip():
+            return value.strip()[:160]
+    return fallback
+
+
 def _find_artist(payload: dict[str, Any]) -> str:
     for key, value in payload.items():
         if _key(key) not in {
