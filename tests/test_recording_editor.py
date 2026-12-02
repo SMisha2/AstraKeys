@@ -28,7 +28,12 @@ def test_pair_recording_events_matches_press_and_release():
         {"time": 0.3, "key": "we", "action": "press"},
         {"time": 0.6, "key": "we", "action": "release"},
     ])
-    assert pair_recording_events(events) == {0: 1, 2: 3}
+    assert pair_recording_events(events) == {
+        0: 1,
+        1: 0,
+        2: 3,
+        3: 2,
+    }
 
 
 def test_finalize_closes_repeated_press_before_recording_the_next_one():
