@@ -7235,6 +7235,8 @@ class BotGUI(QtWidgets.QWidget):
             )
             return False
 
+        self.local_search_input.clear()
+        self._local_playlist_search_timer.stop()
         self.refresh_list()
         self.playlist_tabs.setCurrentIndex(0)
         # Importing a sheet should select it immediately so Play always targets
