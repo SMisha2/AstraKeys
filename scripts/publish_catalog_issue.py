@@ -24,14 +24,14 @@ MAX_NOTE_CHARS = 250_000
 
 def _section(body: str, heading: str) -> str:
     pattern = re.compile(
-        rf"(?ms)^### {re.escape(heading)}\s*\n(.*?)(?=^### |\Z)"
+        rf"(?ms)^### {re.escape(heading)}[ \t]*\r?\n(.*?)(?=^### |\Z)"
     )
     match = pattern.search(body)
     return match.group(1).strip() if match else ""
 
 
 def _notes_from_section(section: str) -> str:
-    fenced = re.fullmatch(r"```(?:text)?\s*\n(.*?)\n```", section, re.DOTALL)
+    fenced = re.fullmatch(r"```(?:text)?[ \t]*\r?\n(.*?)\r?\n```", section, re.DOTALL)
     return (fenced.group(1) if fenced else section).strip()
 
 
