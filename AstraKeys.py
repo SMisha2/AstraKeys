@@ -79,6 +79,7 @@ from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
 from astrakeys_core.playlist_library import (
     allocate_unique_song_name,
+    filter_playlist_indices,
     load_bundled_playlist,
     load_playlist_sources,
 )
@@ -670,6 +671,8 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свой цвет',
         'playlist.section': 'ЛОКАЛЬНЫЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальный',
+        'playlist.local_search_placeholder': 'Поиск по названию песни…',
+        'playlist.local_count': 'Показано: {shown} из {total}',
         'playlist.action_add': 'Добавить', 'playlist.action_remove': 'Удалить',
         'playlist.action_rename': 'Имя', 'playlist.action_save': 'Экспорт',
         'playlist.action_load': 'Открыть', 'playlist.action_bulk': 'Импорт',
@@ -865,6 +868,8 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Custom color',
         'playlist.section': 'LOCAL PLAYLIST',
         'playlist.local_tab': 'Local',
+        'playlist.local_search_placeholder': 'Search song titles…',
+        'playlist.local_count': 'Showing {shown} of {total}',
         'playlist.action_add': 'Add', 'playlist.action_remove': 'Remove',
         'playlist.action_rename': 'Rename', 'playlist.action_save': 'Export',
         'playlist.action_load': 'Open', 'playlist.action_bulk': 'Import',
@@ -1061,6 +1066,8 @@ LANGUAGES = {
         'titlebar.custom_theme': 'Свій колір',
         'playlist.section': 'ЛОКАЛЬНИЙ ПЛЕЙЛИСТ',
         'playlist.local_tab': 'Локальний',
+        'playlist.local_search_placeholder': 'Пошук за назвою пісні…',
+        'playlist.local_count': 'Показано: {shown} з {total}',
         'playlist.action_add': 'Додати', 'playlist.action_remove': 'Видалити',
         'playlist.action_rename': 'Назва', 'playlist.action_save': 'Експорт',
         'playlist.action_load': 'Відкрити', 'playlist.action_bulk': 'Імпорт',
@@ -5708,6 +5715,13 @@ class BotGUI(QtWidgets.QWidget):
         self._update_dialog = None
         self._update_pause_event = None
         self._update_cancel_event = None
+        self._local_playlist_search_names = []
+        self._local_playlist_search_timer = QtCore.QTimer(self)
+        self._local_playlist_search_timer.setSingleShot(True)
+        self._local_playlist_search_timer.setInterval(120)
+        self._local_playlist_search_timer.timeout.connect(
+            self._apply_local_playlist_filter
+        )
 
         self._update_requested.connect(self.on_state_changed, QtCore.Qt.ConnectionType.QueuedConnection)
         self.bot.set_gui_update_callback(self._update_requested.emit)
@@ -5926,6 +5940,23 @@ class BotGUI(QtWidgets.QWidget):
         local_layout.setContentsMargins(8, 8, 8, 8)
         local_layout.setSpacing(8)
         self.playlist_section_label = self._lbl('playlist.section', local_layout, obj_name='section_label')
+        self.local_search_input = QtWidgets.QLineEdit()
+        self.local_search_input.setPlaceholderText(
+            tr('playlist.local_search_placeholder')
+        )
+        self.local_search_input.setClearButtonEnabled(True)
+        self._i18n_widgets.setdefault(
+            'playlist.local_search_placeholder', []
+        ).append(('placeholder', self.local_search_input))
+        self.local_search_input.textChanged.connect(
+            self._queue_local_playlist_filter
+        )
+        local_layout.addWidget(self.local_search_input)
+
+        self.local_playlist_count = QtWidgets.QLabel()
+        self.local_playlist_count.setObjectName("status_normal")
+        local_layout.addWidget(self.local_playlist_count)
+
         self.song_list = QtWidgets.QListWidget()
         self.song_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
         self.song_list.model().rowsMoved.connect(self.handle_rows_moved)
