@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -51,8 +52,9 @@ def test_submission_url_prefills_issue_and_rights_confirmation():
     url = build_catalog_submission_url("My Song", "q w e r t y")
     assert url.startswith("https://github.com/SMisha2/AstraKeys/issues/new?")
     assert "AstraKeys" in url
-    assert "Rights" in url
-    assert RIGHTS_CONFIRMATION in url
+    query = parse_qs(urlsplit(url).query)
+    assert "Rights" in query["body"][0]
+    assert RIGHTS_CONFIRMATION in query["body"][0]
 
 
 def test_submission_url_rejects_invalid_notes():
