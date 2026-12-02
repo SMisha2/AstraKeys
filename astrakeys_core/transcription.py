@@ -329,4 +329,8 @@ def transcribe_audio(
         if not midi_path.is_file():
             raise RuntimeError("Нейросеть не создала MIDI-файл.")
         report("Преобразую результат распознавания в ноты…")
-        return read_midi(midi_path, include_drums=True)
+        return read_midi(
+            midi_path,
+            include_drums=True,
+            respect_sustain=True,
+        )

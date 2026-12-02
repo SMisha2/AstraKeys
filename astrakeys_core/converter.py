@@ -59,11 +59,16 @@ def fold_pitch(pitch: int) -> int:
     return pitch
 
 
-def read_midi(path: str | Path, include_drums: bool = False) -> list[tuple[float, float, int, int]]:
-    """Read note-on/note-off pairs as (start, end, pitch, velocity).
+def read_midi(
+    path: str | Path,
+    include_drums: bool = False,
+    respect_sustain: bool = False,
+) -> list[tuple[float, float, int, int]]:
+    """Read MIDI note pairs and optionally extend notes with sustain pedal CC64.
 
     mido's merged iterator converts tick deltas to seconds and applies tempo
     changes across tracks. Repeated notes of the same pitch are paired FIFO.
+    Sustain is opt-in to preserve the historical note-off behavior by default.
     """
     midi_path = Path(path)
     try:
@@ -75,6 +80,8 @@ def read_midi(path: str | Path, include_drums: bool = False) -> list[tuple[float
         raise ValueError("MIDI type 2 contains independent patterns and is not supported.")
 
     active: dict[tuple[int, int], deque[tuple[float, int]]] = defaultdict(deque)
+    pedal_down: dict[int, bool] = defaultdict(bool)
+    sustained: dict[int, list[tuple[float, int, int]]] = defaultdict(list)
     notes: list[tuple[float, float, int, int]] = []
     current_time = 0.0
     end_time = 0.0
@@ -88,7 +95,21 @@ def read_midi(path: str | Path, include_drums: bool = False) -> list[tuple[float
             if message.channel == 9 and not include_drums:
                 continue
 
-            if message.type == "note_on" and message.velocity > 0:
+            if (
+                respect_sustain
+                and message.type == "control_change"
+                and message.control == 64
+            ):
+                channel = message.channel
+                was_down = pedal_down[channel]
+                is_down = message.value >= 64
+                pedal_down[channel] = is_down
+                if was_down and not is_down:
+                    for start, pitch, velocity in sustained.pop(channel, []):
+                        notes.append(
+                            (start, max(start, current_time), pitch, velocity)
+                        )
+            elif message.type == "note_on" and message.velocity > 0:
                 active[(message.channel, message.note)].append(
                     (current_time, int(message.velocity))
                 )
@@ -98,13 +119,26 @@ def read_midi(path: str | Path, include_drums: bool = False) -> list[tuple[float
                 queue = active.get((message.channel, message.note))
                 if queue:
                     start, velocity = queue.popleft()
-                    notes.append((start, max(start, current_time), message.note, velocity))
+                    if respect_sustain and pedal_down[message.channel]:
+                        sustained[message.channel].append(
+                            (start, message.note, velocity)
+                        )
+                    else:
+                        notes.append(
+                            (start, max(start, current_time), message.note, velocity)
+                        )
     except (IndexError, TypeError, ValueError) as exc:
         raise ValueError(f"Повреждён MIDI-файл: {exc}") from exc
 
     for (_, pitch), queue in active.items():
         while queue:
             start, velocity = queue.popleft()
+            notes.append((start, max(end_time, start), pitch, velocity))
+
+    # If a file ends with sustain held, close sustained notes at the final
+    # event time instead of leaving them open indefinitely.
+    for pending in sustained.values():
+        for start, pitch, velocity in pending:
             notes.append((start, max(end_time, start), pitch, velocity))
 
     notes.sort(key=lambda item: (item[0], item[2], item[1]))
@@ -263,6 +297,7 @@ class ConversionOptions:
     min_velocity: int = 0
     min_duration_ms: float = 0.0
     include_drums: bool = False
+    respect_sustain: bool = False
 
     def validate(self) -> None:
         finite_values = (
@@ -484,5 +519,9 @@ def convert_midi_file(
 ) -> ConversionResult:
     """Read and convert a MIDI/KAR file."""
     options = options or ConversionOptions()
-    notes = read_midi(path, include_drums=options.include_drums)
+    notes = read_midi(
+        path,
+        include_drums=options.include_drums,
+        respect_sustain=options.respect_sustain,
+    )
     return convert_notes(notes, options)

@@ -215,6 +215,14 @@ class ConverterDialog(QtWidgets.QDialog):
         self.drums_check = QtWidgets.QCheckBox("Включать ударные (канал 10)")
         settings_layout.addRow("", self.drums_check)
 
+        self.sustain_check = QtWidgets.QCheckBox(
+            "Учитывать MIDI-педаль sustain (CC64)"
+        )
+        self.sustain_check.setToolTip(
+            "Продлевает MIDI-ноты после note_off, пока педаль удерживается"
+        )
+        settings_layout.addRow("", self.sustain_check)
+
         audio_group = QtWidgets.QGroupBox("Распознавание аудио / видео")
         audio_layout = QtWidgets.QFormLayout(audio_group)
         self.backend_combo = QtWidgets.QComboBox()
@@ -313,6 +321,7 @@ class ConverterDialog(QtWidgets.QDialog):
             "min_vel": 0,
             "min_dur_ms": 0,
             "include_drums": False,
+            "respect_sustain": False,
             "backend": "auto",
             "device": "auto",
         }
@@ -327,6 +336,7 @@ class ConverterDialog(QtWidgets.QDialog):
         self.min_duration_spin.setValue(int(defaults["min_dur_ms"]))
         self.rests_check.setChecked(bool(defaults["rests"]))
         self.drums_check.setChecked(bool(defaults["include_drums"]))
+        self.sustain_check.setChecked(bool(defaults["respect_sustain"]))
 
         self._set_combo_data(self.timing_combo, defaults["timing_mode"])
         self._set_combo_data(self.range_combo, defaults["range_mode"])
@@ -391,6 +401,7 @@ class ConverterDialog(QtWidgets.QDialog):
             min_velocity=int(self.min_velocity_spin.value()),
             min_duration_ms=float(self.min_duration_spin.value()),
             include_drums=self.drums_check.isChecked(),
+            respect_sustain=self.sustain_check.isChecked(),
         )
 
     def _save_preferences(self) -> None:
@@ -406,6 +417,7 @@ class ConverterDialog(QtWidgets.QDialog):
             "min_vel": self.min_velocity_spin.value(),
             "min_dur_ms": self.min_duration_spin.value(),
             "include_drums": self.drums_check.isChecked(),
+            "respect_sustain": self.sustain_check.isChecked(),
             "backend": self.backend_combo.currentData(),
             "device": self.device_combo.currentData(),
         }
