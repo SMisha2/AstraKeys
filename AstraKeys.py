@@ -3843,25 +3843,29 @@ class RobloxPianoBot(QtCore.QObject):
                 self.playback_pause_time = time.perf_counter()
             chord_str, action = ev['key'], ev['action']
             if action == 'press':
-                if ev.get('ctrl') and self.keyboard:
-                    try:
-                        self.keyboard.press(Key.ctrl_l)
-                    except Exception:
-                        pass
-                for k in chord_str:
-                    self.press_key(k)
+                ctrl_event = bool(ev.get('ctrl'))
+                if ctrl_event:
+                    if self.keyboard:
+                        try:
+                            self.keyboard.press(Key.ctrl_l)
+                            self._ctrl_active = True
+                        except Exception as exc:
+                            self._ctrl_active = False
+                            logger.error("Playback Ctrl press error: %s", exc)
+                    else:
+                        self._ctrl_active = True
+
+                try:
+                    for k in chord_str:
+                        self.press_key(k)
+                finally:
+                    # Match the live text player: Ctrl modifies the key-down
+                    # event only and must not affect later notes in the timeline.
+                    if ctrl_event:
+                        self._release_ctrl()
             elif action == 'release':
                 for k in chord_str:
                     self.release_key(k)
-                if ev.get('ctrl') and self.keyboard:
-                    try:
-                        self.keyboard.release(Key.ctrl_l)
-                    except Exception:
-                        pass
-                    try:
-                        self.keyboard.release(Key.ctrl)
-                    except Exception:
-                        pass
         self.release_all()
         self.is_playback = False
         self.playback_limit = 0
