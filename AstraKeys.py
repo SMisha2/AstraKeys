@@ -897,7 +897,7 @@ LANGUAGES = {
         'playlist.rename_tooltip': 'Rename',
         'playlist.save_tooltip': 'Save', 'playlist.load_tooltip': 'Load',
         'playlist.bulk_import_tooltip': 'Bulk import songs',
-        'playlist.manage_recordings': 'Recordings', 'playlist.overlay': 'Notes',
+        'playlist.manage_recordings': 'Recordings', 'playlist.overlay': 'Overlay',
         'playlist.history': 'History', 'playlist.hotkeys': 'Hotkeys',
         'playlist.profile': 'Profile',
         'converter.open': '🎼 MIDI Converter',
@@ -1644,7 +1644,9 @@ class AudioNotePlayer:
 
 class NoteOverlayWindow(QtWidgets.QWidget):
     def __init__(self, bot=None, parent_gui=None):
-        super().__init__(parent_gui)
+        # Keep the overlay as an independent top-level window so it remains
+        # visible over the selected app even when the main AstraKeys window is minimised.
+        super().__init__(None)
         self.bot = bot
         self.parent_gui = parent_gui
         self.setWindowFlags(QtCore.Qt.WindowType.WindowStaysOnTopHint |
@@ -5474,7 +5476,7 @@ class BotGUI(QtWidgets.QWidget):
         local_layout = QtWidgets.QVBoxLayout(local_page)
         local_layout.setContentsMargins(8, 8, 8, 8)
         local_layout.setSpacing(8)
-        self._lbl('playlist.section', local_layout, obj_name='section_label')
+        self.playlist_section_label = self._lbl('playlist.section', local_layout, obj_name='section_label')
         self.song_list = QtWidgets.QListWidget()
         self.song_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
         self.song_list.model().rowsMoved.connect(self.handle_rows_moved)
@@ -5739,11 +5741,14 @@ class BotGUI(QtWidgets.QWidget):
         self.log_btn.hide()
         if self.playlist_tabs.count() > 1:
             self.playlist_tabs.removeTab(1)
+        self.playlist_tabs.tabBar().hide()
         if self.tabs.count() > 1:
             self.tabs.removeTab(1)
+        self.tabs.tabBar().hide()
 
         for widget in (
             self.manage_btn,
+            self.playlist_section_label,
             self.history_btn,
             self.hotkeys_btn,
             self.profile_btn,
