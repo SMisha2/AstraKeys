@@ -287,3 +287,20 @@ def test_exact_timing_mode_closes_overlapping_repeated_pitch_before_repress():
         (0.25, "press"),
         (0.75, "release"),
     ]
+
+
+
+def test_exact_mode_skips_quantization_phase_search(monkeypatch):
+    import astrakeys_core.converter as converter
+
+    def unexpected_quantize(*_args, **_kwargs):
+        raise AssertionError("exact timing must not run grid quantization")
+
+    monkeypatch.setattr(converter, "quantize", unexpected_quantize)
+    result = convert_notes(
+        [(0.0, 0.3, 60, 100), (0.25, 0.5, 64, 100)],
+        ConversionOptions(timing_mode="exact"),
+    )
+
+    assert result.text
+    assert result.slots == {}

@@ -7,6 +7,7 @@ transcription is enabled only when a supported backend is installed.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import shutil
 import subprocess
@@ -29,6 +30,9 @@ BD_URL = (
     "CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth?download=1"
 )
 BD_MIN_BYTES = 160 * 1024 * 1024
+BD_EXPECTED_BYTES = 171_966_578
+BD_SHA256 = "c3fa9730725bf4a762f1c14bc80cd5986eacda01b026f5a4a2525cd607876141"
+_VERIFIED_BD_CHECKPOINT: tuple[str, int, int] | None = None
 
 AUDIO_EXTENSIONS = {
     ".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac", ".wma"
@@ -145,14 +149,48 @@ def extract_audio(source: str | Path, destination: str | Path) -> None:
         )
 
 
-def _download_bytedance_checkpoint(log: Callable[[str], None]) -> None:
-    BD_CKPT.parent.mkdir(parents=True, exist_ok=True)
-    if BD_CKPT.is_file():
-        existing_size = BD_CKPT.stat().st_size
-        if BD_MIN_BYTES <= existing_size <= 512 * 1024 * 1024:
-            return
+def _checkpoint_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-    # Unique partial files keep concurrent AstraKeys instances from colliding.
+
+def _has_valid_bytedance_checkpoint(path: Path) -> bool:
+    global _VERIFIED_BD_CHECKPOINT
+
+    try:
+        stat_result = path.stat()
+    except OSError:
+        return False
+    if stat_result.st_size != BD_EXPECTED_BYTES:
+        return False
+
+    cache_key = (str(path.resolve()), stat_result.st_size, stat_result.st_mtime_ns)
+    if _VERIFIED_BD_CHECKPOINT == cache_key:
+        return True
+
+    if _checkpoint_sha256(path) != BD_SHA256:
+        return False
+
+    # Avoid hashing the same 172 MB file again on every conversion in this
+    # process. A changed size or modification time forces re-verification.
+    _VERIFIED_BD_CHECKPOINT = cache_key
+    return True
+
+
+def _download_bytedance_checkpoint(log: Callable[[str], None]) -> None:
+    global _VERIFIED_BD_CHECKPOINT
+
+    BD_CKPT.parent.mkdir(parents=True, exist_ok=True)
+    if _has_valid_bytedance_checkpoint(BD_CKPT):
+        return
+
+    # Never leave a known-invalid checkpoint in place. Unique partial files
+    # keep concurrent AstraKeys instances from overwriting one another.
+    BD_CKPT.unlink(missing_ok=True)
+    _VERIFIED_BD_CHECKPOINT = None
     with tempfile.NamedTemporaryFile(
         prefix="astrakeys-bytedance-",
         suffix=".part",
@@ -163,6 +201,7 @@ def _download_bytedance_checkpoint(log: Callable[[str], None]) -> None:
 
     log("Скачиваю модель ByteDance (~165 МБ), это требуется только один раз…")
     total = 0
+    digest = hashlib.sha256()
     try:
         with requests.get(
             BD_URL,
@@ -173,31 +212,44 @@ def _download_bytedance_checkpoint(log: Callable[[str], None]) -> None:
             response.raise_for_status()
             raw_length = response.headers.get("content-length")
             try:
-                expected_size = int(raw_length) if raw_length else None
+                response_size = int(raw_length) if raw_length else None
             except (TypeError, ValueError):
-                expected_size = None
-            if expected_size is not None and expected_size > 512 * 1024 * 1024:
-                raise RuntimeError("Размер модели превышает безопасный лимит.")
+                response_size = None
+            if response_size is not None and response_size != BD_EXPECTED_BYTES:
+                raise RuntimeError(
+                    "Размер модели не совпадает с опубликованной версией "
+                    f"({response_size} вместо {BD_EXPECTED_BYTES} байт)."
+                )
 
             with temporary.open("wb") as target:
                 for chunk in response.iter_content(chunk_size=1024 * 1024):
                     if not chunk:
                         continue
                     total += len(chunk)
-                    if total > 512 * 1024 * 1024:
-                        raise RuntimeError("Размер модели превышает безопасный лимит.")
+                    if total > BD_EXPECTED_BYTES:
+                        raise RuntimeError("Размер модели превышает ожидаемый размер.")
+                    digest.update(chunk)
                     target.write(chunk)
 
-        if expected_size is not None and total != expected_size:
+        if total != BD_EXPECTED_BYTES:
             raise RuntimeError(
-                f"Размер скачанной модели не совпадает с Content-Length "
-                f"({total} вместо {expected_size} байт)."
+                f"Размер скачанной модели неверный ({total} вместо "
+                f"{BD_EXPECTED_BYTES} байт)."
             )
-        if total < BD_MIN_BYTES:
+        actual_digest = digest.hexdigest()
+        if actual_digest != BD_SHA256:
             raise RuntimeError(
-                f"Скачанная модель слишком мала ({total} байт); файл повреждён."
+                "Контрольная сумма модели ByteDance не совпадает. "
+                "Файл не будет установлен."
             )
+
         temporary.replace(BD_CKPT)
+        stat_result = BD_CKPT.stat()
+        _VERIFIED_BD_CHECKPOINT = (
+            str(BD_CKPT.resolve()),
+            stat_result.st_size,
+            stat_result.st_mtime_ns,
+        )
     except Exception:
         temporary.unlink(missing_ok=True)
         raise

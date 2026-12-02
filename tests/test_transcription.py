@@ -53,6 +53,12 @@ def test_checkpoint_download_uses_unique_atomic_temp_file(tmp_path, monkeypatch)
     checkpoint = tmp_path / "model.pth"
     monkeypatch.setattr(transcription, "BD_CKPT", checkpoint)
     monkeypatch.setattr(transcription, "BD_MIN_BYTES", 8)
+    monkeypatch.setattr(transcription, "BD_EXPECTED_BYTES", 8)
+    monkeypatch.setattr(
+        transcription,
+        "BD_SHA256",
+        "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
+    )
 
     class Response:
         @property
@@ -86,6 +92,7 @@ def test_checkpoint_download_rejects_content_length_mismatch(tmp_path, monkeypat
     checkpoint = tmp_path / "model.pth"
     monkeypatch.setattr(transcription, "BD_CKPT", checkpoint)
     monkeypatch.setattr(transcription, "BD_MIN_BYTES", 4)
+    monkeypatch.setattr(transcription, "BD_EXPECTED_BYTES", 8)
 
     class Response:
         @property
@@ -110,4 +117,62 @@ def test_checkpoint_download_rejects_content_length_mismatch(tmp_path, monkeypat
         transcription._download_bytedance_checkpoint(lambda _message: None)
 
     assert not checkpoint.exists()
+    assert not list(tmp_path.glob("*.part"))
+
+
+
+def test_existing_checkpoint_is_reverified_by_checksum(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"12345678")
+    monkeypatch.setattr(transcription, "BD_CKPT", checkpoint)
+    monkeypatch.setattr(transcription, "BD_EXPECTED_BYTES", 8)
+    monkeypatch.setattr(
+        transcription,
+        "BD_SHA256",
+        "0" * 64,
+    )
+    transcription._VERIFIED_BD_CHECKPOINT = None
+
+    assert not transcription._has_valid_bytedance_checkpoint(checkpoint)
+
+
+def test_checkpoint_redownloads_invalid_existing_model(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"bad-cache")
+    monkeypatch.setattr(transcription, "BD_CKPT", checkpoint)
+    monkeypatch.setattr(transcription, "BD_MIN_BYTES", 8)
+    monkeypatch.setattr(transcription, "BD_EXPECTED_BYTES", 8)
+    monkeypatch.setattr(
+        transcription,
+        "BD_SHA256",
+        "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
+    )
+    transcription._VERIFIED_BD_CHECKPOINT = None
+
+    class Response:
+        @property
+        def headers(self):
+            return {"content-length": "8"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, chunk_size):
+            yield b"12345678"
+
+    monkeypatch.setattr(
+        transcription.requests,
+        "get",
+        lambda *args, **kwargs: Response(),
+    )
+    transcription._download_bytedance_checkpoint(lambda _message: None)
+
+    assert checkpoint.read_bytes() == b"12345678"
+    assert transcription._has_valid_bytedance_checkpoint(checkpoint)
     assert not list(tmp_path.glob("*.part"))

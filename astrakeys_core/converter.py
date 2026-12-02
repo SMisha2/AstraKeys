@@ -422,21 +422,24 @@ def convert_notes(
         raise ValueError("После применения фильтров не осталось нот.")
 
     step = 60.0 / (options.bpm * options.subdivisions)
-    slots, quantize_stats = quantize(
-        prepared, step, options.chord_window_ms / 1000.0
-    )
-    grid_tokens, trimmed, grid_chords = render_tokens(
-        slots,
-        table,
-        rests=options.rests,
-        max_rests=16,
-        max_chord=options.max_chord,
-    )
     if options.timing_mode == "exact":
+        # Exact mode must not pay for phase search or grid clustering.
+        # The slots field is intentionally empty because the result is an
+        # event stream rather than a quantized grid.
+        slots = {}
         tokens, chords = render_timed_tokens(prepared, table)
         trimmed = 0
     else:
-        tokens, chords = grid_tokens, grid_chords
+        slots, quantize_stats = quantize(
+            prepared, step, options.chord_window_ms / 1000.0
+        )
+        tokens, trimmed, chords = render_tokens(
+            slots,
+            table,
+            rests=options.rests,
+            max_rests=16,
+            max_chord=options.max_chord,
+        )
 
     if options.wrap > 0:
         output = "\n".join(
