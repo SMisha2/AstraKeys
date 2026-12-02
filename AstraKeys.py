@@ -86,6 +86,7 @@ from astrakeys_core.vp_sheets import (
     VP_RESPONSE_CAPTURE_SCRIPT,
     VP_SHEETS_URL,
     extract_vp_sheet_candidates,
+    normalize_vp_sheet_notes,
 )
 from astrakeys_core.shared_catalog import (
     build_catalog_submission_url,
@@ -6628,6 +6629,13 @@ class BotGUI(QtWidgets.QWidget):
             )
             if not ok:
                 return
+
+        try:
+            normalized = normalize_vp_sheet_notes(content, title=name)
+            if normalized:
+                content = normalized
+        except Exception as exc:
+            logger.warning("VP Sheets clipboard normalization skipped: %s", exc)
 
         if self._add_song_to_local(name, content):
             self.shared_song_name_input.clear()
