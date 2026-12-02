@@ -105,7 +105,9 @@ def test_delayed_note_is_held_for_pedal_duration_minus_half_delay():
         release_origin=10.5,
     )
 
-    assert timing == (10.1, 10.55)
+    assert timing is not None
+    assert timing[0] == pytest.approx(10.1)
+    assert timing[1] == pytest.approx(10.55)
     assert timing[1] - timing[0] == pytest.approx(0.45)
 
 
@@ -118,7 +120,9 @@ def test_delayed_note_can_start_after_pedal_up_when_hold_time_remains():
         release_origin=10.06,
     )
 
-    assert timing == (10.1, 10.11)
+    assert timing is not None
+    assert timing[0] == pytest.approx(10.1)
+    assert timing[1] == pytest.approx(10.11)
 
 
 @pytest.mark.parametrize("release_origin", [10.04, 10.05])
