@@ -8,6 +8,7 @@ from astrakeys_core.converter import (
     TOK_MAIN,
     ConversionOptions,
     build_layout,
+    convert_midi_file,
     convert_notes,
     fold_pitch,
     midi_to_name,

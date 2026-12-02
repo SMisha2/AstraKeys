@@ -7,6 +7,13 @@
 
 ## Unreleased
 
+- Add an optional exact-time MIDI conversion mode that preserves individual note starts and releases without running grid quantization.
+- Add optional MIDI sustain-pedal (CC64) handling; keep legacy note-off behavior as the default and respect pedal events in audio-transcription MIDI output.
+- Verify the ByteDance piano checkpoint against its pinned SHA-256 digest and exact file size before use; cache successful verification for the current process.
+- Fix timed-note editor navigation so the note list excludes release events and playback can start directly at the selected note.
+- Use monotonic clocks for recording and playback timing, and scope Ctrl to the note-on event during timed playback.
+- Add regression tests for exact MIDI timing, overlapping repeated notes, sustain-pedal behavior, checkpoint integrity and timed-note seeking.
+
 - Repair VP Sheets imports when song titles contain transpose prefixes or partial Markdown emphasis; clean the playlist title and move transpose into the note stream.
 - Prefer actual sheet/editor/API data over selected page text so a song heading is not imported as a sequence of playable keys.
 - Add a direct search bar and focused title search to the embedded VP Sheets browser, while keeping an external-browser fallback.
