@@ -5463,6 +5463,10 @@ class BotGUI(QtWidgets.QWidget):
         self._theme_anim = None
         self._status_flash_effect = None
         self._save_settings_timer = None
+        self.update_progress = None
+        self._update_dialog = None
+        self._update_pause_event = None
+        self._update_cancel_event = None
 
         self._update_requested.connect(self.on_state_changed, QtCore.Qt.ConnectionType.QueuedConnection)
         self.bot.set_gui_update_callback(self._update_requested.emit)
@@ -6024,27 +6028,35 @@ class BotGUI(QtWidgets.QWidget):
         self.speed_lbl.setMinimumWidth(60)
         spd_row.addWidget(self.speed_lbl)
         v.addLayout(spd_row)
-        row_tr = QtWidgets.QHBoxLayout()
-        self._lbl('settings.transpose_initial', row_tr, min_width=180)
-        self.transpose_spin = QtWidgets.QSpinBox()
-        self.transpose_spin.setRange(-24, 24)
-        self.transpose_spin.blockSignals(True)
-        self.transpose_spin.setValue(self.bot.initial_transpose)
-        self.transpose_spin.blockSignals(False)
-        self.transpose_spin.valueChanged.connect(self._on_initial_transpose_changed)
-        row_tr.addWidget(self.transpose_spin, 1)
-        v.addLayout(row_tr)
-        row_bpm = QtWidgets.QHBoxLayout()
-        self._lbl('settings.bpm', row_bpm, min_width=180)
+        pedal_bpm_row = QtWidgets.QHBoxLayout()
+        self.play_with_pedal_check = self._tr_chk(
+            'audio.play_with_pedal', pedal_bpm_row
+        )
+        self.play_with_pedal_check.setChecked(
+            not bool(self.bot.auto_play_no_pedal)
+        )
+        self.play_with_pedal_check.toggled.connect(
+            self._on_play_with_pedal_toggled
+        )
+
+        self.bpm_controls_widget = QtWidgets.QWidget()
+        bpm_layout = QtWidgets.QHBoxLayout(self.bpm_controls_widget)
+        bpm_layout.setContentsMargins(0, 0, 0, 0)
+        bpm_layout.setSpacing(6)
+        self._lbl('settings.bpm', bpm_layout, min_width=88)
         self.bpm_spin = QtWidgets.QSpinBox()
         self.bpm_spin.setRange(0, 1000)
         self.bpm_spin.setValue(self.bot.bpm)
+        self.bpm_spin.setMaximumWidth(92)
         self.bpm_spin.valueChanged.connect(self._on_bpm_changed)
-        row_bpm.addWidget(self.bpm_spin, 1)
-        self.bpm_lbl = QtWidgets.QLabel(""); self.bpm_lbl.setMinimumWidth(120)
-        row_bpm.addWidget(self.bpm_lbl)
-        v.addLayout(row_bpm)
+        bpm_layout.addWidget(self.bpm_spin)
+        self.bpm_lbl = QtWidgets.QLabel("")
+        self.bpm_lbl.setMinimumWidth(112)
+        bpm_layout.addWidget(self.bpm_lbl)
+        pedal_bpm_row.addWidget(self.bpm_controls_widget, 1)
+        v.addLayout(pedal_bpm_row)
         self._refresh_bpm_label(self.bot.bpm)
+        self._update_pedal_bpm_visibility()
         self.audio_enable_check = self._tr_chk('settings.speaker_enable', v)
         self.audio_enable_check.setChecked(self.bot.audio_enabled)
         self.audio_enable_check.toggled.connect(self._on_audio_toggle)
@@ -6059,20 +6071,13 @@ class BotGUI(QtWidgets.QWidget):
         self.auto_hold_label.setMinimumWidth(40)
         auto_hold_row.addWidget(self.auto_hold_label)
         v.addLayout(auto_hold_row)
-        self.auto_play_check = self._tr_chk('audio.auto_play', v)
-        self.auto_play_check.setChecked(bool(self.bot.auto_play_no_pedal))
-        self.auto_play_check.toggled.connect(self._on_auto_play_toggled)
-        self.auto_update_check = self._tr_chk('settings.auto_update', v)
-        self.auto_update_check.setChecked(self.bot.check_updates_on_start)
-        self.auto_update_check.toggled.connect(self._on_auto_update_toggled)
         row2 = QtWidgets.QHBoxLayout()
-        u = self._tr_btn('settings.update_btn', row2); u.clicked.connect(self.gui_update_client)
-        p = self._tr_btn('settings.pedal_btn', row2); p.clicked.connect(self.open_pedal_settings)
+        u = self._tr_btn('settings.update_btn', row2)
+        u.clicked.connect(self.gui_update_client)
+        p = self._tr_btn('settings.pedal_btn', row2)
+        p.clicked.connect(self.open_pedal_settings)
         row2.addStretch()
         v.addLayout(row2)
-        self.update_progress = QtWidgets.QProgressBar()
-        self.update_progress.setVisible(False)
-        v.addWidget(self.update_progress)
         v.addStretch()
         return w
 
@@ -6127,6 +6132,7 @@ class BotGUI(QtWidgets.QWidget):
                 except Exception:
                     pass
         self.setWindowTitle(tr('app.title'))
+        self.apply_native_titlebar_theme()
         self.mode_combo.blockSignals(True)
         self.mode_combo.clear()
         self.mode_combo.addItems([tr('settings.mode1'), tr('settings.mode2')])
@@ -6342,7 +6348,7 @@ class BotGUI(QtWidgets.QWidget):
             self._refresh_bpm_label(self.bot.bpm)
             self.speed_slider.blockSignals(True); self.speed_slider.setValue(int(self.bot.speed * 100)); self.speed_slider.blockSignals(False)
             self.speed_lbl.setText(f"{self.bot.speed:.2f}×")
-            self.transpose_spin.blockSignals(True); self.transpose_spin.setValue(self.bot.initial_transpose); self.transpose_spin.blockSignals(False)
+            self._update_pedal_bpm_visibility()
             self._update_mode_ui()
         except Exception:
             pass
@@ -6391,11 +6397,17 @@ class BotGUI(QtWidgets.QWidget):
         self.speed_lbl.setText(f"{self.bot.speed:.2f}×")
         self._debounce_save_settings()
 
-    def _on_initial_transpose_changed(self, v):
-        self.bot.initial_transpose = int(v)
-        if self.bot.current_transpose != int(v):
-            self.bot._handle_transpose(int(v))
+    def _on_play_with_pedal_toggled(self, checked):
+        self.bot.auto_play_no_pedal = not bool(checked)
+        self._update_pedal_bpm_visibility()
         self.bot.save_app_settings()
+        self.refresh()
+
+    def _update_pedal_bpm_visibility(self):
+        widget = getattr(self, "bpm_controls_widget", None)
+        checkbox = getattr(self, "play_with_pedal_check", None)
+        if widget is not None and checkbox is not None:
+            widget.setVisible(checkbox.isChecked())
 
     def _refresh_bpm_label(self, v):
         if v > 0: self.bpm_lbl.setText(f"≈ {60.0 / v:.3f}s / нота")
