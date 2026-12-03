@@ -82,6 +82,7 @@ class _ConversionWorker(QtCore.QObject):
                 notes = read_midi(
                     self.path,
                     include_drums=self.options.include_drums,
+                    respect_sustain=self.options.respect_sustain,
                 )
             elif extension in AUDIO_EXTENSIONS or extension in VIDEO_EXTENSIONS:
                 self.log.emit("Запускаю распознавание аудио/видео…")
@@ -208,8 +209,15 @@ class ConverterDialog(QtWidgets.QDialog):
         settings_layout.addRow("", self.rests_check)
 
         self.timing_combo = QtWidgets.QComboBox()
-        self.timing_combo.addItem("Сетка — компактная нотация", "grid")
-        self.timing_combo.addItem("Точный тайминг + длительность", "exact")
+        self.timing_combo.addItem(
+            "Педальная сетка — точный тайминг MIDI", "pedal_grid"
+        )
+        self.timing_combo.addItem("Точный тайминг в миллисекундах", "exact")
+        self.timing_combo.addItem("Квантовать по BPM (с изменением нот)", "grid")
+        self.timing_combo.setToolTip(
+            "Педальная сетка хранит нажатия и отпускания с шагом 0,1 мс. "
+            "Она не подгоняет исходную запись под один BPM."
+        )
         settings_layout.addRow("Сохранение времени:", self.timing_combo)
 
         self.drums_check = QtWidgets.QCheckBox("Включать ударные (канал 10)")
@@ -317,15 +325,19 @@ class ConverterDialog(QtWidgets.QDialog):
             "range_mode": "ctrl",
             "wrap": 0,
             "rests": False,
-            "timing_mode": "grid",
+            "timing_mode": "pedal_grid",
             "min_vel": 0,
             "min_dur_ms": 0,
             "include_drums": False,
-            "respect_sustain": False,
+            "respect_sustain": True,
             "backend": "auto",
             "device": "auto",
         }
         defaults.update(self.settings)
+        # Older versions defaulted to BPM quantization or millisecond output.
+        # New conversions use the pedal grid unless the user chooses otherwise.
+        if defaults.get("timing_mode") in {"grid", "exact"}:
+            defaults["timing_mode"] = "pedal_grid"
 
         self.bpm_spin.setValue(int(defaults["bpm"]))
         self.div_spin.setValue(int(defaults["div"]))
