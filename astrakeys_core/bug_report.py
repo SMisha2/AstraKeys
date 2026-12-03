@@ -16,22 +16,22 @@ MAX_LOG_ATTACHMENT_CHARS = 12000
 
 _BINARY_SIGNATURES = (
     b"MZ",                 # Windows PE / executable
-    b"\\x7fELF",           # ELF executable
-    b"PK\\x03\\x04",        # ZIP / Office / many packaged binaries
-    b"\\x1f\\x8b",           # gzip
+    b"\x7fELF",             # ELF executable
+    b"PK\x03\x04",          # ZIP / Office / many packaged binaries
+    b"\x1f\x8b",             # gzip
     b"%PDF-",
-    b"\\x89PNG\\r\\n\\x1a\\n",
+    b"\x89PNG\r\n\x1a\n",
     b"GIF87a",
     b"GIF89a",
-    b"\\xff\\xd8\\xff",     # JPEG
+    b"\xff\xd8\xff",        # JPEG
 )
 _SECRET_PATTERNS = (
-    (re.compile(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+"), r"\\1[REDACTED]"),
-    (re.compile(r"\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b"), "[REDACTED_GITHUB_TOKEN]"),
-    (re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"), "[REDACTED_AWS_KEY]"),
-    (re.compile(r"(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret)\\s*[:=]\\s*)[^\\s,;]+"), r"\\1[REDACTED]"),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"), r"\1[REDACTED]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "[REDACTED_GITHUB_TOKEN]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+    (re.compile(r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret)\s*[:=]\s*)[^\s,;]+"), r"\1[REDACTED]"),
     (re.compile(r"(?is)-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
-    (re.compile(r"(?i)([a-z]:\\\\Users\\\\)[^\\\\\\r\\n]+"), r"\\1[REDACTED_USER]"),
+    (re.compile(r"(?i)([a-z]:\\Users\\)[^\\\r\n]+"), r"\1[REDACTED_USER]"),
 )
 
 _SAFE_DIAGNOSTIC_KEYS = (
@@ -151,11 +151,11 @@ def build_bug_report_url(
             raise ValueError("The sanitized log attachment is too large.")
         safe_log = safe_log.replace("~~~", "˷˷˷")
         safe_name = Path(str(log_filename or "application.log")).name
-        safe_name = safe_name.replace("\\r", "_").replace("\\n", "_")[:100]
+        safe_name = safe_name.replace("\r", "_").replace("\n", "_")[:100]
         body += (
-            f"\\n\\n## Sanitized log attachment: {safe_name}\\n\\n"
-            "<details><summary>Show attached log (sensitive values redacted)</summary>\\n\\n"
-            f"~~~text\\n{safe_log}\\n~~~\\n\\n</details>\\n"
+            f"\n\n## Sanitized log attachment: {safe_name}\n\n"
+            "<details><summary>Show attached log (sensitive values redacted)</summary>\n\n"
+            f"~~~text\n{safe_log}\n~~~\n\n</details>\n"
         )
 
     return GITHUB_ISSUES_URL + "?" + urlencode({"title": title, "body": body})
