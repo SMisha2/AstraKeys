@@ -492,33 +492,28 @@ def test_reset_all_controllers_releases_sustain_held_notes(tmp_path: Path):
 
 
 def test_midi_reader_recovers_out_of_range_data_bytes_with_clip_mode(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ):
-    from astrakeys_core import converter
+    import struct
 
-    original_midi_file = mido.MidiFile
-    calls = []
+    # A real type-0 MIDI file with a velocity byte of 0xFF (outside 0..127).
+    track = bytes([
+        0x00, 0x90, 0x3C, 0xFF,
+        0x60, 0x80, 0x3C, 0x00,
+        0x00, 0xFF, 0x2F, 0x00,
+    ])
+    header = b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480)
+    path = tmp_path / "invalid-data-byte.mid"
+    path.write_bytes(
+        header + b"MTrk" + struct.pack(">I", len(track)) + track
+    )
 
-    def fake_midi_file(filename, *, clip=False):
-        calls.append(clip)
-        if not clip:
-            raise OSError("data byte must be in range 0..127")
-        midi = original_midi_file()
-        track = mido.MidiTrack()
-        track.extend([
-            mido.Message("note_on", note=60, velocity=100, time=0),
-            mido.Message("note_off", note=60, velocity=0, time=120),
-        ])
-        midi.tracks.append(track)
-        return midi
+    with pytest.raises(OSError, match="data byte must be in range"):
+        mido.MidiFile(str(path))
 
-    monkeypatch.setattr(converter.mido, "MidiFile", fake_midi_file)
+    notes = read_midi(path)
 
-    notes = converter.read_midi(tmp_path / "malformed.mid")
-
-    assert notes == [(0.0, pytest.approx(0.125), 60, 100)]
-    assert calls == [False, True]
-
+    assert notes == [(0.0, pytest.approx(0.1), 60, 127)]
 
 def test_midi_reader_does_not_retry_unrelated_parse_errors(monkeypatch):
     from astrakeys_core import converter

@@ -680,9 +680,8 @@ VP_RESPONSE_CAPTURE_SCRIPT = r"""
                 if (declaredLength > MAX_RESPONSE_BYTES) return;
 
                 if (this.responseType === "json") {
-                    // Without a declared size, avoid serializing an unbounded
-                    // already-parsed response just to measure it.
-                    if (!declaredLength) return;
+                    // The bounded tree walk measures the parsed response
+                    // even when the server omits Content-Length.
                     const data = this.response;
                     const estimatedBytes = measureJsonSize(data);
                     if (estimatedBytes === null) return;
