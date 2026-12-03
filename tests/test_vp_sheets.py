@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from astrakeys_core.notes import TRANSPOSE_END, TRANSPOSE_START
 from astrakeys_core.vp_sheets import (
+    VP_RESPONSE_CAPTURE_SCRIPT,
     _plain_text,
     extract_vp_sheet_candidates,
     normalize_vp_sheet_notes,
-    VP_RESPONSE_CAPTURE_SCRIPT,
 )
 
 
