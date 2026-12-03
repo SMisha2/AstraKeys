@@ -7,7 +7,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Mapping
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import requests
 
@@ -45,8 +45,34 @@ def _asset_index(assets: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, 
     }
 
 
-def parse_release_catalog(releases: object) -> list[dict[str, Any]]:
-    """Return stable releases that contain a complete self-updatable edition."""
+def _is_trusted_release_asset_url(
+    url: object,
+    owner: str,
+    repo: str,
+    tag: str,
+    filename: str,
+) -> bool:
+    """Accept only the exact HTTPS download URL for this repo, tag and asset."""
+    try:
+        parsed = urlsplit(str(url or "").strip())
+    except ValueError:
+        return False
+    expected_path = f"/{owner}/{repo}/releases/download/{tag}/{filename}"
+    return (
+        parsed.scheme == "https"
+        and parsed.netloc.lower() == "github.com"
+        and parsed.path == expected_path
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+
+def parse_release_catalog(
+    releases: object,
+    owner: str = "SMisha2",
+    repo: str = "AstraKeys",
+) -> list[dict[str, Any]]:
+    """Return stable releases that contain verified official self-update assets."""
     if not isinstance(releases, list):
         raise TypeError("GitHub releases response must be a list.")
 
@@ -79,6 +105,16 @@ def parse_release_catalog(releases: object) -> list[dict[str, Any]]:
                 continue
             executable_url = str(executable.get("browser_download_url") or "").strip()
             checksum_url = str(checksum.get("browser_download_url") or "").strip()
+            if not (
+                _is_trusted_release_asset_url(
+                    executable_url, owner, repo, tag, names["executable"]
+                )
+                and _is_trusted_release_asset_url(
+                    checksum_url, owner, repo, tag, names["checksum"]
+                )
+            ):
+                continue
+
             raw_size = executable.get("size")
             if raw_size in (None, ""):
                 executable_size = None
@@ -89,8 +125,7 @@ def parse_release_catalog(releases: object) -> list[dict[str, Any]]:
                     continue
                 if not 0 < executable_size <= MAX_UPDATE_ASSET_BYTES:
                     continue
-            if not executable_url or not checksum_url:
-                continue
+
             variants[flavor] = {
                 "filename": names["executable"],
                 "url": executable_url,
@@ -110,7 +145,7 @@ def parse_release_catalog(releases: object) -> list[dict[str, Any]]:
             "tag_name": tag,
             "name": str(release.get("name") or f"AstraKeys {tag}"),
             "published_at": str(release.get("published_at") or ""),
-            "html_url": str(release.get("html_url") or ""),
+            "html_url": f"https://github.com/{owner}/{repo}/releases/tag/{tag}",
             "variants": variants,
         })
 
@@ -150,23 +185,43 @@ def parse_checksum_file(content: str, expected_filename: str) -> str:
     return parts[0].lower()
 
 
-def parse_release_atom_feed(payload: str | bytes) -> list[dict[str, Any]]:
-    """Parse GitHub's public Releases Atom feed into stable semantic versions."""
+def parse_release_atom_feed(
+    payload: str | bytes,
+    owner: str = "SMisha2",
+    repo: str = "AstraKeys",
+) -> list[dict[str, Any]]:
+    """Parse only this repository's stable semantic-version Releases Atom entries."""
     try:
         root = ET.fromstring(payload)
     except ET.ParseError as exc:
         raise ValueError("GitHub returned an invalid Releases Atom feed.") from exc
 
     releases: list[dict[str, Any]] = []
+    expected_prefix = f"/{owner}/{repo}/releases/tag/"
     for entry in root.findall("atom:entry", ATOM_NAMESPACE):
-        links = [
-            str(link.get("href") or "").strip()
-            for link in entry.findall("atom:link", ATOM_NAMESPACE)
-        ]
-        tag_link = next((link for link in links if "/releases/tag/" in link), "")
+        tag_link = ""
+        for link in entry.findall("atom:link", ATOM_NAMESPACE):
+            candidate = str(link.get("href") or "").strip()
+            try:
+                parsed_link = urlsplit(candidate)
+            except ValueError:
+                continue
+            if (
+                parsed_link.scheme == "https"
+                and parsed_link.netloc.lower() == "github.com"
+                and parsed_link.path.startswith(expected_prefix)
+                and not parsed_link.query
+                and not parsed_link.fragment
+            ):
+                tag_link = candidate
+                break
         if not tag_link:
             continue
-        tag = unquote(tag_link.rsplit("/releases/tag/", 1)[-1].split("?", 1)[0])
+
+        parsed_link = urlsplit(tag_link)
+        tag = unquote(parsed_link.path[len(expected_prefix):])
+        if not tag or "/" in tag:
+            continue
         try:
             numeric_version = version_tuple(tag)
         except ValueError:
@@ -214,7 +269,9 @@ def _fetch_atom_release_catalog(
         },
     )
     atom_response.raise_for_status()
-    atom_releases = parse_release_atom_feed(atom_response.content)
+    atom_releases = parse_release_atom_feed(
+        atom_response.content, owner=owner, repo=repo
+    )
     verified_releases: list[dict[str, Any]] = []
 
     for release in atom_releases[:MAX_ATOM_RELEASES]:
@@ -253,7 +310,7 @@ def _fetch_atom_release_catalog(
         if assets:
             verified_releases.append({**release, "assets": assets})
 
-    catalog = parse_release_catalog(verified_releases)
+    catalog = parse_release_catalog(verified_releases, owner=owner, repo=repo)
     if not catalog:
         raise RuntimeError(
             "The public Releases feed loaded, but no Full or Lite executable "
@@ -325,7 +382,7 @@ def fetch_release_catalog(
             },
         )
         response.raise_for_status()
-        catalog = parse_release_catalog(response.json())
+        catalog = parse_release_catalog(response.json(), owner=owner, repo=repo)
         if not catalog:
             raise RuntimeError("GitHub returned no compatible AstraKeys releases.")
         _RELEASE_CATALOG_CACHE[cache_key] = (time.monotonic(), catalog)

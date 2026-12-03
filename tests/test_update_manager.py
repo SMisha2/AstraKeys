@@ -13,10 +13,12 @@ from astrakeys_core.update_manager import (
 )
 
 
-def _asset(name: str):
+def _asset(name: str, version: str):
     return {
         "name": name,
-        "browser_download_url": f"https://example.invalid/{name}",
+        "browser_download_url": (
+            f"https://github.com/SMisha2/AstraKeys/releases/download/v{version}/{name}"
+        ),
         "size": 120 if name.endswith("-full.exe") else 30 if name.endswith("-lite.exe") else 85,
         "digest": "",
     }
@@ -27,9 +29,9 @@ def _release(version: str, *, flavors=("full", "lite"), **extra):
     for flavor in flavors:
         names = asset_names(flavor)
         assets.extend([
-            _asset(names["executable"]),
-            _asset(names["checksum"]),
-            _asset(names["build_info"]),
+            _asset(names["executable"], version),
+            _asset(names["checksum"], version),
+            _asset(names["build_info"], version),
         ])
     return {
         "tag_name": f"v{version}",
@@ -61,7 +63,7 @@ def test_catalog_ignores_drafts_prereleases_and_legacy_single_file_releases():
         _release("1.9.0", prerelease=True),
         {
             "tag_name": "v1.8.0",
-            "assets": [_asset("AstraKeys.exe")],
+            "assets": [_asset("AstraKeys.exe", "1.8.0")],
         },
     ])
 
@@ -263,3 +265,40 @@ def test_fetch_release_catalog_uses_rest_only_when_atom_is_unavailable(monkeypat
     assert releases[0]["version"] == "1.4.7"
     assert calls[0].endswith("/releases.atom")
     assert any("api.github.com" in url for url in calls)
+
+
+
+@pytest.mark.parametrize(
+    "unsafe_url",
+    [
+        "https://evil.invalid/releases/download/v1.5.0/AstraKeys-full.exe",
+        "http://github.com/SMisha2/AstraKeys/releases/download/v1.5.0/AstraKeys-full.exe",
+        "https://github.com.attacker.invalid/SMisha2/AstraKeys/releases/download/v1.5.0/AstraKeys-full.exe",
+        "https://github.com/SMisha2/OtherRepo/releases/download/v1.5.0/AstraKeys-full.exe",
+        "https://github.com/SMisha2/AstraKeys/releases/download/v1.4.9/AstraKeys-full.exe",
+    ],
+)
+def test_catalog_rejects_untrusted_or_mismatched_release_asset_urls(unsafe_url):
+    release = _release("1.5.0")
+    release["assets"] = [
+        {**asset, "browser_download_url": unsafe_url}
+        if asset["name"] == "AstraKeys-full.exe"
+        else asset
+        for asset in release["assets"]
+    ]
+
+    parsed = parse_release_catalog([release])
+
+    assert len(parsed) == 1
+    assert set(parsed[0]["variants"]) == {"lite"}
+
+
+def test_atom_feed_ignores_external_release_links():
+    atom = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Lookalike v9.9.9</title>
+        <link rel="alternate" href="https://github.attacker.invalid/SMisha2/AstraKeys/releases/tag/v9.9.9"/>
+      </entry>
+    </feed>"""
+
+    assert parse_release_atom_feed(atom) == []
