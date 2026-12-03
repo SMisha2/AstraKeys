@@ -124,7 +124,8 @@ def test_bug_report_url_includes_only_the_sanitized_log_as_public_text():
     assert "Sanitized log attachment: app.log" in body
     assert "line one" in body
     assert "[REDACTED_GITHUB_TOKEN]" in body
-    assert "<details>" in body
+    assert "~~~text" in body
+    assert "<details>" not in body
 
 
 def test_bug_report_url_rejects_an_oversized_log_attachment():
