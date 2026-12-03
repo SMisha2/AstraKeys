@@ -7,7 +7,7 @@ on:
     types:
       - completed
 
-# This workflow only reads PR metadata and calls GitHub APIs. It never checks out
+# This workflow reads PR metadata and calls GitHub APIs only. It never checks out
 # or executes code from the pull request.
 permissions:
   contents: write
@@ -40,31 +40,18 @@ jobs:
               return;
             }
 
-            // Prefer the PR associations included in the workflow_run payload.
-            // Fall back to the exact same-repository head branch when GitHub
-            // does not include those associations.
-            let pullNumbers = Array.isArray(run.pull_requests)
-              ? run.pull_requests.map(item => item.number).filter(Boolean)
-              : [];
-
-            if (pullNumbers.length === 0 && run.head_branch && run.head_branch !== "main") {
-              const { data } = await github.rest.pulls.list({
-                owner,
-                repo,
-                state: "open",
-                base: "main",
-                head: `${owner}:${run.head_branch}`,
-                per_page: 100
-              });
-              pullNumbers = data.map(item => item.number);
-            }
+            // The PR association gives us both the tested head SHA and the base SHA
+            // that was present when CI ran. Without it, the tested base is ambiguous.
+            const associations = Array.isArray(run.pull_requests) ? run.pull_requests : [];
+            const pullNumbers = [...new Set(associations.map(item => item.number).filter(Boolean))];
 
             if (pullNumbers.length === 0) {
-              core.notice("No open PR for main matches this successful Tests run.");
+              core.notice("No pull-request association was included in this Tests run.");
               return;
             }
 
-            for (const number of [...new Set(pullNumbers)]) {
+            for (const number of pullNumbers) {
+              const testedAssociation = associations.find(item => item.number === number);
               const { data: pr } = await github.rest.pulls.get({
                 owner,
                 repo,
@@ -83,8 +70,41 @@ jobs:
                 core.notice(`Skipping #${number}: fork PRs are not auto-merged.`);
                 continue;
               }
-              if (pr.head.sha !== run.head_sha) {
+              if (!testedAssociation?.head?.sha || !testedAssociation?.base?.sha) {
+                core.notice(`Skipping #${number}: GitHub did not provide the tested head and base SHAs.`);
+                continue;
+              }
+              if (
+                pr.head.sha !== run.head_sha ||
+                testedAssociation.head.sha !== run.head_sha
+              ) {
                 core.notice(`Skipping #${number}: PR head moved after the tested commit.`);
+                continue;
+              }
+              if (pr.base.sha !== testedAssociation.base.sha) {
+                core.notice(`Skipping #${number}: main changed after this PR was tested; it needs a fresh CI run.`);
+                continue;
+              }
+
+              // A workflow change could weaken or replace the very CI gate used
+              // for auto-merge. Keep workflow/security-pipeline edits manual.
+              const changedFiles = await github.paginate(github.rest.pulls.listFiles, {
+                owner,
+                repo,
+                pull_number: number,
+                per_page: 100
+              });
+              const protectedWorkflowChanges = changedFiles
+                .map(file => file.filename)
+                .filter(path =>
+                  path.startsWith(".github/workflows/") ||
+                  path.startsWith(".github/actions/") ||
+                  path === ".github/dependabot.yml"
+                );
+              if (protectedWorkflowChanges.length > 0) {
+                core.notice(
+                  `Skipping #${number}: workflow/security automation files require manual review (${protectedWorkflowChanges.join(", ")}).`
+                );
                 continue;
               }
 
@@ -115,9 +135,8 @@ jobs:
               core.notice(`Merged #${number} at ${merge.data.sha} after all Tests jobs passed.`);
 
               // GITHUB_TOKEN-created merges do not start ordinary push workflows.
-              // Explicitly dispatch the existing release workflow instead. That
-              // workflow runs its own tests, builds and smoke-tests Full and Lite,
-              // and publishes only if the release build succeeds.
+              // Explicitly dispatch the existing release workflow. It repeats tests,
+              // builds and smoke-tests Full and Lite, and publishes only on success.
               const { data: releaseRuns } = await github.rest.actions.listWorkflowRuns({
                 owner,
                 repo,
