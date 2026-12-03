@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/▶_Watch_Demo-8a8a8a?style=for-the-badge&labelColor=0a0a0a" alt="Watch demo">
 </a>
 <a href="https://github.com/SMisha2/AstraKeys/issues/new/choose">
-  <img src="https://img.shields.io/badge/🐛_Report_Bug-e05a4d?style=for-the-badge&labelColor=0a0a0a" alt="Report bug">
+  <img src="https://img.shields.io/badge/🐛_Report_Bug_/_Suggest-e05a4d?style=for-the-badge&labelColor=0a0a0a" alt="Report a bug or suggest a feature">
 </a>
 <a href="https://github.com/SMisha2/AstraKeys/stargazers">
   <img src="https://img.shields.io/badge/⭐_Star-d4af37?style=for-the-badge&labelColor=0a0a0a" alt="Star on GitHub">
@@ -612,6 +612,20 @@ pip install sounddevice numpy
 </details>
 
 <br>
+
+
+---
+
+## 💬 Feedback, bugs and suggestions
+
+Your feedback helps improve AstraKeys.
+
+- **Report a bug:** [Open the bug report form](https://github.com/SMisha2/AstraKeys/issues/new?template=bug_report.yml).
+- **Suggest a feature:** [Open the suggestion form](https://github.com/SMisha2/AstraKeys/issues/new?template=feature_request.yml).
+- **From the app:** press **Ctrl+Shift+B**, choose Bug, Crash or Suggestion, review the draft, then submit it on GitHub.
+
+Issues are public. Include the app version, Full/Lite edition and steps to reproduce. Never attach passwords, access tokens, private messages, personal file paths or private song files. Screenshots and short videos are useful when they contain no personal information.
+
 
 ---
 
