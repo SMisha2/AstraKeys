@@ -149,7 +149,7 @@ def test_convert_notes_returns_astrakeys_compatible_notation():
         (0.0, 0.2, 60, 100),
         (0.01, 0.2, 64, 95),
         (0.5, 0.7, 67, 100),
-    ], ConversionOptions(chord_window_ms=30, rests=True))
+    ], ConversionOptions(chord_window_ms=30, rests=True, timing_mode="grid"))
 
     assert result.text
     assert "[" in result.text
@@ -204,6 +204,7 @@ def test_conversion_options_normalize_numeric_strings_before_conversion():
         wrap="8",
         min_velocity="0",
         min_duration_ms="0",
+        timing_mode="grid",
     )
 
     result = convert_notes([(0.0, 0.25, 60, 100)], options)
