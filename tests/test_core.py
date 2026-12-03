@@ -66,6 +66,20 @@ def test_timed_format_detection():
     assert sanitize_note_text(value) == TIMED_MARKER + value
 
 
+def test_single_timed_press_survives_note_text_sanitization():
+    value = "q {100ms press}"
+
+    cleaned = sanitize_note_text(value)
+
+    assert cleaned == TIMED_MARKER + value
+    events = parse_timed_note_text(value)
+    assert events is not None
+    assert [(event["action"], event["time"]) for event in events] == [
+        ("press", 0.1),
+        ("release", 0.22),
+    ]
+
+
 def test_ampersand_sharp_key_is_preserved():
     assert is_valid_key("&")
     assert key_to_midi("&") == 48

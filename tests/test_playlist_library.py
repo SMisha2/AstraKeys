@@ -6,6 +6,7 @@ import zipfile
 
 import mido
 
+from astrakeys_core import playlist_library
 from astrakeys_core.playlist_library import (
     allocate_unique_song_name,
     filter_playlist_indices,
@@ -159,3 +160,29 @@ def test_playlist_title_filter_handles_generators_and_empty_names():
     names = (name for name in ["", "Song", None, "Long song"])
 
     assert filter_playlist_indices(names, "song") == {1, 3}
+
+
+
+def test_zip_import_rejects_case_insensitive_duplicate_paths(tmp_path):
+    archive = tmp_path / "ambiguous.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("Songs/Track.txt", "q w e")
+        bundle.writestr("songs/track.TXT", "a s d")
+
+    songs, errors = load_playlist_sources([archive])
+
+    assert songs == []
+    assert any("повторяющееся имя файла" in error.lower() for error in errors)
+
+
+def test_zip_import_rejects_excessive_archive_entry_count(tmp_path, monkeypatch):
+    archive = tmp_path / "too-many-entries.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("one.txt", "q w e")
+        bundle.writestr("two.txt", "a s d")
+
+    monkeypatch.setattr(playlist_library, "MAX_IMPORT_ARCHIVE_ENTRIES", 1)
+    songs, errors = load_playlist_sources([archive])
+
+    assert songs == []
+    assert any("слишком много элементов" in error.lower() for error in errors)

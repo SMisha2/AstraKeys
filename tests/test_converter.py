@@ -195,6 +195,44 @@ def test_conversion_options_reject_invalid_values(kwargs, message):
         ConversionOptions(**kwargs).validate()
 
 
+def test_conversion_options_normalize_numeric_strings_before_conversion():
+    options = ConversionOptions(
+        bpm="120",
+        subdivisions="4",
+        chord_window_ms="30",
+        max_chord="0",
+        wrap="8",
+        min_velocity="0",
+        min_duration_ms="0",
+    )
+
+    result = convert_notes([(0.0, 0.25, 60, 100)], options)
+
+    assert options.bpm == 120.0
+    assert options.subdivisions == 4
+    assert options.max_chord == 0
+    assert options.wrap == 8
+    assert options.min_velocity == 0
+    assert result.text == "t"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("subdivisions", "2.5"),
+        ("max_chord", True),
+        ("wrap", float("inf")),
+        ("min_velocity", "not-a-number"),
+    ],
+)
+def test_conversion_options_reject_fractional_boolean_and_invalid_integer_fields(
+    field, value
+):
+    options = ConversionOptions(**{field: value})
+    with pytest.raises((TypeError, ValueError)):
+        options.validate()
+
+
 def test_conversion_rejects_notes_filtered_out_by_options():
     with pytest.raises(ValueError, match="не осталось нот"):
         convert_notes(

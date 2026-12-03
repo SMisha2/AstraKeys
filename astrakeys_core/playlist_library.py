@@ -17,6 +17,8 @@ SUPPORTED_EXTENSIONS = MIDI_EXTENSIONS | {".txt", ".json", ".zip"}
 MAX_IMPORT_SONGS = 20_000
 MAX_IMPORT_ENTRY_BYTES = 16 * 1024 * 1024
 MAX_IMPORT_TOTAL_BYTES = 256 * 1024 * 1024
+MAX_IMPORT_ARCHIVE_BYTES = 256 * 1024 * 1024
+MAX_IMPORT_ARCHIVE_ENTRIES = 25_000
 
 
 def _decode_text(data: bytes) -> str:
@@ -117,17 +119,78 @@ def load_playlist_sources(
             suffix = path.suffix.casefold()
             if suffix == ".zip":
                 try:
+                    archive_size_on_disk = path.stat().st_size
+                except OSError as exc:
+                    errors.append(f"{path.name}: {exc}")
+                    continue
+                if archive_size_on_disk > MAX_IMPORT_ARCHIVE_BYTES:
+                    errors.append(
+                        f"{path.name}: ZIP превышает лимит "
+                        f"{MAX_IMPORT_ARCHIVE_BYTES // (1024 * 1024)} МБ."
+                    )
+                    continue
+
+                try:
                     archive = zipfile.ZipFile(path, "r")
                 except (OSError, zipfile.BadZipFile) as exc:
                     errors.append(f"{path.name}: не удалось открыть ZIP ({exc})")
                     continue
 
-                eligible = [
-                    info for info in archive.infolist()
-                    if not info.is_dir()
-                    and PurePosixPath(info.filename).suffix.casefold()
-                    in (MIDI_EXTENSIONS | {".txt", ".json"})
-                ]
+                try:
+                    infos = archive.infolist()
+                except (OSError, zipfile.BadZipFile) as exc:
+                    errors.append(f"{path.name}: повреждён список файлов ZIP ({exc})")
+                    archive.close()
+                    continue
+                if len(infos) > MAX_IMPORT_ARCHIVE_ENTRIES:
+                    errors.append(
+                        f"{path.name}: в ZIP слишком много элементов "
+                        f"(лимит {MAX_IMPORT_ARCHIVE_ENTRIES:,})."
+                    )
+                    archive.close()
+                    continue
+
+                eligible = []
+                seen_member_names = set()
+                invalid_archive_reason = None
+                for info in infos:
+                    if info.is_dir():
+                        continue
+                    raw_name = info.filename
+                    normalized = raw_name.replace("\\", "/")
+                    member_suffix = PurePosixPath(normalized).suffix.casefold()
+                    if member_suffix not in (MIDI_EXTENSIONS | {".txt", ".json"}):
+                        continue
+                    parts = normalized.rstrip("/").split("/")
+                    if (
+                        normalized.startswith("/")
+                        or "\\" in raw_name
+                        or ":" in normalized
+                        or any(part in ("", ".", "..") for part in parts)
+                    ):
+                        invalid_archive_reason = (
+                            f"ZIP содержит небезопасный путь: {raw_name}"
+                        )
+                        break
+                    folded_name = normalized.casefold()
+                    if folded_name in seen_member_names:
+                        invalid_archive_reason = (
+                            f"ZIP содержит повторяющееся имя файла: {raw_name}"
+                        )
+                        break
+                    seen_member_names.add(folded_name)
+                    if info.file_size < 0:
+                        invalid_archive_reason = (
+                            f"ZIP содержит некорректный размер файла: {raw_name}"
+                        )
+                        break
+                    eligible.append(info)
+
+                if invalid_archive_reason:
+                    errors.append(f"{path.name}: {invalid_archive_reason}.")
+                    archive.close()
+                    continue
+
                 archive_size = sum(info.file_size for info in eligible)
                 if archive_size > MAX_IMPORT_TOTAL_BYTES:
                     errors.append(

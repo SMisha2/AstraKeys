@@ -113,10 +113,31 @@ def write_recordings_archive(file_path, index_path, recordings_dir):
     if len(members) + 1 > max_entries:
         raise ValueError("The recordings archive would contain too many files.")
 
-    with zipfile.ZipFile(file_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.write(index_path, "recordings_index.json")
-        for source_path, archive_name, _size in members:
-            archive.write(source_path, archive_name)
+    destination = os.path.abspath(os.fspath(file_path))
+    destination_dir = os.path.dirname(destination)
+    os.makedirs(destination_dir, exist_ok=True)
+    file_descriptor, temporary_path = tempfile.mkstemp(
+        prefix=f".{os.path.basename(destination)}.",
+        suffix=".tmp",
+        dir=destination_dir,
+    )
+    os.close(file_descriptor)
+    try:
+        with zipfile.ZipFile(temporary_path, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.write(index_path, "recordings_index.json")
+            for source_path, archive_name, _size in members:
+                archive.write(source_path, archive_name)
+
+        # Flush the completed central directory before replacing a previous export.
+        with open(temporary_path, "rb+") as completed_archive:
+            os.fsync(completed_archive.fileno())
+        os.replace(temporary_path, destination)
+    except Exception:
+        try:
+            os.remove(temporary_path)
+        except OSError:
+            pass
+        raise
 
 
 def _read_recordings_archive(file_path):
@@ -133,6 +154,7 @@ def _read_recordings_archive(file_path):
 
         total_size = 0
         members = {}
+        seen_archive_paths = set()
         index_info = None
         for info in infos:
             raw_name = info.filename
@@ -152,6 +174,11 @@ def _read_recordings_archive(file_path):
                 raise ValueError("Symbolic links are not allowed in archives")
             if info.is_dir():
                 continue
+
+            folded_name = normalized.casefold()
+            if folded_name in seen_archive_paths:
+                raise ValueError("Archive contains duplicate filenames")
+            seen_archive_paths.add(folded_name)
 
             total_size += info.file_size
             if info.file_size > max_file_size or total_size > max_total_size:
@@ -205,10 +232,30 @@ def _read_recordings_archive(file_path):
                 raise ValueError(f"Recording file is invalid: {json_name}") from exc
             if not isinstance(recording_data, dict):
                 raise TypeError(f"Recording must be a JSON object: {json_name}")
-            if not isinstance(recording_data.get("events"), list):
+            raw_events = recording_data.get("events")
+            if not isinstance(raw_events, list):
                 raise TypeError(f"Recording events must be a list: {json_name}")
-            if len(recording_data["events"]) > 2_000_000:
+            if len(raw_events) > 2_000_000:
                 raise ValueError(f"Recording contains too many events: {json_name}")
+
+            try:
+                from .recording_editor import reconstruct_legacy_recording_events
+
+                normalized_events = reconstruct_legacy_recording_events(raw_events)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Recording events are invalid: {json_name}") from exc
+            if not normalized_events:
+                raise ValueError(f"Recording contains no playable events: {json_name}")
+            recording_data["events"] = normalized_events
+            try:
+                raw_json = json.dumps(
+                    recording_data,
+                    ensure_ascii=False,
+                    indent=2,
+                    allow_nan=False,
+                ).encode("utf-8")
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Recording metadata is invalid: {json_name}") from exc
 
             midi_name = raw_entry.get("midi_file")
             midi_bytes = None

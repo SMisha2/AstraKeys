@@ -336,39 +336,58 @@ class ConversionOptions:
     respect_sustain: bool = False
 
     def validate(self) -> None:
-        finite_values = (
-            ("BPM", self.bpm),
-            ("Окно аккорда", self.chord_window_ms),
-            ("Минимальная длительность", self.min_duration_ms),
+        float_fields = (
+            ("bpm", "BPM"),
+            ("chord_window_ms", "Окно аккорда"),
+            ("min_duration_ms", "Минимальная длительность"),
         )
-        for label, value in finite_values:
+        for field, label in float_fields:
+            value = getattr(self, field)
+            if isinstance(value, bool):
+                raise TypeError(f"{label} должно быть числом.")
             try:
                 number = float(value)
-            except (TypeError, ValueError) as exc:
+            except (TypeError, ValueError, OverflowError) as exc:
                 raise ValueError(f"{label} должно быть числом.") from exc
             if not math.isfinite(number):
                 raise ValueError(f"{label} должно быть конечным числом.")
+            object.__setattr__(self, field, number)
 
-        bpm = float(self.bpm)
-        chord_window_ms = float(self.chord_window_ms)
-        min_duration_ms = float(self.min_duration_ms)
-        if not 20 <= bpm <= 400:
+        integer_fields = (
+            ("subdivisions", "Делений на долю"),
+            ("max_chord", "Максимум нот в аккорде"),
+            ("wrap", "Перенос строк"),
+            ("min_velocity", "Velocity"),
+        )
+        for field, label in integer_fields:
+            value = getattr(self, field)
+            if isinstance(value, bool):
+                raise TypeError(f"{label} должно быть целым числом.")
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"{label} должно быть целым числом.") from exc
+            if not math.isfinite(number) or not number.is_integer():
+                raise ValueError(f"{label} должно быть целым числом.")
+            object.__setattr__(self, field, int(number))
+
+        if not 20 <= self.bpm <= 400:
             raise ValueError("BPM должен быть в диапазоне 20–400.")
         if not 1 <= self.subdivisions <= 16:
             raise ValueError("Делений на долю должно быть от 1 до 16.")
-        if not 0 <= chord_window_ms <= 500:
+        if not 0 <= self.chord_window_ms <= 500:
             raise ValueError("Окно аккорда должно быть от 0 до 500 мс.")
         if not 0 <= self.max_chord <= 10:
             raise ValueError("Максимум нот в аккорде должно быть от 0 до 10.")
-        if self.range_mode not in {"ctrl", "fold", "drop"}:
+        if not isinstance(self.range_mode, str) or self.range_mode not in {"ctrl", "fold", "drop"}:
             raise ValueError("Неизвестный режим обработки диапазона.")
-        if self.timing_mode not in {"grid", "exact"}:
+        if not isinstance(self.timing_mode, str) or self.timing_mode not in {"grid", "exact"}:
             raise ValueError("Неизвестный режим сохранения таймингов.")
         if not 0 <= self.wrap <= 500:
             raise ValueError("Перенос строк должен быть от 0 до 500 токенов.")
         if not 0 <= self.min_velocity <= 127:
             raise ValueError("Velocity должна быть от 0 до 127.")
-        if not 0 <= min_duration_ms <= 5000:
+        if not 0 <= self.min_duration_ms <= 5000:
             raise ValueError("Минимальная длительность должна быть от 0 до 5000 мс.")
 
 

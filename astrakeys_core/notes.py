@@ -67,9 +67,10 @@ MIXED_TOKEN_RE = re.compile(
 
 
 def is_timed_note_text(text):
-    if not text:
+    """Return whether text contains at least one explicit timed key event."""
+    if not isinstance(text, str) or not text:
         return False
-    return len(TIMED_NOTE_RE.findall(text)) >= 2
+    return TIMED_NOTE_RE.search(text) is not None
 
 
 def parse_timed_note_text(text, default_gap_ms=150, hold_ms=120):
