@@ -6881,7 +6881,7 @@ class SongNotesEditorDialog(QtWidgets.QDialog):
             token = match.group(1)
             if not token:
                 continue
-            if self._was_timed and (match.group(3) or "").casefold() == "release":
+            if self._was_timed and (match.group(4) or "").casefold() == "release":
                 continue
             display_index += 1
             offset = self._source_prefix + match.start()
@@ -7825,7 +7825,7 @@ class BotGUI(QtWidgets.QWidget):
             (
                 match for match in MIXED_TOKEN_RE.finditer(content)
                 if match.start() >= relative_offset
-                and (match.group(3) or "").casefold() != "release"
+                and (match.group(4) or "").casefold() != "release"
             ),
             None,
         )
@@ -7839,7 +7839,11 @@ class BotGUI(QtWidgets.QWidget):
             raw_key = "".join(raw_key[1:-1].split())
         keys = "".join(char for char in raw_key if char in ROBLOX_KEYS)
         target_time = (
-            round(float(selected.group(2)) / 1000.0, 4)
+            round(
+                float(selected.group(2))
+                * (0.0001 if (selected.group(3) or "").casefold() == "g" else 0.001),
+                4,
+            )
             if selected.group(2) is not None else None
         )
         events = parse_timed_note_text(content) or []
