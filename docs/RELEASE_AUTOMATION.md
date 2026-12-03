@@ -1,41 +1,33 @@
-# Automatic merge and release
+# Manual release policy
 
-AstraKeys automatically merges eligible pull requests into `main` and starts a release after CI succeeds.
+AstraKeys does not automatically merge pull requests and does not automatically publish releases.
 
-## Merge conditions
+## Pull request handling
 
-The `Auto-merge green pull requests` workflow listens for completion of the `Tests` workflow. It proceeds only when:
+- CI checks PRs, but a successful check never merges a PR by itself.
+- Changes remain in a reviewable pull request until a maintainer merges them.
+- Bug-fix and feature-agent automation may create PRs, but it must not merge them, change release versions, create tags, or publish releases.
+- Human review is required before merging.
 
-- the entire `Tests` workflow concludes successfully (lint, compile, regression tests and the Full/Lite Windows PR package smoke test);
-- the run belongs to a pull request targeting this repository's `main`;
-- the pull request is open and not a draft;
-- the pull request comes from a branch in this same repository (fork PRs are not auto-merged);
-- both the tested PR head SHA and the tested base SHA still match the current PR;
-- GitHub reports no merge conflicts;
-- the PR does not have the `no-automerge` or `do-not-merge` label.
+## Release handling
 
-The workflow uses squash merge. GitHub branch protection and required approvals, if configured, remain enforced by the merge API.
+The `.github/workflows/build.yml` workflow is triggered only by `workflow_dispatch` from the `main` branch. A maintainer must explicitly start it from GitHub Actions.
 
-Changes to `.github/workflows/**`, `.github/actions/**`, or `.github/dependabot.yml` are deliberately excluded from auto-merge and need manual review. This prevents a PR from changing the CI gate that is supposed to verify it. This automation workflow does not check out or execute PR code; it reads PR metadata and uses GitHub's API only.
+When manually started, it:
+- calculates the next version (or accepts an explicit version);
+- updates version metadata;
+- compiles and lints the project;
+- runs regression tests;
+- builds and smoke-tests AstraKeys Full and Lite on Windows;
+- generates SHA-256 files, build manifests and provenance attestations;
+- publishes one GitHub Release only after both editions pass.
 
-## Release conditions
-
-After a successful merge, the workflow explicitly dispatches `.github/workflows/build.yml`. This is necessary because merges performed with the repository's `GITHUB_TOKEN` do not start normal push-triggered workflows.
-
-The release workflow calculates the next version from the latest GitHub Release, updates version metadata, then runs the full Windows release build:
-
-- compile and lint;
-- regression tests;
-- build and smoke-test AstraKeys Full and Lite;
-- generate SHA-256 files and build manifests;
-- publish one GitHub Release with both editions and build provenance.
-
-A GitHub Release is published only if the release build succeeds. Failed PR CI means no merge and no release. Failed release packaging means no public release.
+A normal issue, PR, push to `main`, CI success, or automatic feedback batch cannot publish a release.
 
 ## Emergency pause
 
-The existing repository variable `RUN_WF=false` pauses release publication. When unset or set to `true`, automatic publishing is enabled. Remove the variable or set it to `true` to resume.
+Set the repository variable `RUN_WF=false` to block even manually dispatched release runs. When unset or `true`, manually dispatched release builds are allowed.
 
-## Scope
+## Ownership
 
-This automation applies to same-repository, non-draft PRs targeting `main`. Fork PRs, PRs that modify workflow automation, and PRs explicitly labelled `no-automerge` or `do-not-merge` require manual handling.
+Only a maintainer should manually merge reviewed PRs and deliberately dispatch a release. The feedback agent is limited to creating code changes and reviewable PRs.
