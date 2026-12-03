@@ -517,7 +517,7 @@ Files are written to `dist/`:
 
 The Full build includes Qt WebEngine for the embedded VP Sheets browser. Lite excludes the Chromium-based WebEngine packages; its VP Sheets button opens the official site in the system browser. The Lite self-test verifies that WebEngine was not bundled.
 
-The same process runs in GitHub Actions. After changes are merged to `main`, CI tests the code, builds both editions, launches each EXE in self-test mode and publishes one GitHub Release containing both executables, both checksums, both build manifests and separate build-provenance attestations. A release is not published if either edition fails.
+The same process runs in GitHub Actions. After the full PR checks pass (tests, lint, compile and Full/Lite Windows smoke build), eligible same-repository PRs are automatically squash-merged into `main`. The merge starts the release workflow, which repeats regression tests, builds both editions, launches each EXE in self-test mode and publishes one GitHub Release containing both executables, both checksums, both build manifests and separate build-provenance attestations. A PR is not merged when CI fails, its tested commit has changed or it has merge conflicts; a release is not published if either edition fails. See [automatic merge and release policy](docs/RELEASE_AUTOMATION.md).
 
 </details>
 
