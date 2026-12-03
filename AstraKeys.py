@@ -4129,14 +4129,32 @@ class RobloxPianoBot(QtCore.QObject):
                     continue
 
                 remaining = target - time.perf_counter()
-                if remaining <= 0.001:
+                if remaining <= 0:
                     break
-                if remaining > 0.05:
-                    time.sleep(0.005)
-                elif remaining > 0.01:
-                    time.sleep(0.002)
-                else:
-                    time.sleep(0.0005)
+                if remaining > 0.003:
+                    # Sleep while the deadline is still far enough away,
+                    # leaving the final 3 ms for a high-resolution wait.
+                    time.sleep(min(0.005, remaining - 0.002))
+                    continue
+
+                # Normal sleep granularity can exceed the remaining MIDI event
+                # interval on Windows. Spin only for this short final window
+                # and keep checking pause/pedal/freeze controls.
+                must_wait = should_wait_for_timed_event(
+                    action,
+                    auto_play_no_pedal=bool(
+                        getattr(self, "auto_play_no_pedal", True)
+                    ),
+                    pedal_down=bool(getattr(self, "hold_star", False)),
+                    playback_paused=bool(
+                        getattr(self, "playback_paused", False)
+                    ),
+                    frozen=bool(getattr(self, "freeze_note", False)),
+                )
+                if must_wait:
+                    continue
+                if time.perf_counter() >= target:
+                    break
 
             if self.playback_stop:
                 break
