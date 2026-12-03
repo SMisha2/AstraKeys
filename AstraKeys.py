@@ -889,6 +889,7 @@ LANGUAGES = {
         'status.auto_mode': 'БЕЗ ПЕДАЛИ',
         'status.pedal_mode': 'ПЕДАЛЬ',
         'player.frozen': '❄️ ЗАМОРОЖЕНО',
+        'player.freeze_label': 'Заморозка',
         'player.freeze_tooltip': 'F6 — заморозить/продолжить. В Timed Notes останавливает таймлайн; в режиме педали позволяет сыграть текущую ноту вручную.',
         'player.timed_position': 'по времени · {total} событий',
         'settings.bpm_interval': 'с / нота',
@@ -1162,6 +1163,7 @@ LANGUAGES = {
         'status.auto_mode': 'NO PEDAL',
         'status.pedal_mode': 'PEDAL',
         'player.frozen': '❄️ FROZEN',
+        'player.freeze_label': 'Freeze',
         'player.freeze_tooltip': 'F6 — freeze/resume. In Timed Notes it pauses the timeline; in pedal mode it lets you play the current note manually.',
         'player.timed_position': 'timed · {total} events',
         'settings.bpm_interval': 's / note',
@@ -7442,7 +7444,7 @@ class BotGUI(QtWidgets.QWidget):
         self.play_btn.clicked.connect(self.toggle_play)
         transport.addWidget(self.play_btn)
 
-        self.freeze_btn = HoverButton("❄ F6")
+        self.freeze_btn = HoverButton("❄ " + tr("player.freeze_label"))
         self.freeze_btn.setProperty("role", "icon")
         self.freeze_btn.setFixedHeight(36)
         self.freeze_btn.setCheckable(True)
@@ -7460,9 +7462,9 @@ class BotGUI(QtWidgets.QWidget):
         self.rec_btn.clicked.connect(self.toggle_recording)
         transport.addWidget(self.rec_btn)
 
-        self.playback_btn = HoverButton("🎵")
+        self.playback_btn = HoverButton("🎵 " + tr("player.btn_playback"))
         self.playback_btn.setProperty("role", "icon")
-        self.playback_btn.setFixedSize(40, 36)
+        self.playback_btn.setFixedHeight(36)
         self.playback_btn.setToolTip(tr('player.playback_tooltip'))
         self.playback_btn.setStatusTip(tr('player.playback_tooltip'))
         self.playback_btn.setAccessibleName(tr('player.playback_tooltip'))
@@ -7470,9 +7472,9 @@ class BotGUI(QtWidgets.QWidget):
         self.playback_btn.clicked.connect(self.load_and_play)
         transport.addWidget(self.playback_btn)
 
-        self.stop_btn = HoverButton("■")
+        self.stop_btn = HoverButton("■ " + tr("player.btn_stop_playback"))
         self.stop_btn.setProperty("role", "icon")
-        self.stop_btn.setFixedSize(40, 36)
+        self.stop_btn.setFixedHeight(36)
         self.stop_btn.setToolTip(tr('player.stop_playback_tooltip'))
         self.stop_btn.setStatusTip(tr('player.stop_playback_tooltip'))
         self.stop_btn.setAccessibleName(tr('player.stop_playback_tooltip'))
@@ -8885,9 +8887,11 @@ class BotGUI(QtWidgets.QWidget):
         self.freeze_btn.setText(
             "❄ " + (
                 tr("player.frozen").replace("❄️ ", "")
-                if self.bot.freeze_note else "F6"
+                if self.bot.freeze_note else tr("player.freeze_label")
             )
         )
+        self.playback_btn.setText("🎵 " + tr("player.btn_playback"))
+        self.stop_btn.setText("■ " + tr("player.btn_stop_playback"))
         self.freeze_btn.setToolTip(tr("player.freeze_tooltip"))
         self.freeze_btn.setStatusTip(tr("player.freeze_tooltip"))
         self.freeze_btn.setAccessibleName(tr("player.freeze_tooltip"))
