@@ -1,14 +1,7 @@
 name: Build and Release AstraKeys
 
 on:
-  # Publish only after the Tests workflow has completed successfully on main.
-  workflow_run:
-    workflows:
-      - Tests
-    types:
-      - completed
-    branches:
-      - main
+  # Releases are created only when a maintainer explicitly runs this workflow.
   workflow_dispatch:
     inputs:
       version:
