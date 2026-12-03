@@ -161,3 +161,4 @@ jobs:
                 });
                 core.notice(`Dispatched Build and Release AstraKeys for ${merge.data.sha}.`);
               }
+            }
