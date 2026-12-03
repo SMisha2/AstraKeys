@@ -1,0 +1,77 @@
+name: Bug report / Ошибка
+description: Report a reproducible problem in AstraKeys / Сообщить о проблеме
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **English / Русский**
+
+        Describe what happened and how to reproduce it. Please do not include passwords, tokens, private messages, song files, or personal paths.
+
+        Опишите, что произошло и как повторить проблему. Не прикладывайте пароли, токены, личные переписки, файлы песен или личные пути к файлам.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened? / Что произошло?
+      description: One clear sentence is enough / Достаточно одного понятного предложения
+      placeholder: F1 restarts Timed Notes instead of pausing / F1 перезапускает Timed Notes вместо паузы
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Шаги для повторения
+      description: Number the steps if possible / По возможности пронумеруйте шаги
+      placeholder: |
+        1. Open a timed-notes song
+        2. Start playback
+        3. Press F1
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result / Ожидание и фактический результат
+      placeholder: What should happen, and what happens instead? / Что должно происходить и что происходит вместо этого?
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition / Редакция
+      options:
+        - Full
+        - Lite
+        - Not sure / Не знаю
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: AstraKeys version / Версия AstraKeys
+      placeholder: "e.g. 1.5.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows version / Версия Windows
+      placeholder: "Windows 10 or Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Screenshot or short video (optional) / Скриншот или короткое видео (необязательно)
+      description: Attach only material that does not contain personal data / Прикладывайте только материалы без личных данных
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy / Конфиденциальность
+      options:
+        - label: I checked that this report contains no passwords, tokens, personal data, or private song files. / Я проверил(а), что в обращении нет паролей, токенов, личных данных или личных файлов песен.
+          required: true
