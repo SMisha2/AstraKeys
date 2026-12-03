@@ -546,6 +546,40 @@ VP_RESPONSE_CAPTURE_SCRIPT = r"""
         capturedBytes += bytes;
     };
 
+    const measureJsonSize = (root) => {
+        const pending = [root];
+        const seen = new WeakSet();
+        let estimatedBytes = 0;
+        let visited = 0;
+
+        while (pending.length) {
+            const value = pending.pop();
+            visited += 1;
+            if (visited > 10000) return null;
+
+            if (typeof value === "string") {
+                estimatedBytes += value.length * 6 + 2;
+            } else if (value === null || typeof value === "boolean" ||
+                       typeof value === "number") {
+                estimatedBytes += 16;
+            } else if (typeof value === "object") {
+                if (seen.has(value)) return null;
+                seen.add(value);
+                for (const key in value) {
+                    if (!Object.prototype.hasOwnProperty.call(value, key)) {
+                        continue;
+                    }
+                    estimatedBytes += key.length * 6 + 8;
+                    pending.push(value[key]);
+                    if (estimatedBytes > MAX_RESPONSE_BYTES) return null;
+                }
+            }
+
+            if (estimatedBytes > MAX_RESPONSE_BYTES) return null;
+        }
+        return estimatedBytes;
+    };
+
     const parseSmallJson = (url, text, byteLength) => {
         if (!text || text.length > MAX_RESPONSE_BYTES) return;
         try {
@@ -650,14 +684,12 @@ VP_RESPONSE_CAPTURE_SCRIPT = r"""
                     // already-parsed response just to measure it.
                     if (!declaredLength) return;
                     const data = this.response;
-                    const serialized = JSON.stringify(data);
-                    if (!serialized || serialized.length > MAX_RESPONSE_BYTES) {
-                        return;
-                    }
+                    const estimatedBytes = measureJsonSize(data);
+                    if (estimatedBytes === null) return;
                     remember(
                         this.responseURL || this.__astraVpUrl,
                         data,
-                        new TextEncoder().encode(serialized).byteLength
+                        estimatedBytes
                     );
                     return;
                 }

@@ -732,6 +732,7 @@ LANGUAGES = {
         'vp_browser.ready': 'Готово',
         'vp_browser.load_failed': 'Не удалось загрузить страницу',
         'vp_browser.renderer_crashed': 'Встроенная страница остановилась. Нажми «Обновить», чтобы восстановить её.',
+        'vp_browser.navigation_timeout': 'Переход не завершился. Можно повторить «Назад» или нажать «Обновить».',
         'vp_browser.fallback_external': 'Встроенное окно не ответило — открываю VP Sheets в браузере',
         'vp_browser.capture': 'Проверяю открытую композицию…',
         'vp_browser.hint': 'Найди песню через поиск VP Sheets, открой её, затем нажми «Добавить открытую песню». Можно также выделить ноты на странице перед добавлением.',
@@ -1003,6 +1004,7 @@ LANGUAGES = {
         'vp_browser.ready': 'Ready',
         'vp_browser.load_failed': 'Could not load the page',
         'vp_browser.renderer_crashed': 'The embedded page stopped. Press Reload to recover it.',
+        'vp_browser.navigation_timeout': 'Navigation did not finish. Try Back again or press Reload.',
         'vp_browser.fallback_external': 'Embedded view did not respond — opening VP Sheets in your browser',
         'vp_browser.capture': 'Reading the open sheet…',
         'vp_browser.hint': 'Search VP Sheets, open a song, then click “Add current sheet”. You can also select the notes on the page before importing.',
@@ -6338,6 +6340,12 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self._back_navigation_pending = False
         self._browser_disposed = False
         self._renderer_crashed = False
+        self._back_navigation_timeout = QtCore.QTimer(self)
+        self._back_navigation_timeout.setSingleShot(True)
+        self._back_navigation_timeout.setInterval(15000)
+        self._back_navigation_timeout.timeout.connect(
+            self._on_back_navigation_timeout
+        )
         self.back_button.setEnabled(False)
         self.reload_button.setEnabled(False)
 
@@ -6388,6 +6396,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
             return
         self._navigation_loading = True
         self._back_navigation_pending = False
+        self._back_navigation_timeout.stop()
         self.page_status.setText(tr("vp_browser.loading"))
         self._sync_navigation_controls()
 
@@ -6407,6 +6416,16 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
             return
         if self._back_navigation_pending:
             self._back_navigation_pending = False
+            self._back_navigation_timeout.stop()
+            self._sync_navigation_controls()
+
+    def _on_back_navigation_timeout(self):
+        if self._browser_disposed or self._navigation_loading:
+            return
+        if self._back_navigation_pending:
+            self._back_navigation_pending = False
+            logger.warning("VP Sheets browser back navigation timed out")
+            self.page_status.setText(tr("vp_browser.navigation_timeout"))
             self._sync_navigation_controls()
 
     def _go_back(self):
@@ -6424,6 +6443,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
             self._sync_navigation_controls()
             return
         self._back_navigation_pending = True
+        self._back_navigation_timeout.start()
         self._sync_navigation_controls()
         # Defer the history operation outside the button's signal dispatch.
         QtCore.QTimer.singleShot(0, self._perform_back_navigation)
@@ -6434,6 +6454,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         try:
             if not self.page.history().canGoBack():
                 self._back_navigation_pending = False
+                self._back_navigation_timeout.stop()
                 self._sync_navigation_controls()
                 return
             self.view.back()
@@ -6441,6 +6462,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
             logger.warning("VP Sheets browser back navigation failed: %s", exc)
             self._navigation_loading = False
             self._back_navigation_pending = False
+            self._back_navigation_timeout.stop()
             self.page_status.setText(tr("vp_browser.load_failed"))
             self._sync_navigation_controls()
 
@@ -6468,6 +6490,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self._renderer_crashed = True
         self._navigation_loading = False
         self._back_navigation_pending = False
+        self._back_navigation_timeout.stop()
         logger.error(
             "VP Sheets WebEngine renderer terminated (status=%s, exit_code=%s)",
             status,
@@ -6487,6 +6510,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
             return
         self._navigation_loading = False
         self._back_navigation_pending = False
+        self._back_navigation_timeout.stop()
         self._sync_navigation_controls()
         if not ok:
             if self._renderer_crashed:
@@ -6573,6 +6597,7 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
 
     def closeEvent(self, event):
         self._browser_disposed = True
+        self._back_navigation_timeout.stop()
         try:
             self.view.stop()
         except RuntimeError:

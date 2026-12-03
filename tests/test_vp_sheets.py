@@ -323,4 +323,6 @@ def test_browser_response_capture_has_strict_memory_and_concurrency_limits():
     assert "MAX_CAPTURE_ITEMS = 12" in VP_RESPONSE_CAPTURE_SCRIPT
     assert "MAX_CONCURRENT_CAPTURES = 4" in VP_RESPONSE_CAPTURE_SCRIPT
     assert "reader.cancel()" in VP_RESPONSE_CAPTURE_SCRIPT
+    assert "const measureJsonSize = (root)" in VP_RESPONSE_CAPTURE_SCRIPT
+    assert "JSON.stringify(data)" not in VP_RESPONSE_CAPTURE_SCRIPT
     assert "response.clone().json()" not in VP_RESPONSE_CAPTURE_SCRIPT
