@@ -5,6 +5,7 @@ from astrakeys_core.vp_sheets import (
     _plain_text,
     extract_vp_sheet_candidates,
     normalize_vp_sheet_notes,
+    VP_RESPONSE_CAPTURE_SCRIPT,
 )
 
 
@@ -313,3 +314,13 @@ def test_import_keeps_note_glued_to_artist_as_first_playable_note():
     name, notes = candidates[0]
     assert name == "Experience Flows in You - Tony Ann"
     assert notes == f"{TRANSPOSE_START}1{TRANSPOSE_END} X 6 [qwe] r t y u i o p"
+
+
+
+def test_browser_response_capture_has_strict_memory_and_concurrency_limits():
+    assert "MAX_RESPONSE_BYTES = 256 * 1024" in VP_RESPONSE_CAPTURE_SCRIPT
+    assert "MAX_CAPTURE_BYTES = 2 * 1024 * 1024" in VP_RESPONSE_CAPTURE_SCRIPT
+    assert "MAX_CAPTURE_ITEMS = 12" in VP_RESPONSE_CAPTURE_SCRIPT
+    assert "MAX_CONCURRENT_CAPTURES = 4" in VP_RESPONSE_CAPTURE_SCRIPT
+    assert "reader.cancel()" in VP_RESPONSE_CAPTURE_SCRIPT
+    assert "response.clone().json()" not in VP_RESPONSE_CAPTURE_SCRIPT

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
 
 import mido
+
+logger = logging.getLogger(__name__)
 
 CTRL_PREFIX = "~"
 G0_KEYS = "1234567890qwertyuiopasdfghjklzxcvbnm"
@@ -59,21 +62,45 @@ def fold_pitch(pitch: int) -> int:
     return pitch
 
 
+def _is_recoverable_data_byte_error(error: Exception) -> bool:
+    return "data byte must be in range 0..127" in str(error).casefold()
+
+
 def read_midi(
     path: str | Path,
     include_drums: bool = False,
     respect_sustain: bool = False,
+    _clip_invalid_data_bytes: bool = False,
 ) -> list[tuple[float, float, int, int]]:
     """Read MIDI note pairs and optionally extend notes with sustain pedal CC64.
 
     mido's merged iterator converts tick deltas to seconds and applies tempo
     changes across tracks. Repeated notes of the same pitch are paired FIFO.
     Sustain is opt-in to preserve the historical note-off behavior by default.
+    Files with out-of-range data bytes get one conservative recovery attempt
+    using Mido's clip mode; unrelated parse errors are never bypassed.
     """
     midi_path = Path(path)
     try:
-        midi = mido.MidiFile(str(midi_path))
+        midi = mido.MidiFile(
+            str(midi_path),
+            clip=_clip_invalid_data_bytes,
+        )
     except (OSError, EOFError, ValueError) as exc:
+        if (
+            not _clip_invalid_data_bytes
+            and _is_recoverable_data_byte_error(exc)
+        ):
+            logger.warning(
+                "Recovering malformed MIDI data bytes with Mido clip mode: %s",
+                midi_path,
+            )
+            return read_midi(
+                midi_path,
+                include_drums=include_drums,
+                respect_sustain=respect_sustain,
+                _clip_invalid_data_bytes=True,
+            )
         raise ValueError(f"Не удалось прочитать MIDI-файл: {exc}") from exc
 
     if midi.type == 2:
