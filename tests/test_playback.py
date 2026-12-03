@@ -235,3 +235,46 @@ def test_no_pedal_bpm_controls_note_spacing_not_key_hold(bpm, speed, expected_in
     assert interval == pytest.approx(expected_interval)
     assert key_down <= 0.035
     assert key_down < interval
+
+
+
+def test_timed_events_run_without_manual_pedal_in_auto_mode():
+    from astrakeys_core.playback import should_wait_for_timed_event
+
+    assert not should_wait_for_timed_event(
+        "press", auto_play_no_pedal=True, pedal_down=False
+    )
+    assert not should_wait_for_timed_event(
+        "release", auto_play_no_pedal=True, pedal_down=True
+    )
+
+
+def test_timed_events_wait_for_pedal_down_and_up_in_pedal_mode():
+    from astrakeys_core.playback import should_wait_for_timed_event
+
+    assert should_wait_for_timed_event(
+        "press", auto_play_no_pedal=False, pedal_down=False
+    )
+    assert not should_wait_for_timed_event(
+        "press", auto_play_no_pedal=False, pedal_down=True
+    )
+    assert should_wait_for_timed_event(
+        "release", auto_play_no_pedal=False, pedal_down=True
+    )
+    assert not should_wait_for_timed_event(
+        "release", auto_play_no_pedal=False, pedal_down=False
+    )
+
+
+def test_timed_events_respect_pause_and_freeze_in_both_pedal_modes():
+    from astrakeys_core.playback import should_wait_for_timed_event
+
+    for auto_play in (True, False):
+        assert should_wait_for_timed_event(
+            "press", auto_play_no_pedal=auto_play, pedal_down=True,
+            playback_paused=True,
+        )
+        assert should_wait_for_timed_event(
+            "release", auto_play_no_pedal=auto_play, pedal_down=False,
+            frozen=True,
+        )

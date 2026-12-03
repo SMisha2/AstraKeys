@@ -149,7 +149,7 @@ def test_convert_notes_returns_astrakeys_compatible_notation():
         (0.0, 0.2, 60, 100),
         (0.01, 0.2, 64, 95),
         (0.5, 0.7, 67, 100),
-    ], ConversionOptions(chord_window_ms=30, rests=True))
+    ], ConversionOptions(chord_window_ms=30, rests=True, timing_mode="grid"))
 
     assert result.text
     assert "[" in result.text
@@ -204,6 +204,7 @@ def test_conversion_options_normalize_numeric_strings_before_conversion():
         wrap="8",
         min_velocity="0",
         min_duration_ms="0",
+        timing_mode="grid",
     )
 
     result = convert_notes([(0.0, 0.25, 60, 100)], options)
@@ -530,3 +531,56 @@ def test_midi_reader_does_not_retry_unrelated_parse_errors(monkeypatch):
         converter.read_midi("broken.mid")
 
     assert calls == [False]
+
+
+
+def test_pedal_grid_mode_round_trips_note_starts_and_releases():
+    notes = [
+        (10.00004, 10.25006, 60, 100),
+        (10.12506, 10.20004, 64, 90),
+    ]
+
+    result = convert_notes(notes, ConversionOptions(timing_mode="pedal_grid"))
+
+    assert is_timed_note_text(result.text)
+    assert "g press" in result.text
+    assert "g release" in result.text
+    assert result.step_seconds == pytest.approx(0.0001)
+    events = parse_timed_note_text(result.text)
+    assert events is not None
+
+    actual = {
+        (event["key"], event["action"]): event["time"]
+        for event in events
+    }
+    assert actual[("t", "press")] == pytest.approx(0.0, abs=0.00005)
+    assert actual[("t", "release")] == pytest.approx(0.25, abs=0.00005)
+    assert actual[("u", "press")] == pytest.approx(0.125, abs=0.00005)
+    assert actual[("u", "release")] == pytest.approx(0.2, abs=0.00005)
+    assert result.output_notes == 2
+
+
+def test_pedal_grid_is_the_default_and_legacy_modes_remain_available():
+    result = convert_notes(
+        [(0.0, 0.125, 60, 100)],
+        ConversionOptions(),
+    )
+
+    assert "g press" in result.text
+    assert ConversionOptions(timing_mode="exact").timing_mode == "exact"
+    assert ConversionOptions(timing_mode="grid").timing_mode == "grid"
+
+
+def test_timed_note_parser_decodes_grid_indices_and_legacy_milliseconds():
+    grid_text = "t {1250g press} t {2500g release}"
+    ms_text = "u {125ms press} u {250ms release}"
+
+    grid_events = parse_timed_note_text(grid_text)
+    ms_events = parse_timed_note_text(ms_text)
+
+    assert grid_events is not None
+    assert ms_events is not None
+    assert grid_events[0]["time"] == pytest.approx(0.125)
+    assert grid_events[1]["time"] == pytest.approx(0.25)
+    assert ms_events[0]["time"] == pytest.approx(0.125)
+    assert ms_events[1]["time"] == pytest.approx(0.25)

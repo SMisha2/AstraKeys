@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from AstraKeys import RobloxPianoBot
+from AstraKeys import TIMED_MARKER, RobloxPianoBot
 
 
 def test_timed_playback_scopes_ctrl_to_the_matching_key_press():
@@ -95,3 +95,33 @@ def test_timed_playback_can_start_at_a_later_event():
     assert player.pressed == ["w"]
     assert player.released == ["w"]
     assert player.playback_start_index == 0
+
+
+
+def test_timed_notes_f1_pauses_and_resumes_without_stopping_or_restarting():
+    class FakePlayer:
+        song = TIMED_MARKER + "q {100ms release}"
+        is_playback = True
+        playback_start_index = 2
+        pause_toggles = 0
+        starts = 0
+        stops = 0
+
+        def toggle_playback_pause(self):
+            self.pause_toggles += 1
+
+        def start_playback(self, start_index=0):
+            self.starts += 1
+
+        def stop_playback(self):
+            self.stops += 1
+
+    player = FakePlayer()
+
+    RobloxPianoBot.toggle_play_smart(player)
+    RobloxPianoBot.toggle_play_smart(player)
+
+    assert player.pause_toggles == 2
+    assert player.starts == 0
+    assert player.stops == 0
+    assert player.playback_start_index == 2

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import mido
 
+from .notes import TIMED_GRID_STEP_MS
+
 logger = logging.getLogger(__name__)
 
 CTRL_PREFIX = "~"
@@ -356,7 +358,7 @@ class ConversionOptions:
     range_mode: str = "ctrl"
     wrap: int = 0
     rests: bool = False
-    timing_mode: str = "grid"
+    timing_mode: str = "pedal_grid"
     min_velocity: int = 0
     min_duration_ms: float = 0.0
     include_drums: bool = False
@@ -408,7 +410,9 @@ class ConversionOptions:
             raise ValueError("Максимум нот в аккорде должно быть от 0 до 10.")
         if not isinstance(self.range_mode, str) or self.range_mode not in {"ctrl", "fold", "drop"}:
             raise ValueError("Неизвестный режим обработки диапазона.")
-        if not isinstance(self.timing_mode, str) or self.timing_mode not in {"grid", "exact"}:
+        if not isinstance(self.timing_mode, str) or self.timing_mode not in {
+            "grid", "exact", "pedal_grid"
+        }:
             raise ValueError("Неизвестный режим сохранения таймингов.")
         if not 0 <= self.wrap <= 500:
             raise ValueError("Перенос строк должен быть от 0 до 500 токенов.")
@@ -433,21 +437,36 @@ class ConversionResult:
 def render_timed_tokens(
     notes: list[tuple[float, float, int, int]],
     table: dict[int, str],
+    grid_step_ms: float | None = None,
 ) -> tuple[list[str], int]:
-    """Render independent press/release events without quantizing their timing.
+    """Render note-on/note-off events on an optional integer time grid.
 
-    The output uses the timed notation already understood by AstraKeys. A
-    minimum one-millisecond hold is kept because the event parser works in ms.
+    Without grid_step_ms this keeps the legacy millisecond notation.
+    With a grid step, each event is written as an integer cell index (g),
+    so playback can reconstruct the event timeline without quantizing it to
+    a guessed BPM. A minimum one-cell hold prevents zero-length key presses.
     """
     if not notes:
         return [], 0
+    if grid_step_ms is not None:
+        grid_step_ms = float(grid_step_ms)
+        if not math.isfinite(grid_step_ms) or grid_step_ms <= 0:
+            raise ValueError("Grid step must be a positive finite number.")
 
     origin = min(item[0] for item in notes)
+    unit = "ms" if grid_step_ms is None else "g"
+
+    def to_units(timestamp: float) -> int:
+        milliseconds = max(0.0, (timestamp - origin) * 1000.0)
+        if grid_step_ms is None:
+            return round(milliseconds)
+        return round(milliseconds / grid_step_ms)
+
     notes_by_pitch: dict[int, list[tuple[int, int]]] = defaultdict(list)
     for start, end, pitch, _velocity in notes:
-        start_ms = max(0, round((start - origin) * 1000.0))
-        end_ms = max(start_ms + 1, round((end - origin) * 1000.0))
-        notes_by_pitch[pitch].append((start_ms, end_ms))
+        start_units = to_units(start)
+        end_units = max(start_units + 1, to_units(end))
+        notes_by_pitch[pitch].append((start_units, end_units))
 
     events: list[tuple[int, int, int, str, str]] = []
     starts_per_time: dict[int, int] = defaultdict(int)
@@ -475,7 +494,7 @@ def render_timed_tokens(
 
     events.sort(key=lambda item: (item[0], item[1], item[2]))
     tokens = [
-        f"{key} {{{timestamp}ms {action}}}"
+        f"{key} {{{timestamp}{unit} {action}}}"
         for timestamp, _priority, _pitch, key, action in events
     ]
     chords = sum(1 for count in starts_per_time.values() if count > 1)
@@ -539,12 +558,18 @@ def convert_notes(
         raise ValueError("После применения фильтров не осталось нот.")
 
     step = 60.0 / (options.bpm * options.subdivisions)
-    if options.timing_mode == "exact":
-        # Exact mode must not pay for phase search or grid clustering.
-        # The slots field is intentionally empty because the result is an
-        # event stream rather than a quantized grid.
+    if options.timing_mode in {"exact", "pedal_grid"}:
+        # Timed modes keep every note-on and note-off. The pedal grid is a
+        # 0.1 ms integer timebase, not BPM quantization, so tempo changes,
+        # swing and deliberately off-grid notes remain intact.
         slots = {}
-        tokens, chords = render_timed_tokens(prepared, table)
+        if options.timing_mode == "pedal_grid":
+            tokens, chords = render_timed_tokens(
+                prepared, table, grid_step_ms=TIMED_GRID_STEP_MS
+            )
+            step = TIMED_GRID_STEP_MS / 1000.0
+        else:
+            tokens, chords = render_timed_tokens(prepared, table)
         trimmed = 0
     else:
         slots, quantize_stats = quantize(
@@ -566,12 +591,19 @@ def convert_notes(
     else:
         output = " ".join(tokens)
 
-    if options.timing_mode == "exact":
+    if options.timing_mode == "pedal_grid":
         stats = (
             f"Нот: {len(prepared)} из {len(notes)} "
             f"(фильтр {dropped_filter}, вне диапазона {dropped_range}) · "
             f"Аккордов: {chords} · "
-            "Точный тайминг: начала и длительности сохранены"
+            "Педальная сетка: шаг 0,1 мс; начала и отпускания сохранены"
+        )
+    elif options.timing_mode == "exact":
+        stats = (
+            f"Нот: {len(prepared)} из {len(notes)} "
+            f"(фильтр {dropped_filter}, вне диапазона {dropped_range}) · "
+            f"Аккордов: {chords} · "
+            "Точный тайминг в миллисекундах: начала и длительности сохранены"
         )
     else:
         stats = (

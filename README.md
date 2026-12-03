@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/▶_Watch_Demo-8a8a8a?style=for-the-badge&labelColor=0a0a0a" alt="Watch demo">
 </a>
 <a href="https://github.com/SMisha2/AstraKeys/issues/new/choose">
-  <img src="https://img.shields.io/badge/🐛_Report_Bug-e05a4d?style=for-the-badge&labelColor=0a0a0a" alt="Report bug">
+  <img src="https://img.shields.io/badge/🐛_Report_Bug_/_Suggest-e05a4d?style=for-the-badge&labelColor=0a0a0a" alt="Report a bug or suggest a feature">
 </a>
 <a href="https://github.com/SMisha2/AstraKeys/stargazers">
   <img src="https://img.shields.io/badge/⭐_Star-d4af37?style=for-the-badge&labelColor=0a0a0a" alt="Star on GitHub">
@@ -405,14 +405,11 @@ graph LR
 
 Нажми **🎼 MIDI-конвертер** в левой панели AstraKeys:
 
-1. Открой файл `.mid`, `.midi` или `.kar`.
-2. Настрой BPM, деления на долю и окно группировки аккордов.
-3. При необходимости включи фильтры velocity и длительности, паузы и обработку нот вне диапазона.
-4. В разделе **Сохранение времени** выбери режим:
-   - **Сетка** — компактная нотация с квантованием, как в прежних версиях.
-   - **Точный тайминг + длительность** — сохраняет индивидуальное начало и отпускание каждой ноты, не подгоняя их под сетку.
-5. При необходимости включи **Учитывать MIDI-педаль sustain (CC64)**. Настройка выключена по умолчанию, чтобы не менять старые результаты.
-6. Нажми **Конвертировать**. Результат можно скопировать, сохранить в TXT или сразу добавить в плейлист AstraKeys. Для timed-композиций редактор нот позволяет выбрать, с какой ноты начать воспроизведение.
+1. Открой MIDI/KAR, аудио- или видеофайл.
+2. При необходимости настрой диапазон клавиш и фильтры velocity/длительности.
+3. **Педальная сетка включена всегда.** Каждое нажатие и отпускание сохраняется отдельным событием с разрешением 0,1 мс. События не подгоняются к одному BPM, поэтому сохраняются смены темпа, свинг и ноты между долями.
+4. Для MIDI по умолчанию учитывается sustain-педаль CC64: ноты продолжаются до отпускания педали.
+5. Нажми **Конвертировать**. Результат можно скопировать, сохранить в TXT или сразу добавить в плейлист AstraKeys. Формат `g` автоматически расшифровывается проигрывателем в абсолютные времена событий, а режим игры с педалью отдельно ждёт нажатия/отпускания педали.
 
 Настройки конвертера хранятся отдельно в `%APPDATA%\\AstraKeys\\converter_settings.json`. MIDI/KAR-конвертация доступна в обычном EXE и не требует нейросетевых моделей.
 
@@ -520,7 +517,7 @@ Files are written to `dist/`:
 
 The Full build includes Qt WebEngine for the embedded VP Sheets browser. Lite excludes the Chromium-based WebEngine packages; its VP Sheets button opens the official site in the system browser. The Lite self-test verifies that WebEngine was not bundled.
 
-The same process runs in GitHub Actions. After changes are merged to `main`, CI tests the code, builds both editions, launches each EXE in self-test mode and publishes one GitHub Release containing both executables, both checksums, both build manifests and separate build-provenance attestations. A release is not published if either edition fails.
+The same process runs in GitHub Actions. After the full PR checks pass (tests, lint, compile and Full/Lite Windows smoke build), eligible same-repository PRs are automatically squash-merged into `main`. The merge starts the release workflow, which repeats regression tests, builds both editions, launches each EXE in self-test mode and publishes one GitHub Release containing both executables, both checksums, both build manifests and separate build-provenance attestations. A PR is not merged when CI fails, its tested commit has changed or it has merge conflicts; a release is not published if either edition fails. See [automatic merge and release policy](docs/RELEASE_AUTOMATION.md).
 
 </details>
 
@@ -612,6 +609,20 @@ pip install sounddevice numpy
 </details>
 
 <br>
+
+
+---
+
+## 💬 Feedback, bugs and suggestions
+
+Your feedback helps improve AstraKeys.
+
+- **Report a bug:** [Open the bug report form](https://github.com/SMisha2/AstraKeys/issues/new?template=bug_report.yml).
+- **Suggest a feature:** [Open the suggestion form](https://github.com/SMisha2/AstraKeys/issues/new?template=feature_request.yml).
+- **From the app:** press **Ctrl+Shift+B**, choose Bug, Crash or Suggestion, review the draft, then submit it on GitHub.
+
+Issues are public. Include the app version, Full/Lite edition and steps to reproduce. Never attach passwords, access tokens, private messages, personal file paths or private song files. Screenshots and short videos are useful when they contain no personal information.
+
 
 ---
 

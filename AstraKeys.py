@@ -92,6 +92,7 @@ from astrakeys_core.playback import (
     normalize_bpm,
     no_pedal_timing,
     should_show_bpm_controls,
+    should_wait_for_timed_event,
 )
 from astrakeys_core.audio import synthesize_audio_block
 from astrakeys_core.converter import convert_notes
@@ -888,7 +889,8 @@ LANGUAGES = {
         'status.auto_mode': 'БЕЗ ПЕДАЛИ',
         'status.pedal_mode': 'ПЕДАЛЬ',
         'player.frozen': '❄️ ЗАМОРОЖЕНО',
-        'player.freeze_tooltip': 'F6 — снять заморозку · педаль — сыграть одну ноту',
+        'player.freeze_label': 'Заморозка',
+        'player.freeze_tooltip': 'F6 — заморозить/продолжить. В Timed Notes останавливает таймлайн; в режиме педали позволяет сыграть текущую ноту вручную.',
         'player.timed_position': 'по времени · {total} событий',
         'settings.bpm_interval': 'с / нота',
         'playlist.bulk_added': 'Добавлено песен: {count}',
@@ -1161,7 +1163,8 @@ LANGUAGES = {
         'status.auto_mode': 'NO PEDAL',
         'status.pedal_mode': 'PEDAL',
         'player.frozen': '❄️ FROZEN',
-        'player.freeze_tooltip': 'F6 — unfreeze · pedal — play one note',
+        'player.freeze_label': 'Freeze',
+        'player.freeze_tooltip': 'F6 — freeze/resume. In Timed Notes it pauses the timeline; in pedal mode it lets you play the current note manually.',
         'player.timed_position': 'timed · {total} events',
         'settings.bpm_interval': 's / note',
         'playlist.bulk_added': 'Songs added: {count}',
@@ -4054,10 +4057,11 @@ class RobloxPianoBot(QtCore.QObject):
         if not self.is_playback:
             return
         self.playback_paused = not self.playback_paused
-        if self.playback_paused:
-            self.playback_pause_time = time.perf_counter()
-        else:
-            self.playback_elapsed += time.perf_counter() - self.playback_pause_time
+        self.playback_pause_time = (
+            time.perf_counter() if self.playback_paused else 0.0
+        )
+        # The worker accounts for the complete blocked interval. Updating the
+        # elapsed time here as well would double-count pauses.
         self._gui_update()
 
     def _playback_worker(self):
@@ -4072,45 +4076,92 @@ class RobloxPianoBot(QtCore.QObject):
             self.playback_start_index = 0
             self._gui_update()
             return
+
         # Rebase the selected event to zero so choosing a later note starts
         # immediately instead of waiting through the skipped beginning.
         start_offset = max(0.0, float(events[0]["time"]) / speed)
         start = time.perf_counter() - start_offset
         self.playback_elapsed = 0
+
         for ev in events:
             if self.playback_stop:
                 break
-            ev_time = ev['time'] / speed
+
+            action = str(ev.get("action", ""))
+            ev_time = float(ev["time"]) / speed
             if self.playback_limit and ev_time > self.playback_limit:
                 break
+
             target = start + ev_time + self.playback_elapsed
-            while time.perf_counter() < target - 0.001:
-                if self.playback_stop:
-                    break
-                if self.playback_paused:
-                    self.playback_elapsed += time.perf_counter() - self.playback_pause_time
-                    self.playback_pause_time = time.perf_counter()
-                    target = start + ev_time + self.playback_elapsed
-                    time.sleep(0.05)
+            while not self.playback_stop:
+                must_wait = should_wait_for_timed_event(
+                    action,
+                    auto_play_no_pedal=bool(
+                        getattr(self, "auto_play_no_pedal", True)
+                    ),
+                    pedal_down=bool(getattr(self, "hold_star", False)),
+                    playback_paused=bool(
+                        getattr(self, "playback_paused", False)
+                    ),
+                    frozen=bool(getattr(self, "freeze_note", False)),
+                )
+                if must_wait:
+                    wait_started = time.perf_counter()
+                    while (
+                        not self.playback_stop
+                        and should_wait_for_timed_event(
+                            action,
+                            auto_play_no_pedal=bool(
+                                getattr(self, "auto_play_no_pedal", True)
+                            ),
+                            pedal_down=bool(getattr(self, "hold_star", False)),
+                            playback_paused=bool(
+                                getattr(self, "playback_paused", False)
+                            ),
+                            frozen=bool(getattr(self, "freeze_note", False)),
+                        )
+                    ):
+                        time.sleep(0.01)
+
+                    waited = max(0.0, time.perf_counter() - wait_started)
+                    self.playback_elapsed += waited
+                    target += waited
                     continue
+
                 remaining = target - time.perf_counter()
-                if remaining > 0.05:
-                    time.sleep(0.005)
-                elif remaining > 0.01:
-                    time.sleep(0.002)
-                else:
-                    time.sleep(0.0005)
+                if remaining <= 0:
+                    break
+                if remaining > 0.003:
+                    # Sleep while the deadline is still far enough away,
+                    # leaving the final 3 ms for a high-resolution wait.
+                    time.sleep(min(0.005, remaining - 0.002))
+                    continue
+
+                # Normal sleep granularity can exceed the remaining MIDI event
+                # interval on Windows. Spin only for this short final window
+                # and keep checking pause/pedal/freeze controls.
+                must_wait = should_wait_for_timed_event(
+                    action,
+                    auto_play_no_pedal=bool(
+                        getattr(self, "auto_play_no_pedal", True)
+                    ),
+                    pedal_down=bool(getattr(self, "hold_star", False)),
+                    playback_paused=bool(
+                        getattr(self, "playback_paused", False)
+                    ),
+                    frozen=bool(getattr(self, "freeze_note", False)),
+                )
+                if must_wait:
+                    continue
+                if time.perf_counter() >= target:
+                    break
+
             if self.playback_stop:
                 break
-            if self.playback_paused:
-                while self.playback_paused and not self.playback_stop:
-                    time.sleep(0.05)
-                if self.playback_stop:
-                    break
-                self.playback_pause_time = time.perf_counter()
-            chord_str, action = ev['key'], ev['action']
-            if action == 'press':
-                ctrl_event = bool(ev.get('ctrl'))
+
+            chord_str = ev["key"]
+            if action == "press":
+                ctrl_event = bool(ev.get("ctrl"))
                 if ctrl_event:
                     if self.keyboard:
                         try:
@@ -4123,16 +4174,17 @@ class RobloxPianoBot(QtCore.QObject):
                         self._ctrl_active = True
 
                 try:
-                    for k in chord_str:
-                        self.press_key(k)
+                    for key in chord_str:
+                        self.press_key(key)
                 finally:
-                    # Match the live text player: Ctrl modifies the key-down
-                    # event only and must not affect later notes in the timeline.
+                    # Ctrl modifies the key-down event only and must not
+                    # affect later notes in the timeline.
                     if ctrl_event:
                         self._release_ctrl()
-            elif action == 'release':
-                for k in chord_str:
-                    self.release_key(k)
+            elif action == "release":
+                for key in chord_str:
+                    self.release_key(key)
+
         self.release_all()
         self.is_playback = False
         self.playback_limit = 0
@@ -4489,7 +4541,9 @@ class RobloxPianoBot(QtCore.QObject):
     def toggle_play_smart(self):
         if self.song.startswith(TIMED_MARKER):
             if self.is_playback:
-                self.stop_playback()
+                # F1 is a pause/resume control for timed notes, not a restart.
+                # The Stop button / F9 remains the explicit way to cancel playback.
+                self.toggle_playback_pause()
                 return
             content = self.song[len(TIMED_MARKER):]
             events = parse_timed_note_text(content)
@@ -6827,7 +6881,7 @@ class SongNotesEditorDialog(QtWidgets.QDialog):
             token = match.group(1)
             if not token:
                 continue
-            if self._was_timed and (match.group(3) or "").casefold() == "release":
+            if self._was_timed and (match.group(4) or "").casefold() == "release":
                 continue
             display_index += 1
             offset = self._source_prefix + match.start()
@@ -7408,11 +7462,13 @@ class BotGUI(QtWidgets.QWidget):
         self.play_btn.clicked.connect(self.toggle_play)
         transport.addWidget(self.play_btn)
 
-        self.freeze_btn = HoverButton("❄ F6")
+        self.freeze_btn = HoverButton("❄ " + tr("player.freeze_label"))
         self.freeze_btn.setProperty("role", "icon")
         self.freeze_btn.setFixedHeight(36)
         self.freeze_btn.setCheckable(True)
-        self.freeze_btn.setToolTip("F6 — freeze current note")
+        self.freeze_btn.setToolTip(tr("player.freeze_tooltip"))
+        self.freeze_btn.setStatusTip(tr("player.freeze_tooltip"))
+        self.freeze_btn.setAccessibleName(tr("player.freeze_tooltip"))
         self.freeze_btn.toggled.connect(self._on_freeze_toggled)
         transport.addWidget(self.freeze_btn)
 
@@ -7424,18 +7480,22 @@ class BotGUI(QtWidgets.QWidget):
         self.rec_btn.clicked.connect(self.toggle_recording)
         transport.addWidget(self.rec_btn)
 
-        self.playback_btn = HoverButton("🎵")
+        self.playback_btn = HoverButton("🎵 " + tr("player.btn_playback"))
         self.playback_btn.setProperty("role", "icon")
-        self.playback_btn.setFixedSize(40, 36)
+        self.playback_btn.setFixedHeight(36)
         self.playback_btn.setToolTip(tr('player.playback_tooltip'))
+        self.playback_btn.setStatusTip(tr('player.playback_tooltip'))
+        self.playback_btn.setAccessibleName(tr('player.playback_tooltip'))
         self._i18n_widgets.setdefault('player.playback_tooltip', []).append(('tooltip', self.playback_btn))
         self.playback_btn.clicked.connect(self.load_and_play)
         transport.addWidget(self.playback_btn)
 
-        self.stop_btn = HoverButton("■")
+        self.stop_btn = HoverButton("■ " + tr("player.btn_stop_playback"))
         self.stop_btn.setProperty("role", "icon")
-        self.stop_btn.setFixedSize(40, 36)
+        self.stop_btn.setFixedHeight(36)
         self.stop_btn.setToolTip(tr('player.stop_playback_tooltip'))
+        self.stop_btn.setStatusTip(tr('player.stop_playback_tooltip'))
+        self.stop_btn.setAccessibleName(tr('player.stop_playback_tooltip'))
         self._i18n_widgets.setdefault('player.stop_playback_tooltip', []).append(('tooltip', self.stop_btn))
         self.stop_btn.clicked.connect(self.bot.stop_playback)
         self.stop_btn.hide()
@@ -7445,15 +7505,21 @@ class BotGUI(QtWidgets.QWidget):
         self.pause_btn.setProperty("role", "icon")
         self.pause_btn.setFixedHeight(36); self.pause_btn.setMinimumWidth(110)
         self.pause_btn.setToolTip(tr('player.pause_tooltip'))
+        self.pause_btn.setStatusTip(tr('player.pause_tooltip'))
+        self.pause_btn.setAccessibleName(tr('player.pause_tooltip'))
         self._i18n_widgets.setdefault('player.pause_tooltip', []).append(('tooltip', self.pause_btn))
         self.pause_btn.clicked.connect(self.bot.toggle_playback_pause)
         self.pause_btn.hide()
         transport.addWidget(self.pause_btn)
 
         self.next_song_btn = self._icon_btn("⏭", 'player.next_song_tooltip', size=36)
+        self.next_song_btn.setAccessibleName(tr('player.next_song_tooltip'))
+        self.next_song_btn.setStatusTip(tr('player.next_song_tooltip'))
         self.next_song_btn.clicked.connect(lambda: (self.bot.next_song(), self.refresh()))
         transport.addWidget(self.next_song_btn)
         self.next_mode_btn = self._icon_btn("🔀", 'player.next_mode_tooltip', size=36)
+        self.next_mode_btn.setAccessibleName(tr('player.next_mode_tooltip'))
+        self.next_mode_btn.setStatusTip(tr('player.next_mode_tooltip'))
         self.next_mode_btn.clicked.connect(self.next_mode)
         transport.addWidget(self.next_mode_btn)
         transport.addStretch()
@@ -7759,7 +7825,7 @@ class BotGUI(QtWidgets.QWidget):
             (
                 match for match in MIXED_TOKEN_RE.finditer(content)
                 if match.start() >= relative_offset
-                and (match.group(3) or "").casefold() != "release"
+                and (match.group(4) or "").casefold() != "release"
             ),
             None,
         )
@@ -7773,7 +7839,11 @@ class BotGUI(QtWidgets.QWidget):
             raw_key = "".join(raw_key[1:-1].split())
         keys = "".join(char for char in raw_key if char in ROBLOX_KEYS)
         target_time = (
-            round(float(selected.group(2)) / 1000.0, 4)
+            round(
+                float(selected.group(2))
+                * (0.0001 if (selected.group(3) or "").casefold() == "g" else 0.001),
+                4,
+            )
             if selected.group(2) is not None else None
         )
         events = parse_timed_note_text(content) or []
@@ -8808,9 +8878,18 @@ class BotGUI(QtWidgets.QWidget):
                 self.pos_lbl.setText(f"{self.bot.note_index}/{len(self.bot.song)}")
         except Exception:
             self.pos_lbl.setText("0/0")
-        if self.bot.freeze_note and self.bot.playing:
+        if self.bot.freeze_note and (
+            self.bot.playing or (song_is_timed and self.bot.is_playback)
+        ):
             self.play_btn.setText(tr("player.frozen"))
             self.play_btn.setToolTip(tr("player.freeze_tooltip"))
+        elif song_is_timed and self.bot.is_playback:
+            if self.bot.playback_paused:
+                self.play_btn.setText("▶ " + tr('player.btn_resume_playback'))
+                self.play_btn.setToolTip(tr('player.pause_tooltip'))
+            else:
+                self.play_btn.setText("⏸ " + tr('player.btn_pause_playback'))
+                self.play_btn.setToolTip(tr('player.pause_tooltip'))
         elif self.bot.playing:
             self.play_btn.setText("⏸ " + tr('player.btn_pause'))
             self.play_btn.setToolTip(tr('player.pause_tooltip'))
@@ -8827,7 +8906,17 @@ class BotGUI(QtWidgets.QWidget):
             self.pause_btn.setText("⏸ " + tr('player.btn_pause_playback'))
         self.freeze_btn.blockSignals(True)
         self.freeze_btn.setChecked(bool(self.bot.freeze_note))
-        self.freeze_btn.setText("❄ FROZEN" if self.bot.freeze_note else "❄ F6")
+        self.freeze_btn.setText(
+            "❄ " + (
+                tr("player.frozen").replace("❄️ ", "")
+                if self.bot.freeze_note else tr("player.freeze_label")
+            )
+        )
+        self.playback_btn.setText("🎵 " + tr("player.btn_playback"))
+        self.stop_btn.setText("■ " + tr("player.btn_stop_playback"))
+        self.freeze_btn.setToolTip(tr("player.freeze_tooltip"))
+        self.freeze_btn.setStatusTip(tr("player.freeze_tooltip"))
+        self.freeze_btn.setAccessibleName(tr("player.freeze_tooltip"))
         self.freeze_btn.blockSignals(False)
         if self.bot.is_recording and not self._last_recording:
             self._start_record_pulse()

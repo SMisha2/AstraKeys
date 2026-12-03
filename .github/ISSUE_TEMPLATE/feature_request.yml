@@ -1,0 +1,59 @@
+name: Feature request / Предложение
+description: Suggest an improvement for AstraKeys / Предложить улучшение
+title: "[Suggestion] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **English / Русский**
+
+        Explain what problem this would solve and how you would like the feature to work.
+
+        Опишите, какую проблему решит предложение и как, по вашему мнению, функция должна работать.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is inconvenient today? / Что сейчас неудобно?
+      placeholder: Describe the situation / Опишите ситуацию
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea / Ваша идея
+      description: Describe the desired behavior or workflow / Опишите желаемое поведение или сценарий
+    validations:
+      required: true
+  - type: textarea
+    id: benefit
+    attributes:
+      label: Who would benefit and how? / Кому и чем это поможет?
+      placeholder: Explain the benefit / Объясните пользу
+    validations:
+      required: false
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition / Редакция
+      options:
+        - Full
+        - Lite
+        - Both / Обе
+        - Not sure / Не знаю
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: AstraKeys version (optional) / Версия AstraKeys (необязательно)
+      placeholder: "e.g. 1.5.0"
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Confirmation / Подтверждение
+      options:
+        - label: I understand that this suggestion will be public. / Я понимаю, что это предложение будет публичным.
+          required: true

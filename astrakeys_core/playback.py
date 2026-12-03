@@ -210,6 +210,32 @@ def no_pedal_timing(bpm: object, speed: object = 1.0) -> tuple[float, float]:
     return interval, min(NO_PEDAL_TAP_SECONDS, interval)
 
 
+
+def should_wait_for_timed_event(
+    action: str,
+    *,
+    auto_play_no_pedal: bool,
+    pedal_down: bool,
+    playback_paused: bool = False,
+    frozen: bool = False,
+) -> bool:
+    """Return whether a timed-note event must wait for transport or pedal input.
+
+    In pedal mode, note-on waits for pedal-down and note-off waits for pedal-up.
+    Pause and freeze always suspend the event timeline, regardless of pedal mode.
+    """
+    if playback_paused or frozen:
+        return True
+    if auto_play_no_pedal:
+        return False
+
+    normalized_action = str(action or "").strip().casefold()
+    if normalized_action == "press":
+        return not bool(pedal_down)
+    if normalized_action == "release":
+        return bool(pedal_down)
+    return False
+
 def should_show_bpm_controls(play_with_pedal: bool) -> bool:
     """Tempo controls belong to no-pedal playback, not pedal playback."""
     return not bool(play_with_pedal)

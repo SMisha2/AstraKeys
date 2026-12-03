@@ -82,6 +82,7 @@ class _ConversionWorker(QtCore.QObject):
                 notes = read_midi(
                     self.path,
                     include_drums=self.options.include_drums,
+                    respect_sustain=self.options.respect_sustain,
                 )
             elif extension in AUDIO_EXTENSIONS or extension in VIDEO_EXTENSIONS:
                 self.log.emit("Запускаю распознавание аудио/видео…")
@@ -133,9 +134,9 @@ class ConverterDialog(QtWidgets.QDialog):
         root.addWidget(heading)
 
         description = QtWidgets.QLabel(
-            "Преобразуйте MIDI в нотацию, которую можно сразу отправить "
-            "в плейлист AstraKeys. Настройки квантования помогают сохранить "
-            "ритм и собрать близкие ноты в аккорды."
+            "Преобразуйте MIDI, аудио или видео в нотацию для AstraKeys. "
+            "Тайминг всегда сохраняется в педальной сетке с шагом 0,1 мс: "
+            "отдельно записываются нажатия и отпускания каждой клавиши."
         )
         description.setWordWrap(True)
         description.setObjectName("status_normal")
@@ -207,10 +208,28 @@ class ConverterDialog(QtWidgets.QDialog):
         self.rests_check = QtWidgets.QCheckBox("Сохранять длинные паузы символом |")
         settings_layout.addRow("", self.rests_check)
 
-        self.timing_combo = QtWidgets.QComboBox()
-        self.timing_combo.addItem("Сетка — компактная нотация", "grid")
-        self.timing_combo.addItem("Точный тайминг + длительность", "exact")
-        settings_layout.addRow("Сохранение времени:", self.timing_combo)
+        self.timing_label = QtWidgets.QLabel("Всегда включена · 0,1 мс")
+        self.timing_label.setToolTip(
+            "Все конвертации используют педальную сетку. "
+            "Она отдельно сохраняет нажатия и отпускания и не подгоняет "
+            "исходные события под один BPM."
+        )
+        settings_layout.addRow("Педальная сетка:", self.timing_label)
+
+        # These controls only affect the legacy BPM-quantized mode. Keep the
+        # values in settings for backwards compatibility, but do not expose
+        # misleading controls when every conversion uses the pedal grid.
+        for widget in (
+            self.bpm_spin,
+            self.div_spin,
+            self.chord_window_spin,
+            self.max_chord_spin,
+        ):
+            widget.hide()
+            label = settings_layout.labelForField(widget)
+            if label is not None:
+                label.hide()
+        self.rests_check.hide()
 
         self.drums_check = QtWidgets.QCheckBox("Включать ударные (канал 10)")
         settings_layout.addRow("", self.drums_check)
@@ -317,15 +336,18 @@ class ConverterDialog(QtWidgets.QDialog):
             "range_mode": "ctrl",
             "wrap": 0,
             "rests": False,
-            "timing_mode": "grid",
+            "timing_mode": "pedal_grid",
             "min_vel": 0,
             "min_dur_ms": 0,
             "include_drums": False,
-            "respect_sustain": False,
+            "respect_sustain": True,
             "backend": "auto",
             "device": "auto",
         }
         defaults.update(self.settings)
+        # Every conversion from the application UI must use pedal-grid timing,
+        # regardless of settings saved by an older version.
+        defaults["timing_mode"] = "pedal_grid"
 
         self.bpm_spin.setValue(int(defaults["bpm"]))
         self.div_spin.setValue(int(defaults["div"]))
@@ -338,7 +360,6 @@ class ConverterDialog(QtWidgets.QDialog):
         self.drums_check.setChecked(bool(defaults["include_drums"]))
         self.sustain_check.setChecked(bool(defaults["respect_sustain"]))
 
-        self._set_combo_data(self.timing_combo, defaults["timing_mode"])
         self._set_combo_data(self.range_combo, defaults["range_mode"])
         self._set_combo_data(self.backend_combo, defaults["backend"])
         self._set_combo_data(self.device_combo, defaults["device"])
@@ -397,7 +418,7 @@ class ConverterDialog(QtWidgets.QDialog):
             range_mode=str(self.range_combo.currentData()),
             wrap=int(self.wrap_spin.value()),
             rests=self.rests_check.isChecked(),
-            timing_mode=str(self.timing_combo.currentData()),
+            timing_mode="pedal_grid",
             min_velocity=int(self.min_velocity_spin.value()),
             min_duration_ms=float(self.min_duration_spin.value()),
             include_drums=self.drums_check.isChecked(),
@@ -413,7 +434,7 @@ class ConverterDialog(QtWidgets.QDialog):
             "range_mode": self.range_combo.currentData(),
             "wrap": self.wrap_spin.value(),
             "rests": self.rests_check.isChecked(),
-            "timing_mode": self.timing_combo.currentData(),
+            "timing_mode": "pedal_grid",
             "min_vel": self.min_velocity_spin.value(),
             "min_dur_ms": self.min_duration_spin.value(),
             "include_drums": self.drums_check.isChecked(),
