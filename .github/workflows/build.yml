@@ -1,18 +1,14 @@
 name: Build and Release AstraKeys
 
 on:
-  push:
+  # Publish only after the Tests workflow has completed successfully on main.
+  workflow_run:
+    workflows:
+      - Tests
+    types:
+      - completed
     branches:
       - main
-    paths:
-      - "**.py"
-      - "**.yml"
-      - "**.yaml"
-      - "**.ps1"
-      - "**.bat"
-      - "requirements*.txt"
-      - "assets/**"
-      - "!assets/shared_catalog/**"
   workflow_dispatch:
     inputs:
       version:
@@ -42,7 +38,39 @@ jobs:
         shell: bash
         env:
           RUN_WF: ${{ vars.RUN_WF }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion || 'success' }}
+          SOURCE_EVENT: ${{ github.event.workflow_run.event || 'workflow_dispatch' }}
+          SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+          SOURCE_COMMIT_MESSAGE: ${{ github.event.workflow_run.head_commit.message || '' }}
         run: |
+          # Release metadata commits also trigger Tests on main. Ignore them to avoid
+          # creating another version (and another release) from the release bot itself.
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            source_commit_subject="$(printf '%s\n' "$SOURCE_COMMIT_MESSAGE" | sed -n '1p')"
+            case "$source_commit_subject" in
+              "chore(release): v"*)
+                echo "enabled=false" >> "$GITHUB_OUTPUT"
+                echo "::notice::Release skipped: this is the version-metadata commit created by the release workflow."
+                {
+                  echo "### Release skipped"
+                  echo "Version metadata commits are excluded from release triggers."
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+            esac
+            if [[ "$WORKFLOW_CONCLUSION" != "success" ||
+                  "$SOURCE_EVENT" != "push" ||
+                  "$SOURCE_BRANCH" != "main" ]]; then
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Release skipped: the Tests workflow did not succeed for a push to main."
+              {
+                echo "### Release skipped"
+                echo "Only a successful Tests run for a push to main can publish a release."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
           run_flag="${RUN_WF,,}"
           run_flag="${run_flag//[[:space:]]/}"
 
@@ -99,6 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_OVERRIDE: ${{ inputs.version || '' }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -euo pipefail
 
@@ -108,7 +137,17 @@ jobs:
           fi
 
           git fetch origin +refs/heads/main:refs/remotes/origin/main
-          git checkout -B main origin/main
+          tested_sha="${TESTED_SHA,,}"
+          if ! [[ "$tested_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The successful Tests run did not provide a valid source commit SHA."
+            exit 1
+          fi
+          current_main_sha="$(git rev-parse refs/remotes/origin/main)"
+          if [[ "$tested_sha" != "$current_main_sha" ]]; then
+            echo "::error::main has advanced since Tests checked $tested_sha (current main: $current_main_sha). Refusing to publish an unverified commit; wait for Tests on the latest main commit."
+            exit 1
+          fi
+          git checkout -B main "$tested_sha"
 
           latest_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
           if ! [[ "$latest_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

@@ -488,3 +488,45 @@ def test_reset_all_controllers_releases_sustain_held_notes(tmp_path: Path):
 
     assert len(notes) == 1
     assert notes[0][1] == pytest.approx(0.5)
+
+
+
+def test_midi_reader_recovers_out_of_range_data_bytes_with_clip_mode(
+    tmp_path: Path,
+):
+    import struct
+
+    # A real type-0 MIDI file with a velocity byte of 0xFF (outside 0..127).
+    track = bytes([
+        0x00, 0x90, 0x3C, 0xFF,
+        0x60, 0x80, 0x3C, 0x00,
+        0x00, 0xFF, 0x2F, 0x00,
+    ])
+    header = b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480)
+    path = tmp_path / "invalid-data-byte.mid"
+    path.write_bytes(
+        header + b"MTrk" + struct.pack(">I", len(track)) + track
+    )
+
+    with pytest.raises(OSError, match="data byte must be in range"):
+        mido.MidiFile(str(path))
+
+    notes = read_midi(path)
+
+    assert notes == [(0.0, pytest.approx(0.1), 60, 127)]
+
+def test_midi_reader_does_not_retry_unrelated_parse_errors(monkeypatch):
+    from astrakeys_core import converter
+
+    calls = []
+
+    def fake_midi_file(filename, *, clip=False):
+        calls.append(clip)
+        raise OSError("MThd not found")
+
+    monkeypatch.setattr(converter.mido, "MidiFile", fake_midi_file)
+
+    with pytest.raises(ValueError, match="Не удалось прочитать MIDI"):
+        converter.read_midi("broken.mid")
+
+    assert calls == [False]

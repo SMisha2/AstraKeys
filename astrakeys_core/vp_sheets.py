@@ -516,14 +516,141 @@ VP_RESPONSE_CAPTURE_SCRIPT = r"""
     window.__astraVpCaptureInstalled = true;
     window.__astraVpResponses = [];
 
-    const remember = (url, data) => {
-        try {
-            const serialized = JSON.stringify(data);
-            if (!serialized || serialized.length > 1500000) return;
-            window.__astraVpResponses.push({url: String(url || ""), data});
-            if (window.__astraVpResponses.length > 40) {
-                window.__astraVpResponses.splice(0, window.__astraVpResponses.length - 40);
+    const MAX_RESPONSE_BYTES = 256 * 1024;
+    const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
+    const MAX_CAPTURE_ITEMS = 12;
+    const MAX_CONCURRENT_CAPTURES = 4;
+    let capturedBytes = 0;
+    let activeCaptures = 0;
+
+    const remember = (url, data, size) => {
+        const bytes = Number(size);
+        if (!data || !Number.isFinite(bytes) ||
+            bytes <= 0 || bytes > MAX_RESPONSE_BYTES) return;
+
+        while (window.__astraVpResponses.length >= MAX_CAPTURE_ITEMS ||
+               capturedBytes + bytes > MAX_CAPTURE_BYTES) {
+            const removed = window.__astraVpResponses.shift();
+            if (!removed) break;
+            capturedBytes = Math.max(
+                0, capturedBytes - Number(removed.__astraSize || 0)
+            );
+        }
+        if (capturedBytes + bytes > MAX_CAPTURE_BYTES) return;
+
+        window.__astraVpResponses.push({
+            url: String(url || ""),
+            data,
+            __astraSize: bytes
+        });
+        capturedBytes += bytes;
+    };
+
+    const measureJsonSize = (root) => {
+        const pending = [root];
+        const seen = new WeakSet();
+        let estimatedBytes = 0;
+        let visited = 0;
+
+        while (pending.length) {
+            const value = pending.pop();
+            visited += 1;
+            if (visited > 10000) return null;
+
+            if (typeof value === "string") {
+                estimatedBytes += value.length * 6 + 2;
+            } else if (value === null || typeof value === "boolean" ||
+                       typeof value === "number") {
+                estimatedBytes += 16;
+            } else if (typeof value === "object") {
+                if (seen.has(value)) return null;
+                seen.add(value);
+                for (const key in value) {
+                    if (!Object.prototype.hasOwnProperty.call(value, key)) {
+                        continue;
+                    }
+                    estimatedBytes += key.length * 6 + 8;
+                    pending.push(value[key]);
+                    if (estimatedBytes > MAX_RESPONSE_BYTES) return null;
+                }
             }
+
+            if (estimatedBytes > MAX_RESPONSE_BYTES) return null;
+        }
+        return estimatedBytes;
+    };
+
+    const parseSmallJson = (url, text, byteLength) => {
+        if (!text || text.length > MAX_RESPONSE_BYTES) return;
+        try {
+            const data = JSON.parse(text);
+            const size = byteLength ||
+                new TextEncoder().encode(text).byteLength;
+            remember(url, data, size);
+        } catch (_) {}
+    };
+
+    const captureFetchResponse = (response, fallbackUrl) => {
+        try {
+            const contentType = response.headers.get("content-type") || "";
+            if (!contentType.toLowerCase().includes("json")) return;
+
+            const declaredLength = Number(
+                response.headers.get("content-length") || 0
+            );
+            if (declaredLength > MAX_RESPONSE_BYTES ||
+                activeCaptures >= MAX_CONCURRENT_CAPTURES) return;
+
+            const clone = response.clone();
+            activeCaptures += 1;
+            const finish = () => {
+                activeCaptures = Math.max(0, activeCaptures - 1);
+            };
+
+            if (!clone.body ||
+                typeof clone.body.getReader !== "function") {
+                clone.text().then((text) => {
+                    parseSmallJson(
+                        response.url || fallbackUrl,
+                        text
+                    );
+                }).catch(() => {}).then(finish);
+                return;
+            }
+
+            const reader = clone.body.getReader();
+            const chunks = [];
+            let totalBytes = 0;
+
+            const readNext = () => reader.read().then((part) => {
+                if (part.done) {
+                    const combined = new Uint8Array(totalBytes);
+                    let offset = 0;
+                    for (const chunk of chunks) {
+                        combined.set(chunk, offset);
+                        offset += chunk.byteLength;
+                    }
+                    const text = new TextDecoder("utf-8").decode(combined);
+                    parseSmallJson(
+                        response.url || fallbackUrl,
+                        text,
+                        totalBytes
+                    );
+                    finish();
+                    return;
+                }
+
+                totalBytes += part.value.byteLength;
+                if (totalBytes > MAX_RESPONSE_BYTES) {
+                    reader.cancel().catch(() => {});
+                    finish();
+                    return;
+                }
+                chunks.push(part.value);
+                return readNext();
+            }).catch(finish);
+
+            readNext();
         } catch (_) {}
     };
 
@@ -531,14 +658,7 @@ VP_RESPONSE_CAPTURE_SCRIPT = r"""
         const originalFetch = window.fetch;
         window.fetch = function (...args) {
             return originalFetch.apply(this, args).then((response) => {
-                try {
-                    const contentType = response.headers.get("content-type") || "";
-                    if (contentType.toLowerCase().includes("json")) {
-                        response.clone().json().then((data) => {
-                            remember(response.url || args[0], data);
-                        }).catch(() => {});
-                    }
-                } catch (_) {}
+                captureFetchResponse(response, args[0]);
                 return response;
             });
         };
@@ -554,23 +674,38 @@ VP_RESPONSE_CAPTURE_SCRIPT = r"""
         this.addEventListener("load", () => {
             try {
                 const contentType = this.getResponseHeader("content-type") || "";
-                let data = null;
+                const declaredLength = Number(
+                    this.getResponseHeader("content-length") || 0
+                );
+                if (declaredLength > MAX_RESPONSE_BYTES) return;
+
                 if (this.responseType === "json") {
-                    data = this.response;
-                } else if (
-                    !this.responseType ||
-                    this.responseType === "text"
-                ) {
+                    // The bounded tree walk measures the parsed response
+                    // even when the server omits Content-Length.
+                    const data = this.response;
+                    const estimatedBytes = measureJsonSize(data);
+                    if (estimatedBytes === null) return;
+                    remember(
+                        this.responseURL || this.__astraVpUrl,
+                        data,
+                        estimatedBytes
+                    );
+                    return;
+                }
+
+                if (!this.responseType || this.responseType === "text") {
+                    const text = String(this.responseText || "");
+                    if (!text || text.length > MAX_RESPONSE_BYTES) return;
                     if (
                         contentType.toLowerCase().includes("json") ||
-                        String(this.responseText || "").trim().startsWith("{") ||
-                        String(this.responseText || "").trim().startsWith("[")
+                        text.trim().startsWith("{") ||
+                        text.trim().startsWith("[")
                     ) {
-                        data = JSON.parse(this.responseText);
+                        parseSmallJson(
+                            this.responseURL || this.__astraVpUrl,
+                            text
+                        );
                     }
-                }
-                if (data !== null) {
-                    remember(this.responseURL || this.__astraVpUrl, data);
                 }
             } catch (_) {}
         }, {once: true});
