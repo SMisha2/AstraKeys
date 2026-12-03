@@ -1,0 +1,144 @@
+name: Auto-merge green pull requests
+
+on:
+  workflow_run:
+    workflows:
+      - Tests
+    types:
+      - completed
+
+# This workflow only reads PR metadata and calls GitHub APIs. It never checks out
+# or executes code from the pull request.
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: astrakeys-auto-merge-main
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: Merge tested PR and start release
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Merge only the exact tested PR commit
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const { owner, repo } = context.repo;
+            const fullName = `${owner}/${repo}`;
+
+            if (run.repository?.full_name && run.repository.full_name !== fullName) {
+              core.notice("Skipping a Tests run from another repository.");
+              return;
+            }
+
+            // Prefer the PR associations included in the workflow_run payload.
+            // Fall back to the exact same-repository head branch when GitHub
+            // does not include those associations.
+            let pullNumbers = Array.isArray(run.pull_requests)
+              ? run.pull_requests.map(item => item.number).filter(Boolean)
+              : [];
+
+            if (pullNumbers.length === 0 && run.head_branch && run.head_branch !== "main") {
+              const { data } = await github.rest.pulls.list({
+                owner,
+                repo,
+                state: "open",
+                base: "main",
+                head: `${owner}:${run.head_branch}`,
+                per_page: 100
+              });
+              pullNumbers = data.map(item => item.number);
+            }
+
+            if (pullNumbers.length === 0) {
+              core.notice("No open PR for main matches this successful Tests run.");
+              return;
+            }
+
+            for (const number of [...new Set(pullNumbers)]) {
+              const { data: pr } = await github.rest.pulls.get({
+                owner,
+                repo,
+                pull_number: number
+              });
+
+              if (pr.state !== "open" || pr.draft) {
+                core.notice(`Skipping #${number}: it is closed or still a draft.`);
+                continue;
+              }
+              if (pr.base.ref !== "main" || pr.base.repo?.full_name !== fullName) {
+                core.notice(`Skipping #${number}: target is not this repository's main branch.`);
+                continue;
+              }
+              if (pr.head.repo?.full_name !== fullName) {
+                core.notice(`Skipping #${number}: fork PRs are not auto-merged.`);
+                continue;
+              }
+              if (pr.head.sha !== run.head_sha) {
+                core.notice(`Skipping #${number}: PR head moved after the tested commit.`);
+                continue;
+              }
+
+              const labels = (pr.labels || []).map(label => label.name.toLowerCase());
+              if (labels.includes("no-automerge") || labels.includes("do-not-merge")) {
+                core.notice(`Skipping #${number}: manual no-automerge label is present.`);
+                continue;
+              }
+
+              if (pr.mergeable === false) {
+                core.notice(`Skipping #${number}: GitHub reports merge conflicts.`);
+                continue;
+              }
+
+              const merge = await github.rest.pulls.merge({
+                owner,
+                repo,
+                pull_number: number,
+                merge_method: "squash",
+                sha: run.head_sha
+              });
+
+              if (!merge.data.merged || !merge.data.sha) {
+                core.warning(`GitHub did not merge #${number}: ${merge.data.message || "unknown reason"}`);
+                continue;
+              }
+
+              core.notice(`Merged #${number} at ${merge.data.sha} after all Tests jobs passed.`);
+
+              // GITHUB_TOKEN-created merges do not start ordinary push workflows.
+              // Explicitly dispatch the existing release workflow instead. That
+              // workflow runs its own tests, builds and smoke-tests Full and Lite,
+              // and publishes only if the release build succeeds.
+              const { data: releaseRuns } = await github.rest.actions.listWorkflowRuns({
+                owner,
+                repo,
+                workflow_id: "build.yml",
+                branch: "main",
+                per_page: 50
+              });
+
+              const releaseAlreadyRunning = releaseRuns.workflow_runs.some(item =>
+                item.head_sha === merge.data.sha &&
+                (item.status !== "completed" || item.conclusion === "success")
+              );
+
+              if (releaseAlreadyRunning) {
+                core.notice(`A release workflow already exists for ${merge.data.sha}; not dispatching a duplicate.`);
+              } else {
+                await github.rest.actions.createWorkflowDispatch({
+                  owner,
+                  repo,
+                  workflow_id: "build.yml",
+                  ref: "main"
+                });
+                core.notice(`Dispatched Build and Release AstraKeys for ${merge.data.sha}.`);
+              }
