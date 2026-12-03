@@ -229,7 +229,7 @@ def test_conversion_options_reject_fractional_boolean_and_invalid_integer_fields
     field, value
 ):
     options = ConversionOptions(**{field: value})
-    with pytest.raises(ValueError):
+    with pytest.raises((TypeError, ValueError)):
         options.validate()
 
 

@@ -344,7 +344,7 @@ class ConversionOptions:
         for field, label in float_fields:
             value = getattr(self, field)
             if isinstance(value, bool):
-                raise ValueError(f"{label} должно быть числом.")
+                raise TypeError(f"{label} должно быть числом.")
             try:
                 number = float(value)
             except (TypeError, ValueError, OverflowError) as exc:
@@ -362,7 +362,7 @@ class ConversionOptions:
         for field, label in integer_fields:
             value = getattr(self, field)
             if isinstance(value, bool):
-                raise ValueError(f"{label} должно быть целым числом.")
+                raise TypeError(f"{label} должно быть целым числом.")
             try:
                 number = float(value)
             except (TypeError, ValueError, OverflowError) as exc:

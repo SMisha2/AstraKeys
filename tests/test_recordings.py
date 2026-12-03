@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from astrakeys_core import recordings
+from astrakeys import recordings
 from astrakeys_core.recordings import (
     _read_recordings_archive,
     atomic_write_json,
