@@ -96,8 +96,7 @@ def read_safe_log_attachment(path: str | os.PathLike[str]) -> tuple[str, str]:
     for pattern, replacement in _SECRET_PATTERNS:
         safe_content = pattern.sub(replacement, safe_content)
 
-    was_truncated = len(safe_content) > MAX_LOG_ATTACHMENT_CHARS
-    if was_truncated:
+    if len(safe_content) > MAX_LOG_ATTACHMENT_CHARS:
         safe_content = (
             "[Earlier log content omitted for size safety. Showing the most recent lines.]\n"
             + safe_content[-MAX_LOG_ATTACHMENT_CHARS:]
@@ -149,13 +148,14 @@ def build_bug_report_url(
         safe_log = str(log_attachment).strip()
         if len(safe_log) > MAX_LOG_ATTACHMENT_CHARS + 120:
             raise ValueError("The sanitized log attachment is too large.")
+        for pattern, replacement in _SECRET_PATTERNS:
+            safe_log = pattern.sub(replacement, safe_log)
         safe_log = safe_log.replace("~~~", "˷˷˷")
         safe_name = Path(str(log_filename or "application.log")).name
-        safe_name = safe_name.replace("\r", "_").replace("\n", "_")[:100]
+        safe_name = re.sub(r"[^A-Za-z0-9._ -]", "_", safe_name)[:100]
         body += (
             f"\n\n## Sanitized log attachment: {safe_name}\n\n"
-            "<details><summary>Show attached log (sensitive values redacted)</summary>\n\n"
-            f"~~~text\n{safe_log}\n~~~\n\n</details>\n"
+            f"~~~text\n{safe_log}\n~~~\n"
         )
 
     return GITHUB_ISSUES_URL + "?" + urlencode({"title": title, "body": body})
