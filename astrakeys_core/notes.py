@@ -49,11 +49,14 @@ def preprocess_song_text(text):
 # ═══════════════════════════════════════════════════════════════════
 
 TIMED_MARKER = '\x03TIMED\x03'
+# One grid cell is 0.1 ms. Integer cells avoid cumulative float drift while
+# retaining the event precision used by the timed playback parser.
+TIMED_GRID_STEP_MS = 0.1
 
 TIMED_NOTE_RE = re.compile(
     r'(\[[^\]]+\]|[^\s{]+)'
     r'\s*\{\s*'
-    r'(\d+(?:\.\d+)?)\s*ms\s+'
+    r'(\d+(?:\.\d+)?)\s*(ms|g)\s+'
     r'(press|release)'
     r'\s*\}',
     re.IGNORECASE,
@@ -61,7 +64,7 @@ TIMED_NOTE_RE = re.compile(
 
 MIXED_TOKEN_RE = re.compile(
     r'(\[[^\]]+\]|[^\s{}]+)'
-    r'(?:\s*\{\s*(\d+(?:\.\d+)?)\s*ms\s+(press|release)\s*\})?',
+    r'(?:\s*\{\s*(\d+(?:\.\d+)?)\s*(ms|g)\s+(press|release)\s*\})?',
     re.IGNORECASE,
 )
 
@@ -81,8 +84,9 @@ def parse_timed_note_text(text, default_gap_ms=150, hold_ms=120):
     ctrl_pending = False
     for m in MIXED_TOKEN_RE.finditer(text):
         keys_raw = m.group(1).strip()
-        time_ms = m.group(2)
-        action = m.group(3)
+        time_value = m.group(2)
+        time_unit = m.group(3)
+        action = m.group(4)
 
         # Ctrl-маркер, в т.ч. склеенный с нотой: ~e, [~e], e~
         if '~' in keys_raw:
@@ -102,7 +106,10 @@ def parse_timed_note_text(text, default_gap_ms=150, hold_ms=120):
         is_chord = len(keys) > 1
         tok = {
             'keys': keys,
-            'time': float(time_ms) if time_ms is not None else None,
+            'time': (
+                float(time_value) * (TIMED_GRID_STEP_MS if time_unit.lower() == "g" else 1.0)
+                if time_value is not None else None
+            ),
             'action': action.lower() if action else None,
         }
         if ctrl_pending:
