@@ -82,7 +82,8 @@ class PianoAccessService : AccessibilityService() {
         val handle = panelText("✦", 18f)
         val play = panelText("▶", 16f).apply { setOnClickListener { startPlayback() } }
         val stop = panelText("■", 16f).apply { setOnClickListener { stopPlayback() } }
-        val pedal = panelText("PEDAL", 11f).apply {
+        val pedal = panelText(if (pedalMode) "PEDAL ●" else "PEDAL", 11f).apply {
+            alpha = if (pedalMode) 1f else 0.7f
             setOnClickListener {
                 setPedalMode(!pedalMode)
                 text = if (pedalMode) "PEDAL ●" else "PEDAL"
@@ -268,9 +269,13 @@ class PianoAccessService : AccessibilityService() {
         }
 
         val speed = transport.optDouble("speed", 1.0).toFloat().coerceIn(0.1f, 5f)
-        pedalMode = transport.optBoolean("pedalMode", pedalMode)
-        playbackPositions = transport.optJSONObject("positions") ?: JSONObject()
+        val requestedPedalMode = transport.optBoolean("pedalMode", pedalMode)
         val pedalPoint = pedalPoint(transport)
+        pedalMode = requestedPedalMode && pedalPoint != null
+        if (requestedPedalMode && pedalPoint == null) {
+            Toast.makeText(this, "Педаль не откалибрована — играю без неё", Toast.LENGTH_LONG).show()
+        }
+        playbackPositions = transport.optJSONObject("positions") ?: JSONObject()
         val noteEvents = buildList {
             for (index in 0 until events.length()) {
                 val note = events.optJSONObject(index) ?: continue
@@ -495,6 +500,11 @@ class PianoAccessService : AccessibilityService() {
     }
 
     fun setPedalMode(enabled: Boolean) {
+        if (enabled && pedalPoint(readTransport()) == null) {
+            pedalMode = false
+            Toast.makeText(this, "Сначала настрой координату педали во вкладке «Клавиши».", Toast.LENGTH_LONG).show()
+            return
+        }
         pedalMode = enabled
     }
 
