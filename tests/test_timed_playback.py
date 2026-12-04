@@ -125,3 +125,91 @@ def test_timed_notes_f1_pauses_and_resumes_without_stopping_or_restarting():
     assert player.starts == 0
     assert player.stops == 0
     assert player.playback_start_index == 2
+
+def test_timed_playback_releases_all_keys_when_a_key_press_raises():
+    class FailingPlayer:
+        playback_stop = False
+        playback_paused = False
+        playback_pause_time = 0.0
+        playback_elapsed = 0.0
+        playback_limit = 0
+        playback_start_index = 0
+        speed = 1.0
+        keyboard = None
+        _preview_active = True
+        _ctrl_active = False
+        is_playback = True
+
+        playback_events = [
+            {"time": 0.0, "key": "q", "action": "press"},
+        ]
+
+        def __init__(self):
+            self.release_all_calls = 0
+
+        def press_key(self, key):
+            raise RuntimeError("simulated keyboard failure")
+
+        def release_all(self):
+            self.release_all_calls += 1
+
+        def _release_ctrl(self):
+            self._ctrl_active = False
+
+        def _gui_update(self):
+            return None
+
+    player = FailingPlayer()
+
+    RobloxPianoBot._playback_worker(player)
+
+    assert player.release_all_calls == 1
+    assert player.is_playback is False
+    assert player.playback_paused is False
+    assert player.playback_limit == 0
+    assert player.playback_start_index == 0
+    assert player._preview_active is False
+
+
+def test_timed_playback_resets_ui_state_even_if_release_all_raises():
+    class FailingCleanupPlayer:
+        playback_stop = False
+        playback_paused = False
+        playback_pause_time = 0.0
+        playback_elapsed = 0.0
+        playback_limit = 0
+        playback_start_index = 0
+        speed = 1.0
+        keyboard = None
+        _preview_active = True
+        _ctrl_active = False
+        is_playback = True
+        playback_events = [
+            {"time": 0.0, "key": "q", "action": "press"},
+        ]
+
+        def press_key(self, key):
+            return None
+
+        def release_key(self, key):
+            return None
+
+        def release_all(self):
+            raise RuntimeError("simulated cleanup failure")
+
+        def _release_ctrl(self):
+            self._ctrl_active = False
+
+        def _gui_update(self):
+            return None
+
+    player = FailingCleanupPlayer()
+
+    RobloxPianoBot._playback_worker(player)
+
+    assert player.is_playback is False
+    assert player.playback_paused is False
+    assert player.playback_limit == 0
+    assert player.playback_start_index == 0
+    assert player._preview_active is False
+
