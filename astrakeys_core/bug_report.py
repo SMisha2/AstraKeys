@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-GITHUB_ISSUES_URL = "https://github.com/SMisha2/AstraKeys/issues/new"
+GITHUB_ISSUES_URL = "https://github.com/sqeuka/AstraKeys/issues/new"
 MAX_TITLE_CHARS = 120
 MAX_DESCRIPTION_CHARS = 4000
 
