@@ -148,6 +148,7 @@ class AndroidAppViewModel : ViewModel() {
             ?.takeIf { id -> playlist.any { it.id == id } } ?: playlist.firstOrNull()?.id
         speed = MobileStore.speed(context)
         pedalMode = MobileStore.pedalMode(context)
+        pedalPressed = pedalMode
         layout = MobileStore.loadLayout(context)
         persistTransport(context)
     }
@@ -174,12 +175,19 @@ class AndroidAppViewModel : ViewModel() {
 
     fun setPedalMode(context: Context, value: Boolean) {
         pedalMode = value
+        pedalPressed = value
         MobileStore.setPedalMode(context, value)
+        PianoAccessService.instance?.setPedalMode(value)
         persistTransport(context)
     }
 
     fun setPedalPressed(value: Boolean) {
         pedalPressed = value
+        PianoAccessService.instance?.setPedalMode(value)
+    }
+
+    fun reloadLayout(context: Context) {
+        layout = MobileStore.loadLayout(context)
     }
 
     fun selectPitch(value: Int) {
@@ -649,6 +657,7 @@ private fun PlaylistRow(
 @Composable
 private fun LayoutScreen(vm: AndroidAppViewModel) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { vm.reloadLayout(context) }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
