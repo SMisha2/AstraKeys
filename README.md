@@ -10,7 +10,7 @@
 
 <br><br>
 
-<a href="https://github.com/SMisha2/AstraKeys/releases/latest">
+<a href="https://github.com/sqeuka/AstraKeys/releases/latest">
   <img src="https://img.shields.io/badge/⬇_Download_Full_%2F_Lite-d4af37?style=for-the-badge&labelColor=0a0a0a&logo=windows&logoColor=d4af37" alt="Download AstraKeys Full or Lite from Releases">
 </a>
 <a href="#-quick-start">
@@ -19,10 +19,10 @@
 <a href="#-preview">
   <img src="https://img.shields.io/badge/▶_Watch_Demo-8a8a8a?style=for-the-badge&labelColor=0a0a0a" alt="Watch demo">
 </a>
-<a href="https://github.com/SMisha2/AstraKeys/issues/new/choose">
+<a href="https://github.com/sqeuka/AstraKeys/issues/new/choose">
   <img src="https://img.shields.io/badge/🐛_Report_Bug_/_Suggest-e05a4d?style=for-the-badge&labelColor=0a0a0a" alt="Report a bug or suggest a feature">
 </a>
-<a href="https://github.com/SMisha2/AstraKeys/stargazers">
+<a href="https://github.com/sqeuka/AstraKeys/stargazers">
   <img src="https://img.shields.io/badge/⭐_Star-d4af37?style=for-the-badge&labelColor=0a0a0a" alt="Star on GitHub">
 </a>
 
@@ -35,8 +35,8 @@
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
 <img src="https://img.shields.io/badge/MIT-5cb85c?style=flat-square&label=license&labelColor=0a0a0a" alt="MIT license">
-<img src="https://img.shields.io/github/downloads/SMisha2/AstraKeys/total-d4af37?style=flat-square&label=downloads&labelColor=0a0a0a" alt="Total downloads">
-<img src="https://img.shields.io/github/stars/SMisha2/AstraKeys?style=flat-square&label=stars&color=d4af37&labelColor=0a0a0a" alt="GitHub stars">
+<img src="https://img.shields.io/github/downloads/sqeuka/AstraKeys/total-d4af37?style=flat-square&label=downloads&labelColor=0a0a0a" alt="Total downloads">
+<img src="https://img.shields.io/github/stars/sqeuka/AstraKeys?style=flat-square&label=stars&color=d4af37&labelColor=0a0a0a" alt="GitHub stars">
 </sub>
 
 </div>
@@ -251,7 +251,7 @@ graph LR
     classDef final fill:#1a1a1a,stroke:#5cb85c,color:#5cb85c,stroke-width:2px
 ```
 
-1. Открой [**Releases**](https://github.com/SMisha2/AstraKeys/releases/latest) и выбери `AstraKeys-full.exe` или `AstraKeys-lite.exe`.
+1. Открой [**Releases**](https://github.com/sqeuka/AstraKeys/releases/latest) и выбери `AstraKeys-full.exe` или `AstraKeys-lite.exe`.
 2. Запусти **от имени администратора** (иначе Roblox не увидит нажатия).
 3. Вставь ноты в поле ввода → открой Roblox Piano → нажми <kbd>F1</kbd>
 
@@ -499,7 +499,7 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 
 ```bash
 # 1. Clone
-git clone https://github.com/SMisha2/AstraKeys.git
+git clone https://github.com/sqeuka/AstraKeys.git
 cd AstraKeys
 
 # 2. Install dependencies
@@ -544,7 +544,7 @@ The same build pipeline runs in GitHub Actions, but publication is manual-only. 
 
 A new executable can receive a SmartScreen reputation warning, and antivirus vendors can occasionally report false positives for compiled applications. This build uses Nuitka instead of PyInstaller, but no compiler can guarantee zero detections.
 
-1. Download either Full or Lite only from the [official GitHub Releases](https://github.com/SMisha2/AstraKeys/releases).
+1. Download either Full or Lite only from the [official GitHub Releases](https://github.com/sqeuka/AstraKeys/releases).
 2. Verify the matching sidecar checksum. For Full, run `Get-FileHash .\\AstraKeys-full.exe -Algorithm SHA256` in PowerShell and compare it with `AstraKeys-full.exe.sha256`. For Lite, use the corresponding `lite` names.
 3. Do not disable antivirus protection or add exclusions just to run an unknown file. If the warning persists, do not run it; report a suspected false positive to the security vendor.
 
@@ -628,8 +628,8 @@ pip install sounddevice numpy
 
 Your feedback helps improve AstraKeys.
 
-- **Report a bug:** [Open the bug report form](https://github.com/SMisha2/AstraKeys/issues/new?template=bug_report.yml).
-- **Suggest a feature:** [Open the suggestion form](https://github.com/SMisha2/AstraKeys/issues/new?template=feature_request.yml).
+- **Report a bug:** [Open the bug report form](https://github.com/sqeuka/AstraKeys/issues/new?template=bug_report.yml).
+- **Suggest a feature:** [Open the suggestion form](https://github.com/sqeuka/AstraKeys/issues/new?template=feature_request.yml).
 - **From the app:** press **Ctrl+Shift+B**, choose Bug, Crash or Suggestion, review the draft, then submit it on GitHub.
 
 Issues are public. Include the app version, Full/Lite edition and steps to reproduce. Never attach passwords, access tokens, private messages, personal file paths or private song files. Screenshots and short videos are useful when they contain no personal information.
@@ -645,7 +645,7 @@ Issues are public. Include the app version, Full/Lite edition and steps to repro
 - [ ] Linux / macOS (через `xdotool` / `osascript`)
 - [ ] Плагины для кастомных раскладок
 
-Есть идея? [Открой issue](https://github.com/SMisha2/AstraKeys/issues/new/choose).
+Есть идея? [Открой issue](https://github.com/sqeuka/AstraKeys/issues/new/choose).
 
 <br>
 
@@ -685,15 +685,15 @@ Issues are public. Include the app version, Full/Lite edition and steps to repro
 
 <div align="center">
 
-<img src="https://img.shields.io/github/v/release/SMisha2/AstraKeys?style=for-the-badge&color=d4af37&labelColor=0a0a0a&label=Release" alt="Latest release">
-<img src="https://img.shields.io/github/release-date/SMisha2/AstraKeys?style=for-the-badge&color=d4af37&labelColor=0a0a0a&label=Updated" alt="Last updated">
-<img src="https://img.shields.io/github/commit-activity/m/SMisha2/AstraKeys?style=for-the-badge&color=d4af37&labelColor=0a0a0a&label=Commits" alt="Commits per month">
-<img src="https://img.shields.io/github/issues/SMisha2/AstraKeys?style=for-the-badge&color=e05a4d&labelColor=0a0a0a&label=Issues" alt="Open issues">
+<img src="https://img.shields.io/github/v/release/sqeuka/AstraKeys?style=for-the-badge&color=d4af37&labelColor=0a0a0a&label=Release" alt="Latest release">
+<img src="https://img.shields.io/github/release-date/sqeuka/AstraKeys?style=for-the-badge&color=d4af37&labelColor=0a0a0a&label=Updated" alt="Last updated">
+<img src="https://img.shields.io/github/commit-activity/m/sqeuka/AstraKeys?style=for-the-badge&color=d4af37&labelColor=0a0a0a&label=Commits" alt="Commits per month">
+<img src="https://img.shields.io/github/issues/sqeuka/AstraKeys?style=for-the-badge&color=e05a4d&labelColor=0a0a0a&label=Issues" alt="Open issues">
 
 <br><br>
 
-<a href="https://star-history.com/#SMisha2/AstraKeys&Date">
-  <img src="https://api.star-history.com/svg?repos=SMisha2/AstraKeys&type=Date&theme=dark" alt="Star history" width="600">
+<a href="https://star-history.com/#sqeuka/AstraKeys&Date">
+  <img src="https://api.star-history.com/svg?repos=sqeuka/AstraKeys&type=Date&theme=dark" alt="Star history" width="600">
 </a>
 
 </div>
@@ -705,7 +705,7 @@ Issues are public. Include the app version, Full/Lite edition and steps to repro
 ## 🤝 Contributing
 
 **Pull requests welcome!** 🎉
-Для крупных изменений — сначала [открой issue](https://github.com/SMisha2/AstraKeys/issues/new/choose).
+Для крупных изменений — сначала [открой issue](https://github.com/sqeuka/AstraKeys/issues/new/choose).
 
 ```bash
 # Fork → Branch → PR
@@ -721,7 +721,7 @@ ruff check .
 pytest
 ```
 
-Нашёл ошибку? [Сообщи о ней через Issues](https://github.com/SMisha2/AstraKeys/issues/new/choose).
+Нашёл ошибку? [Сообщи о ней через Issues](https://github.com/sqeuka/AstraKeys/issues/new/choose).
 
 <br>
 
@@ -762,7 +762,7 @@ MIT — используй, форкай, меняй свободно.
 
 <br><br>
 
-<a href="https://github.com/SMisha2/AstraKeys/stargazers">
+<a href="https://github.com/sqeuka/AstraKeys/stargazers">
   <img src="https://img.shields.io/badge/⭐_Star_this_repository-d4af37?style=for-the-badge&labelColor=0a0a0a" alt="Star the repository">
 </a>
 
