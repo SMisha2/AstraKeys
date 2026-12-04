@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AstraKeys</string>
+    <string name="accessibility_description">AstraKeys can tap the screen positions that you configure for piano notes. It does not read screen content.</string>
+</resources>
