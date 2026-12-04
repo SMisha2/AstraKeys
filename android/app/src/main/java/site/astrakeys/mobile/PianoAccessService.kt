@@ -84,7 +84,7 @@ class PianoAccessService : AccessibilityService() {
         }
         val map = panelText("MAP", 11f).apply { setOnClickListener { showMappingMarker() } }
         val close = panelText("×", 18f).apply { setOnClickListener { removeFloatingControls() } }
-        listOf(handle, play, stop, pedal, map, close).forEach(root::addView)
+        listOf(handle, play, stop, pedal, map, close).forEach { root.addView(it) }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -173,7 +173,7 @@ class PianoAccessService : AccessibilityService() {
         }
         val save = panelText("✓", 18f).apply { setOnClickListener { saveMappingPoint() } }
         val close = panelText("×", 18f).apply { setOnClickListener { removeMappingMarker() } }
-        listOf(previous, next, save, close).forEach(controls::addView)
+        listOf(previous, next, save, close).forEach { controls.addView(it) }
         root.addView(controls, root.childCount - 1)
     }
 
@@ -286,6 +286,10 @@ class PianoAccessService : AccessibilityService() {
     fun stopPlayback() {
         playing.set(false)
         handler.removeCallbacksAndMessages(null)
+    }
+
+    fun setPedalMode(enabled: Boolean) {
+        pedalMode = enabled
     }
 
     private fun readTransport(): JSONObject? {
