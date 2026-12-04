@@ -34,3 +34,7 @@ def test_non_windows_fallback_keeps_listener_character():
 def test_windows_unknown_vk_falls_back_to_listener_character():
     assert normalize_keyboard_char("ё", 0xFF, windows=True) == "ё"
     assert normalize_keyboard_char(None, 0xFF, windows=True) is None
+
+def test_windows_vk_preserves_caps_lock_case_for_black_keys():
+    assert normalize_keyboard_char("Й", 0x51, shift_pressed=False, windows=True) == "Q"
+    assert normalize_keyboard_char("й", 0x51, shift_pressed=True, windows=True) == "q"
