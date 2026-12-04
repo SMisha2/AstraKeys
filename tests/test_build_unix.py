@@ -39,6 +39,7 @@ def test_linux_command_creates_appimage_without_windows_imports(tmp_path):
         "linux", "full", "1.6.0", tmp_path, installer
     )
     joined = "\n".join(command)
+    assert "--mode=standalone" in command
     assert "--linux-create-installer" in command
     assert f"--linux-installer-output={installer}" in command
     assert "--enable-plugin=pyqt6" in command
@@ -48,13 +49,16 @@ def test_linux_command_creates_appimage_without_windows_imports(tmp_path):
     assert "--windows-console-mode=disable" not in joined
 
 
-def test_macos_command_creates_app_bundle_and_dmg(tmp_path):
+def test_macos_command_uses_app_mode_and_creates_dmg(tmp_path):
     installer = tmp_path / "AstraKeys-lite.dmg"
     command = build_unix.build_command(
         "macos", "lite", "1.6.0", tmp_path, installer
     )
-    assert "--macos-create-app-bundle" in command
+    assert "--mode=app" in command
+    assert "--mode=standalone" not in command
+    assert "--macos-create-app-bundle" not in command
     assert "--macos-create-installer" in command
+    assert "--macos-app-macos-min-version=13.0" in command
     assert "--linux-create-installer" not in command
     assert "--nofollow-import-to=PyQt6.QtWebEngineWidgets" in command
 
