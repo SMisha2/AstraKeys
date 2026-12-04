@@ -459,25 +459,26 @@ class PianoAccessService : AccessibilityService() {
         }
     }
 
-    fun startPlayback() {
+    fun startPlayback(): Boolean {
         if (stoppingPlayback || gestureInFlight) {
             Toast.makeText(this, "Завершаю предыдущие касания. Повтори запуск через мгновение.", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
-        if (!playing.compareAndSet(false, true)) return
+        if (!playing.compareAndSet(false, true)) return false
+        try {
         playbackGeneration += 1L
         val session = playbackGeneration
         cancelScheduledSegment()
         val transport = readTransport() ?: run {
             playing.set(false)
             Toast.makeText(this, "Сначала выберите песню в AstraKeys", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         val events = transport.optJSONArray("events")
         if (events == null || events.length() == 0) {
             playing.set(false)
             Toast.makeText(this, "В плейлисте нет нот", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
 
         val speed = transport.optDouble("speed", 1.0).toFloat().coerceIn(0.1f, 5f)
@@ -513,7 +514,7 @@ class PianoAccessService : AccessibilityService() {
         if (plan.segments.isEmpty()) {
             playing.set(false)
             Toast.makeText(this, "В плейлисте нет проигрываемых нот", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         if (plan.omittedNotes > 0) {
             Toast.makeText(
@@ -528,7 +529,27 @@ class PianoAccessService : AccessibilityService() {
         gestureInFlight = false
         stopRequested = false
         carriedStrokes = emptyMap()
+        android.util.Log.i(
+            "AstraKeys",
+            "Playback prepared: notes=${noteEvents.size}, segments=${plan.segments.size}, speed=$speed"
+        )
         dispatchPlaybackSegment(0, emptyMap(), session)
+        true
+        } catch (error: Exception) {
+            android.util.Log.e("AstraKeys", "Playback startup failed; stopping safely", error)
+            cancelScheduledSegment()
+            playing.set(false)
+            gestureInFlight = false
+            stopRequested = false
+            stoppingPlayback = false
+            carriedStrokes = emptyMap()
+            Toast.makeText(
+                this,
+                "Не удалось запустить проигрывание. Проверь файл и раскладку.",
+                Toast.LENGTH_LONG
+            ).show()
+            false
+        }
     }
 
     private fun dispatchPlaybackSegment(
@@ -682,22 +703,31 @@ class PianoAccessService : AccessibilityService() {
     private fun pedalPoint(transport: JSONObject?): PointF? {
         val raw = transport?.optJSONArray("pedalPosition") ?: return null
         if (raw.length() < 2) return null
+        val normalizedX = raw.optDouble(0, Double.NaN)
+        val normalizedY = raw.optDouble(1, Double.NaN)
+        if (!normalizedX.isFinite() || !normalizedY.isFinite()) return null
+
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1).toFloat()
+        val height = resources.displayMetrics.heightPixels.coerceAtLeast(1).toFloat()
         return PointF(
-            raw.optDouble(0).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.widthPixels,
-            raw.optDouble(1).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.heightPixels
+            normalizedX.toFloat().coerceIn(0.005f, 0.995f) * width,
+            normalizedY.toFloat().coerceIn(0.005f, 0.995f) * height
         )
     }
 
     private fun pointForPitch(pitch: Int): PointF {
         val raw = playbackPositions.optJSONArray(pitch.toString())
-        if (raw != null && raw.length() >= 2) {
-            return PointF(
-                raw.optDouble(0).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.widthPixels,
-                raw.optDouble(1).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.heightPixels
-            )
-        }
-        val x = 0.08f + (pitch - 36).coerceIn(0, 60) / 60f * 0.84f
-        return PointF(x * resources.displayMetrics.widthPixels, 0.84f * resources.displayMetrics.heightPixels)
+        val storedX = raw?.takeIf { it.length() >= 2 }?.optDouble(0, Double.NaN)
+        val storedY = raw?.takeIf { it.length() >= 2 }?.optDouble(1, Double.NaN)
+        val fallbackX = 0.08f + (pitch - 36).coerceIn(0, 60) / 60f * 0.84f
+        val x = storedX?.takeIf { it.isFinite() }?.toFloat() ?: fallbackX
+        val y = storedY?.takeIf { it.isFinite() }?.toFloat() ?: 0.84f
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1).toFloat()
+        val height = resources.displayMetrics.heightPixels.coerceAtLeast(1).toFloat()
+        return PointF(
+            x.coerceIn(0.005f, 0.995f) * width,
+            y.coerceIn(0.005f, 0.995f) * height
+        )
     }
 
     private fun scheduleSegment(delayMs: Long, action: () -> Unit) {
