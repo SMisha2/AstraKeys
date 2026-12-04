@@ -98,7 +98,7 @@ class PianoAccessService : AccessibilityService() {
             x = dp(14)
             y = dp(90)
         }
-        handle.setOnTouchListener(PanelDragListener(params, manager))
+        handle.setOnTouchListener(PanelDragListener(params, manager, root))
         floatingPanel = root
         runCatching { manager.addView(root, params) }
             .onFailure {
@@ -108,6 +108,7 @@ class PianoAccessService : AccessibilityService() {
     }
 
     fun removeFloatingControls() {
+        removeMappingMarker()
         val panel = floatingPanel ?: return
         floatingPanel = null
         runCatching { windowManager?.removeView(panel) }
@@ -144,7 +145,7 @@ class PianoAccessService : AccessibilityService() {
             x = max(dp(8), width / 2 - dp(46))
             y = (height * 0.72f).toInt()
         }
-        marker.setOnTouchListener(PanelDragListener(params, manager))
+        marker.setOnTouchListener(PanelDragListener(params, manager, marker))
         mappingMarker = marker
         markerParams = params
         runCatching { manager.addView(marker, params) }
@@ -195,6 +196,15 @@ class PianoAccessService : AccessibilityService() {
             this,
             old.copy(positions = old.positions + (mappingPitch to point))
         )
+        // Keep the prepared playback snapshot in sync with newly calibrated coordinates.
+        val prefs = getSharedPreferences("astrakeys_android", MODE_PRIVATE)
+        val transport = runCatching {
+            JSONObject(prefs.getString("current_transport", "{}") ?: "{}")
+        }.getOrDefault(JSONObject())
+        val transportPositions = transport.optJSONObject("positions") ?: JSONObject()
+        transportPositions.put(mappingPitch.toString(), org.json.JSONArray().put(point.x.toDouble()).put(point.y.toDouble()))
+        transport.put("positions", transportPositions)
+        prefs.edit().putString("current_transport", transport.toString()).apply()
         Toast.makeText(this, "Сохранено: " + pitchName(mappingPitch), Toast.LENGTH_SHORT).show()
         if (mappingPitch < 96) {
             mappingPitch++
@@ -319,7 +329,8 @@ class PianoAccessService : AccessibilityService() {
 
     private class PanelDragListener(
         private val params: WindowManager.LayoutParams,
-        private val manager: WindowManager
+        private val manager: WindowManager,
+        private val targetView: View
     ) : View.OnTouchListener {
         private var startX = 0
         private var startY = 0
@@ -338,7 +349,7 @@ class PianoAccessService : AccessibilityService() {
                 MotionEvent.ACTION_MOVE -> {
                     params.x = startX + (event.rawX - touchX).toInt()
                     params.y = startY + (event.rawY - touchY).toInt()
-                    runCatching { manager.updateViewLayout(view, params) }
+                    runCatching { manager.updateViewLayout(targetView, params) }
                     return true
                 }
                 MotionEvent.ACTION_UP -> return true
