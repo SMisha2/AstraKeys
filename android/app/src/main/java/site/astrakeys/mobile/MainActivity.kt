@@ -136,6 +136,7 @@ class AndroidAppViewModel : ViewModel() {
     var isPlaying by mutableStateOf(false)
         private set
     private var loaded = false
+    private val editedPitches = mutableSetOf<Int>()
 
     val selectedTrack: PlaylistTrack?
         get() = playlist.firstOrNull { it.id == selectedId } ?: playlist.firstOrNull()
@@ -174,6 +175,14 @@ class AndroidAppViewModel : ViewModel() {
     }
 
     fun setPedalMode(context: Context, value: Boolean) {
+        if (value && MobileStore.loadLayout(context).pedalPosition == null) {
+            pedalMode = false
+            pedalPressed = false
+            MobileStore.setPedalMode(context, false)
+            persistTransport(context)
+            Toast.makeText(context, "Сначала настрой координату педали во вкладке «Клавиши».", Toast.LENGTH_LONG).show()
+            return
+        }
         pedalMode = value
         pedalPressed = value
         MobileStore.setPedalMode(context, value)
@@ -188,6 +197,7 @@ class AndroidAppViewModel : ViewModel() {
 
     fun reloadLayout(context: Context) {
         layout = MobileStore.loadLayout(context)
+        editedPitches.clear()
     }
 
     fun selectPitch(value: Int) {
@@ -195,6 +205,7 @@ class AndroidAppViewModel : ViewModel() {
     }
 
     fun moveSelected(point: KeyPosition) {
+        editedPitches += selectedPitch
         layout = layout.copy(
             positions = layout.positions + (selectedPitch to KeyPosition(
                 point.x.coerceIn(0f, 1f),
@@ -207,9 +218,23 @@ class AndroidAppViewModel : ViewModel() {
         layout = layout.copy(name = value.take(40))
     }
 
-    fun saveLayout(context: Context) {
+    private fun persistEditedLayout(context: Context) {
+        val stored = MobileStore.loadLayout(context)
+        val mergedPositions = stored.positions.toMutableMap()
+        editedPitches.forEach { pitch ->
+            layout.positions[pitch]?.let { mergedPositions[pitch] = it }
+        }
+        layout = layout.copy(
+            positions = mergedPositions,
+            pedalPosition = layout.pedalPosition ?: stored.pedalPosition
+        )
+        editedPitches.clear()
         MobileStore.saveLayout(context, layout)
         persistTransport(context)
+    }
+
+    fun saveLayout(context: Context) {
+        persistEditedLayout(context)
         Toast.makeText(context, "Раскладка сохранена", Toast.LENGTH_SHORT).show()
     }
 
@@ -256,7 +281,7 @@ class AndroidAppViewModel : ViewModel() {
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             return
         }
-        MobileStore.saveLayout(context, layout)
+        persistEditedLayout(context)
         service.showFloatingControls()
         service.showMappingMarker(selectedPitch)
     }
@@ -268,8 +293,7 @@ class AndroidAppViewModel : ViewModel() {
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             return
         }
-        MobileStore.saveLayout(context, layout)
-        persistTransport(context)
+        persistEditedLayout(context)
         service.showFloatingControls()
         service.showMappingMarker(selectedPitch, targetPedal = true)
     }
