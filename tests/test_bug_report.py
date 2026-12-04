@@ -200,9 +200,9 @@ def test_log_attachment_redacts_token_authorization_and_jwt_values(tmp_path):
         "signature0123456789"
     )
     log_path.write_text(
-        "Authorization: token private-auth-token\\n"
-        "id_token=private-id-token\\n"
-        f"JWT={jwt_value}\\n",
+        "Authorization: token private-auth-token\n"
+        "id_token=private-id-token\n"
+        f"JWT={jwt_value}\n",
         encoding="utf-8",
     )
 
