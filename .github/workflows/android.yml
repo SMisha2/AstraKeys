@@ -71,3 +71,73 @@ jobs:
           path: artifacts/AstraKeys-Android.apk
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Publish Android v0.1.0 prerelease
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Refuse to overwrite an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: android-v0.1.0
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to overwrite it."
+            exit 1
+          fi
+
+      - name: Download the single APK
+        uses: actions/download-artifact@v4
+        with:
+          name: AstraKeys-Android
+          path: release-assets
+
+      - name: Verify the release contains exactly one APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f release-assets/AstraKeys-Android.apk
+          COUNT="$(find release-assets -maxdepth 1 -type f -name '*.apk' | wc -l)"
+          test "$COUNT" -eq 1
+
+      - name: Publish Android v0.1.0
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: android-v0.1.0
+          name: AstraKeys Android v0.1.0
+          target_commitish: main
+          prerelease: true
+          draft: false
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: release-assets/AstraKeys-Android.apk
+          body: |
+            ## AstraKeys for Android — 0.1.0
+
+            First public Android companion build. This is a separate Android app; the Windows desktop app is unchanged.
+
+            **One APK only:** `AstraKeys-Android.apk`. There are no Full/Lite editions.
+
+            ### Included
+            - Local playlist and multi-file MIDI/KAR, MP3 and WAV import.
+            - Offline approximate audio-to-notes conversion; MIDI import preserves note timing.
+            - Playback speed from 0.1x to 5x.
+            - C2–C7 on-screen piano calibration and separate optional pedal calibration.
+            - Timed note presses and releases, including overlapping notes and continued holds.
+
+            ### First-run setup
+            1. Install the APK.
+            2. Open AstraKeys and enable its Accessibility Service in Android Settings.
+            3. Open the target on-screen piano.
+            4. Calibrate the 61 piano keys. Calibrate the pedal separately only when you use a pedal.
+            5. Import a MIDI file and test at a low speed first.
+
+            ### Important notes
+            - Android/device and target-game touch limits still apply. Very large simultaneous chords may exceed the device gesture limit.
+            - Audio transcription is an offline approximation and may need correction; MIDI is the reliable import format.
+            - This prerelease is debug-signed for direct testing, not a Play Store production release.
+            - Free: no account, subscription, cloud transcription or paid API required.
