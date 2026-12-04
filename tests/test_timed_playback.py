@@ -140,11 +140,10 @@ def test_timed_playback_releases_all_keys_when_a_key_press_raises():
         _ctrl_active = False
         is_playback = True
 
-        playback_events = [
-            {"time": 0.0, "key": "q", "action": "press"},
-        ]
-
         def __init__(self):
+            self.playback_events = [
+                {"time": 0.0, "key": "q", "action": "press"},
+            ]
             self.release_all_calls = 0
 
         def press_key(self, key):
@@ -184,9 +183,11 @@ def test_timed_playback_resets_ui_state_even_if_release_all_raises():
         _preview_active = True
         _ctrl_active = False
         is_playback = True
-        playback_events = [
-            {"time": 0.0, "key": "q", "action": "press"},
-        ]
+
+        def __init__(self):
+            self.playback_events = [
+                {"time": 0.0, "key": "q", "action": "press"},
+            ]
 
         def press_key(self, key):
             return None
