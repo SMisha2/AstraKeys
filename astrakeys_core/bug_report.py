@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 from urllib.parse import urlencode
 
-GITHUB_ISSUES_URL = "https://github.com/SMisha2/AstraKeys/issues/new"
+GITHUB_ISSUES_URL = "https://github.com/sqeuka/AstraKeys/issues/new"
 MAX_TITLE_CHARS = 120
 MAX_DESCRIPTION_CHARS = 4000
 MAX_LOG_FILE_BYTES = 512 * 1024
@@ -26,12 +26,15 @@ _BINARY_SIGNATURES = (
     b"\xff\xd8\xff",        # JPEG
 )
 _SECRET_PATTERNS = (
-    (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\s,;]+"), r"\1[REDACTED]"),
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "[REDACTED_GITHUB_TOKEN]"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
     (re.compile(r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret)\s*[:=]\s*)[^\s,;]+"), r"\1[REDACTED]"),
     (re.compile(r"(?is)-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
-    (re.compile(r"(?i)([a-z]:\\Users\\)[^\\\r\n]+"), r"\1[REDACTED_USER]"),
+    (re.compile(r"(?i)(/(?:home|Users)/)[^/\r\n]+"), r"\1[REDACTED_USER]"),
+    (re.compile(r"(?i)(\b(?:cookie|set-cookie|x-api-key|x-auth-token)\s*[:=]\s*)[^\r\n]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)([?&](?:access_token|refresh_token|token|api_key|key|secret|password|sessionid)=)[^&#\s]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)([a-z]:[\\/]+Users[\\/]+)[^/\\\r\n]+"), r"\1[REDACTED_USER]"),
 )
 
 _SAFE_DIAGNOSTIC_KEYS = (
