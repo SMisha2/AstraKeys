@@ -69,7 +69,7 @@ def _is_trusted_release_asset_url(
 
 def parse_release_catalog(
     releases: object,
-    owner: str = "SMisha2",
+    owner: str = "sqeuka",
     repo: str = "AstraKeys",
 ) -> list[dict[str, Any]]:
     """Return stable releases that contain verified official self-update assets."""
@@ -187,7 +187,7 @@ def parse_checksum_file(content: str, expected_filename: str) -> str:
 
 def parse_release_atom_feed(
     payload: str | bytes,
-    owner: str = "SMisha2",
+    owner: str = "sqeuka",
     repo: str = "AstraKeys",
 ) -> list[dict[str, Any]]:
     """Parse only this repository's stable semantic-version Releases Atom entries."""
@@ -340,7 +340,7 @@ _RELEASE_CATALOG_CACHE: dict[
 
 
 def fetch_release_catalog(
-    owner: str = "SMisha2",
+    owner: str = "sqeuka",
     repo: str = "AstraKeys",
     timeout: tuple[float, float] = (5.0, 15.0),
     *,
