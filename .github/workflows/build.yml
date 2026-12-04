@@ -45,7 +45,7 @@ jobs:
           # This one-off push path is intentionally guarded by an exact commit subject.
           # Ordinary pushes, including future edits to the marker file, do not release.
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            source_commit_subject="$(printf '%s\\n' "$SOURCE_COMMIT_MESSAGE" | sed -n '1p')"
+            source_commit_subject="${SOURCE_COMMIT_MESSAGE%%$'\n'*}"
             if [[ "$GITHUB_REF" != "refs/heads/main" ||
                   "$source_commit_subject" != "release-request: v1.5.2" ]]; then
               echo "enabled=false" >> "$GITHUB_OUTPUT"
