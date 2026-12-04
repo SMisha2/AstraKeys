@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -60,6 +61,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -251,7 +253,7 @@ class AndroidAppViewModel : ViewModel() {
                 "Сначала включи службу AstraKeys в настройках доступности Android",
                 Toast.LENGTH_LONG
             ).show()
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            openAccessibilityAppInfo(context)
             return
         }
         service.startPlayback()
@@ -267,7 +269,7 @@ class AndroidAppViewModel : ViewModel() {
         val service = PianoAccessService.instance
         if (service == null) {
             Toast.makeText(context, "Сначала включи службу AstraKeys в настройках доступности", Toast.LENGTH_LONG).show()
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            openAccessibilityAppInfo(context)
             return
         }
         persistTransport(context)
@@ -278,7 +280,7 @@ class AndroidAppViewModel : ViewModel() {
         val service = PianoAccessService.instance
         if (service == null) {
             Toast.makeText(context, "Сначала включи службу AstraKeys в настройках доступности", Toast.LENGTH_LONG).show()
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            openAccessibilityAppInfo(context)
             return
         }
         persistEditedLayout(context)
@@ -290,7 +292,7 @@ class AndroidAppViewModel : ViewModel() {
         val service = PianoAccessService.instance
         if (service == null) {
             Toast.makeText(context, "Сначала включи службу AstraKeys в настройках доступности", Toast.LENGTH_LONG).show()
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            openAccessibilityAppInfo(context)
             return
         }
         persistEditedLayout(context)
@@ -377,6 +379,21 @@ class AndroidAppViewModel : ViewModel() {
         }
         return name
     }
+}
+
+private fun openAccessibilityAppInfo(context: Context) {
+    Toast.makeText(
+        context,
+        "Android 13+: на странице AstraKeys открой меню ⋮ и выбери «Разрешить ограниченные настройки», если этот пункт доступен. Затем вернись в приложение и открой настройки доступности.",
+        Toast.LENGTH_LONG
+    ).show()
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.parse("package:${context.packageName}")
+    }
+    runCatching { context.startActivity(intent) }
+        .onFailure {
+            Toast.makeText(context, "Не удалось открыть настройки AstraKeys.", Toast.LENGTH_LONG).show()
+        }
 }
 
 private enum class AppTab(val title: String) {
@@ -795,6 +812,9 @@ private fun PositionBoard(point: KeyPosition, onMove: (KeyPosition) -> Unit) {
 @Composable
 private fun SettingsScreen(vm: AndroidAppViewModel) {
     val context = LocalContext.current
+    var showAccessibilityDisclosure by remember { mutableStateOf(false) }
+    var serviceConnected by remember { mutableStateOf(PianoAccessService.instance != null) }
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -804,18 +824,45 @@ private fun SettingsScreen(vm: AndroidAppViewModel) {
             Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Управление поверх игры", color = SoftWhite, fontWeight = FontWeight.Bold)
                 Text(
-                    "Android не разрешает обычным приложениям нажимать клавиши в других приложениях. AstraKeys использует отдельную службу доступности: она отправляет касания только по координатам, которые ты сам настроил.",
+                    "AstraKeys использует системную службу специальных возможностей только для отправки касаний по координатам, которые ты сам калибруешь. Чтение содержимого экрана отключено.",
                     color = Muted,
                     fontSize = 12.sp
                 )
+                Text(
+                    if (serviceConnected) "Служба AstraKeys подключена" else "Служба AstraKeys пока не подключена",
+                    color = if (serviceConnected) Cyan else Muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Button(
-                    onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    onClick = { showAccessibilityDisclosure = true },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PanelRaised)
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet)
                 ) {
-                    Text("Открыть настройки доступности", color = SoftWhite)
+                    Text("Настроить управление", color = Color.White)
                 }
+                OutlinedButton(
+                    onClick = {
+                        openAccessibilityAppInfo(context)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Шаг 2 · Настройки доступности")
+                }
+                OutlinedButton(
+                    onClick = { serviceConnected = PianoAccessService.instance != null },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Проверить подключение")
+                }
+                Text(
+                    "На Android 13 и новее при установке APK вручную может понадобиться сначала открыть страницу AstraKeys в настройках приложений, нажать ⋮ и разрешить ограниченные настройки. Затем вернись сюда и включи AstraKeys в настройках доступности. На других версиях Android этот первый шаг может не требоваться; названия пунктов зависят от производителя.",
+                    color = Muted,
+                    fontSize = 11.sp
+                )
                 OutlinedButton(
                     onClick = { vm.showControls(context) },
                     modifier = Modifier.fillMaxWidth(),
@@ -839,6 +886,33 @@ private fun SettingsScreen(vm: AndroidAppViewModel) {
                 Text("Бесплатно. Без аккаунта, подписки и платного API.", color = Cyan, fontSize = 12.sp)
             }
         }
+    }
+
+    if (showAccessibilityDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showAccessibilityDisclosure = false },
+            title = { Text("Перед включением управления") },
+            text = {
+                Text(
+                    "AstraKeys использует службу специальных возможностей, чтобы отправлять касания в другие приложения по координатам, которые ты сам настроил. Служба не читает содержимое экрана, текст, уведомления или пароли и не отправляет такие данные на сервер. Во время воспроизведения она нажимает заданные точки пианино. Включай её только в том случае, если доверяешь этому APK."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAccessibilityDisclosure = false
+                        openAccessibilityAppInfo(context)
+                    }
+                ) {
+                    Text("Понятно, продолжить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAccessibilityDisclosure = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }
 
