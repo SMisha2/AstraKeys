@@ -4,6 +4,7 @@ import pytest
 
 from astrakeys_core.playback import (
     build_note_delay_schedule,
+    build_timed_playback_schedule,
     choose_keyboard_mistake_keys,
     no_pedal_timing,
     normalize_bpm,
@@ -278,3 +279,88 @@ def test_timed_events_respect_pause_and_freeze_in_both_pedal_modes():
             "release", auto_play_no_pedal=auto_play, pedal_down=False,
             frozen=True,
         )
+
+
+
+def test_shared_timeline_rebases_selected_event_and_scales_speed():
+    events = [
+        {"time": 0.0, "key": "q", "action": "press"},
+        {"time": 0.5, "key": "q", "action": "release"},
+        {"time": 1.0, "key": "w", "action": "press"},
+    ]
+
+    schedule = build_timed_playback_schedule(
+        events,
+        speed=2.0,
+        start_index=1,
+    )
+
+    assert [(item.key, item.action) for item in schedule] == [
+        ("q", "release"),
+        ("w", "press"),
+    ]
+    assert [item.deadline_seconds for item in schedule] == pytest.approx(
+        [0.0, 0.25]
+    )
+
+
+def test_shared_timeline_sorts_events_stably_at_equal_timestamps():
+    events = [
+        {"time": 0.2, "key": "q", "action": "release"},
+        {"time": 0.1, "key": "w", "action": "press"},
+        {"time": 0.1, "key": "q", "action": "press"},
+    ]
+
+    schedule = build_timed_playback_schedule(events)
+
+    assert [(item.key, item.action) for item in schedule] == [
+        ("w", "press"),
+        ("q", "press"),
+        ("q", "release"),
+    ]
+    assert [item.deadline_seconds for item in schedule] == pytest.approx(
+        [0.0, 0.0, 0.1]
+    )
+
+
+def test_shared_timeline_limit_uses_speed_adjusted_song_time():
+    events = [
+        {"time": 0.0, "key": "q", "action": "press"},
+        {"time": 0.5, "key": "q", "action": "release"},
+        {"time": 1.0, "key": "w", "action": "press"},
+    ]
+
+    schedule = build_timed_playback_schedule(
+        events,
+        speed=2.0,
+        limit_seconds=0.3,
+    )
+
+    assert [(item.key, item.action) for item in schedule] == [
+        ("q", "press"),
+        ("q", "release"),
+    ]
+
+
+def test_shared_timeline_returns_empty_for_out_of_range_start_or_empty_events():
+    assert build_timed_playback_schedule([]) == []
+    assert build_timed_playback_schedule(
+        [{"time": 0.0, "key": "q", "action": "press"}],
+        start_index=10,
+    ) == []
+
+
+@pytest.mark.parametrize(
+    ("events", "kwargs"),
+    [
+        ([{"time": float("nan"), "key": "q", "action": "press"}], {}),
+        ([{"time": -0.1, "key": "q", "action": "press"}], {}),
+        ([{"time": 0.0, "key": "", "action": "press"}], {}),
+        ([{"time": 0.0, "key": "q", "action": "note_on"}], {}),
+        ([{"time": 0.0, "key": "q", "action": "press"}], {"speed": 0}),
+        ([{"time": 0.0, "key": "q", "action": "press"}], {"limit_seconds": -1}),
+    ],
+)
+def test_shared_timeline_rejects_invalid_events_and_clock_settings(events, kwargs):
+    with pytest.raises(ValueError):
+        build_timed_playback_schedule(events, **kwargs)
