@@ -6680,10 +6680,15 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(preview)
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.candidate_label')))
-        candidate_combo = QtWidgets.QComboBox()
-        for index, (name, content) in enumerate(candidates):
-            candidate_combo.addItem(f"{name} · {len(content):,}", index)
-        layout.addWidget(candidate_combo)
+        candidate_list = QtWidgets.QListWidget()
+        candidate_list.setSelectionMode(
+            QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+        )
+        for index, (name, _content) in enumerate(candidates):
+            item = QtWidgets.QListWidgetItem(name)
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, index)
+            candidate_list.addItem(item)
+        layout.addWidget(candidate_list, 1)
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.song_name')))
         name_input = QtWidgets.QLineEdit(candidates[0][0])
@@ -6691,16 +6696,18 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.notes')))
         notes_input = QtWidgets.QPlainTextEdit()
+        notes_input.setReadOnly(True)
         notes_input.setPlainText(candidates[0][1])
-        layout.addWidget(notes_input, 1)
+        layout.addWidget(notes_input, 2)
 
-        def select_candidate(index):
-            if 0 <= index < len(candidates):
-                name, content = candidates[index]
+        def select_candidate(row):
+            if 0 <= row < len(candidates):
+                name, content = candidates[row]
                 name_input.setText(name)
                 notes_input.setPlainText(content)
 
-        candidate_combo.currentIndexChanged.connect(select_candidate)
+        candidate_list.currentRowChanged.connect(select_candidate)
+        candidate_list.setCurrentRow(0)
 
         buttons = QtWidgets.QHBoxLayout()
         buttons.addStretch()
