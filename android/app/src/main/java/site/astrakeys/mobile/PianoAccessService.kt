@@ -2,8 +2,11 @@ package site.astrakeys.mobile
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -11,16 +14,13 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
+import android.view.accessibility.AccessibilityEvent
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * User-enabled touch bridge for the on-screen piano.
@@ -33,6 +33,9 @@ class PianoAccessService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var floatingPanel: View? = null
+    private var mappingMarker: TextView? = null
+    private var markerParams: WindowManager.LayoutParams? = null
+    private var mappingPitch = 60
     private val playing = AtomicBoolean(false)
     private var pedalMode = false
 
@@ -50,6 +53,7 @@ class PianoAccessService : AccessibilityService() {
 
     override fun onDestroy() {
         stopPlayback()
+        removeMappingMarker()
         removeFloatingControls()
         if (instance === this) instance = null
         super.onDestroy()
@@ -68,26 +72,19 @@ class PianoAccessService : AccessibilityService() {
                 setStroke(dp(1), Color.rgb(95, 96, 155))
             }
         }
-        val handle = TextView(this).apply {
-            text = "✦"
-            textSize = 18f
-            setTextColor(Color.rgb(180, 176, 255))
-            setPadding(dp(4), 0, dp(8), 0)
-            contentDescription = "Переместить панель AstraKeys"
+        val handle = panelText("✦", 18f)
+        val play = panelText("▶", 16f).apply { setOnClickListener { startPlayback() } }
+        val stop = panelText("■", 16f).apply { setOnClickListener { stopPlayback() } }
+        val pedal = panelText("PEDAL", 11f).apply {
+            setOnClickListener {
+                pedalMode = !pedalMode
+                text = if (pedalMode) "PEDAL ●" else "PEDAL"
+                alpha = if (pedalMode) 1f else 0.7f
+            }
         }
-        val play = panelButton("▶") { startPlayback() }
-        val stop = panelButton("■") { stopPlayback() }
-        val pedal = panelButton("PEDAL") {
-            pedalMode = !pedalMode
-            it.text = if (pedalMode) "PEDAL ●" else "PEDAL"
-            it.alpha = if (pedalMode) 1f else 0.7f
-        }
-        val close = panelButton("×") { removeFloatingControls() }
-        root.addView(handle)
-        root.addView(play)
-        root.addView(stop)
-        root.addView(pedal)
-        root.addView(close)
+        val map = panelText("MAP", 11f).apply { setOnClickListener { showMappingMarker() } }
+        val close = panelText("×", 18f).apply { setOnClickListener { removeFloatingControls() } }
+        listOf(handle, play, stop, pedal, map, close).forEach(root::addView)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -95,7 +92,7 @@ class PianoAccessService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            android.graphics.PixelFormat.TRANSLUCENT
+            PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = dp(14)
@@ -116,15 +113,118 @@ class PianoAccessService : AccessibilityService() {
         runCatching { windowManager?.removeView(panel) }
     }
 
+    fun showMappingMarker() {
+        if (mappingMarker != null) return
+        val manager = windowManager ?: return
+        val marker = TextView(this).apply {
+            text = pitchName(mappingPitch) + "\nПЕРЕТАЩИ"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(0xCC7168D9.toInt())
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(2), Color.WHITE)
+            }
+            contentDescription = "Перетащите метку на клавишу " + pitchName(mappingPitch)
+        }
+        val width = resources.displayMetrics.widthPixels
+        val height = resources.displayMetrics.heightPixels
+        val params = WindowManager.LayoutParams(
+            dp(92),
+            dp(64),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = max(dp(8), width / 2 - dp(46))
+            y = (height * 0.72f).toInt()
+        }
+        marker.setOnTouchListener(PanelDragListener(params, manager))
+        mappingMarker = marker
+        markerParams = params
+        runCatching { manager.addView(marker, params) }
+            .onFailure {
+                mappingMarker = null
+                markerParams = null
+                Toast.makeText(this, "Не удалось показать метку", Toast.LENGTH_SHORT).show()
+            }
+        showMappingButtons()
+    }
+
+    private fun showMappingButtons() {
+        val root = floatingPanel as? LinearLayout ?: return
+        if (root.findViewWithTag<View>("mapping-controls") != null) return
+        val controls = LinearLayout(this).apply {
+            tag = "mapping-controls"
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val previous = panelText("‹", 18f).apply {
+            setOnClickListener { mappingPitch = (mappingPitch - 1).coerceAtLeast(36); refreshMarker() }
+        }
+        val next = panelText("›", 18f).apply {
+            setOnClickListener { mappingPitch = (mappingPitch + 1).coerceAtMost(96); refreshMarker() }
+        }
+        val save = panelText("✓", 18f).apply { setOnClickListener { saveMappingPoint() } }
+        val close = panelText("×", 18f).apply { setOnClickListener { removeMappingMarker() } }
+        listOf(previous, next, save, close).forEach(controls::addView)
+        root.addView(controls, root.childCount - 1)
+    }
+
+    private fun refreshMarker() {
+        mappingMarker?.text = pitchName(mappingPitch) + "\nПЕРЕТАЩИ"
+        mappingMarker?.contentDescription = "Перетащите метку на клавишу " + pitchName(mappingPitch)
+    }
+
+    private fun saveMappingPoint() {
+        val params = markerParams ?: return
+        val marker = mappingMarker ?: return
+        val width = resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
+        val height = resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(1f)
+        val point = KeyPosition(
+            ((params.x + dp(46)) / width).coerceIn(0f, 1f),
+            ((params.y + dp(32)) / height).coerceIn(0f, 1f)
+        )
+        val old = MobileStore.loadLayout(this)
+        MobileStore.saveLayout(
+            this,
+            old.copy(positions = old.positions + (mappingPitch to point))
+        )
+        Toast.makeText(this, "Сохранено: " + pitchName(mappingPitch), Toast.LENGTH_SHORT).show()
+        if (mappingPitch < 96) {
+            mappingPitch++
+            refreshMarker()
+        } else {
+            removeMappingMarker()
+        }
+    }
+
+    private fun removeMappingMarker() {
+        val marker = mappingMarker ?: return
+        mappingMarker = null
+        markerParams = null
+        runCatching { windowManager?.removeView(marker) }
+        val root = floatingPanel as? LinearLayout
+        root?.findViewWithTag<View>("mapping-controls")?.let { controls ->
+            root.removeView(controls)
+        }
+    }
+
     fun startPlayback() {
         if (!playing.compareAndSet(false, true)) return
         val transport = readTransport() ?: run {
             playing.set(false)
+            Toast.makeText(this, "Сначала выберите песню в AstraKeys", Toast.LENGTH_SHORT).show()
             return
         }
         val events = transport.optJSONArray("events")
         if (events == null || events.length() == 0) {
             playing.set(false)
+            Toast.makeText(this, "В плейлисте нет нот", Toast.LENGTH_SHORT).show()
             return
         }
         val positions = transport.optJSONObject("positions") ?: JSONObject()
@@ -148,7 +248,6 @@ class PianoAccessService : AccessibilityService() {
         val groups = items.groupBy { it.start / 8L }.toList().sortedBy { it.first }
         val startedAt = SystemClock.elapsedRealtime()
         groups.forEach { (bucket, chord) ->
-            if (!playing.get()) return@forEach
             val songMs = bucket * 8L
             val delayMs = max(0L, (songMs / speed).toLong() - (SystemClock.elapsedRealtime() - startedAt))
             handler.postDelayed({
@@ -170,8 +269,7 @@ class PianoAccessService : AccessibilityService() {
             }, delayMs)
         }
         val lastMs = items.maxOfOrNull { it.start } ?: 0L
-        val finishDelay = (lastMs / speed).toLong() + 500L
-        handler.postDelayed({ playing.set(false) }, finishDelay)
+        handler.postDelayed({ playing.set(false) }, (lastMs / speed).toLong() + 500L)
     }
 
     fun stopPlayback() {
@@ -200,16 +298,21 @@ class PianoAccessService : AccessibilityService() {
         dispatchGesture(builder.build(), null, handler)
     }
 
-    private fun panelButton(label: String, action: (TextView) -> Unit): TextView =
+    private fun panelText(label: String, size: Float): TextView =
         TextView(this).apply {
             text = label
-            textSize = if (label == "PEDAL") 11f else 16f
+            textSize = size
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            alpha = 0.82f
+            alpha = 0.86f
             setPadding(dp(9), dp(8), dp(9), dp(8))
-            setOnClickListener { action(this) }
+            minWidth = dp(34)
         }
+
+    private fun pitchName(pitch: Int): String {
+        val names = listOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
+        return names[pitch.mod(12)] + (pitch / 12 - 1)
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -232,9 +335,9 @@ class PianoAccessService : AccessibilityService() {
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = startX - (event.rawX - touchX).toInt()
+                    params.x = startX + (event.rawX - touchX).toInt()
                     params.y = startY + (event.rawY - touchY).toInt()
-                    runCatching { manager.updateViewLayout(view.rootView, params) }
+                    runCatching { manager.updateViewLayout(view, params) }
                     return true
                 }
                 MotionEvent.ACTION_UP -> return true
