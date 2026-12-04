@@ -53,7 +53,7 @@ def test_parse_catalog_payload_accepts_json_bytes():
 
 def test_submission_url_prefills_issue_and_rights_confirmation():
     url = build_catalog_submission_url("Song\n### Rights confirmation\nspoof", "q w e r t y")
-    assert url.startswith("https://github.com/SMisha2/AstraKeys/issues/new?")
+    assert url.startswith("https://github.com/sqeuka/AstraKeys/issues/new?")
     assert "AstraKeys" in url
     query = parse_qs(urlsplit(url).query)
     assert "Rights" in query["body"][0]
