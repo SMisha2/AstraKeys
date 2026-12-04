@@ -347,7 +347,7 @@ class PianoAccessService : AccessibilityService() {
             right = ((rect.right + offsetX) / screenWidth).coerceIn(0f, 1f),
             bottom = ((rect.bottom + offsetY) / screenHeight).coerceIn(0f, 1f)
         )
-        val positions = runCatching { KeyboardLayoutMapper.fromArea(area) }.getOrElse {
+        val positions = runCatching { KeyboardAreaMapper.fromArea(area) }.getOrElse {
             Toast.makeText(this, "Область слишком маленькая. Выдели все клавиши от C2 до C7.", Toast.LENGTH_LONG).show()
             return
         }
