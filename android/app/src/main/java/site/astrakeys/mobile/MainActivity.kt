@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,6 +89,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -256,8 +258,12 @@ class AndroidAppViewModel : ViewModel() {
             openAccessibilityAppInfo(context)
             return
         }
-        service.startPlayback()
-        isPlaying = true
+        isPlaying = service.startPlayback()
+    }
+
+    fun refreshPlaybackState() {
+        val active = PianoAccessService.instance?.isPlaybackActive() ?: false
+        if (isPlaying != active) isPlaying = active
     }
 
     fun stopPlayback() {
@@ -396,7 +402,7 @@ class AndroidAppViewModel : ViewModel() {
 private fun openAccessibilityAppInfo(context: Context) {
     Toast.makeText(
         context,
-        "Android 13+: на странице AstraKeys открой меню ⋮ и выбери «Разрешить ограниченные настройки», если этот пункт доступен. Затем вернись в приложение и открой настройки доступности.",
+        "Шаг 1: разреши ограниченные настройки (Android 13+, если пункт есть). Затем включи AstraKeys в специальных возможностях.",
         Toast.LENGTH_LONG
     ).show()
     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -418,6 +424,12 @@ private enum class AppTab(val title: String) {
 private fun AstraKeysAndroidApp(vm: AndroidAppViewModel, onImport: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.load(context) }
+    LaunchedEffect(vm) {
+        while (true) {
+            vm.refreshPlaybackState()
+            delay(100L)
+        }
+    }
     var tab by remember { mutableStateOf(AppTab.PLAYER) }
 
     MaterialTheme(
@@ -843,7 +855,7 @@ private fun SettingsScreen(vm: AndroidAppViewModel) {
             Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Управление поверх игры", color = SoftWhite, fontWeight = FontWeight.Bold)
                 Text(
-                    "AstraKeys использует системную службу специальных возможностей только для отправки касаний по координатам, которые ты сам калибруешь. Чтение содержимого экрана отключено.",
+                    "Для управления экранным пианино нужна служба специальных возможностей. Она отправляет касания только по настроенным тобой координатам и не читает содержимое экрана.",
                     color = Muted,
                     fontSize = 12.sp
                 )
@@ -878,9 +890,9 @@ private fun SettingsScreen(vm: AndroidAppViewModel) {
                     Text("Проверить подключение")
                 }
                 Text(
-                    "На Android 13 и новее при установке APK вручную может понадобиться сначала открыть страницу AstraKeys в настройках приложений, нажать ⋮ и разрешить ограниченные настройки. Затем вернись сюда и включи AstraKeys в настройках доступности. На других версиях Android этот первый шаг может не требоваться; названия пунктов зависят от производителя.",
-                    color = Muted,
-                    fontSize = 11.sp
+                    "Порядок включения:\n1. Открой сведения о приложении кнопкой выше.\n2. На Android 13+ открой меню ⋮ и выбери «Разрешить ограниченные настройки», если Android это попросит.\n3. Вернись сюда, открой настройки специальных возможностей и включи AstraKeys.\n4. Вернись в приложение и проверь подключение. Названия пунктов могут отличаться у разных производителей.",
+                    color = SoftWhite,
+                    fontSize = 12.sp
                 )
                 OutlinedButton(
                     onClick = { vm.showControls(context) },
@@ -912,9 +924,22 @@ private fun SettingsScreen(vm: AndroidAppViewModel) {
             onDismissRequest = { showAccessibilityDisclosure = false },
             title = { Text("Перед включением управления") },
             text = {
-                Text(
-                    "AstraKeys использует службу специальных возможностей, чтобы отправлять касания в другие приложения по координатам, которые ты сам настроил. Служба не читает содержимое экрана, текст, уведомления или пароли и не отправляет такие данные на сервер. Во время воспроизведения она нажимает заданные точки пианино. Включай её только в том случае, если доверяешь этому APK."
-                )
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "AstraKeys нужна эта служба, чтобы нажимать клавиши экранного пианино в других приложениях."
+                    )
+                    Text(
+                        "Служба отправляет касания только по координатам, которые ты сам настроил. Доступ к содержимому экрана отключён: приложение не читает текст, уведомления или пароли и не отправляет их на сервер."
+                    )
+                    Text(
+                        "Это специальное разрешение даёт приложению возможность управлять касаниями в других приложениях. Включай его только для AstraKeys и только если доверяешь установленному APK."
+                    )
+                }
             },
             confirmButton = {
                 TextButton(

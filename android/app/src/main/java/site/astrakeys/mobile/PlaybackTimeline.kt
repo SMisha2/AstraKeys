@@ -35,6 +35,8 @@ internal data class PlaybackPlan(
  * onsets to a fixed grid. Notes crossing a segment boundary are represented
  * as continued strokes, so their touch remains down between gestures.
  */
+internal const val MAX_PLAYBACK_DURATION_MS = 24L * 60L * 60L * 1000L
+
 internal object PlaybackTimeline {
     fun build(
         events: List<NoteEvent>,
@@ -45,17 +47,16 @@ internal object PlaybackTimeline {
         require(maxGestureDurationMs > 0) { "Gesture duration must be positive." }
         require(maxStrokes > 0) { "Stroke limit must be positive." }
 
-        val safeSpeed = speed.coerceIn(0.1f, 5f).toDouble()
+        val safeSpeed = (if (speed.isFinite()) speed else 1f).coerceIn(0.1f, 5f).toDouble()
         val notes = events.mapIndexedNotNull { index, event ->
             val sourceStart = event.startMs.coerceAtLeast(0L)
             val sourceDuration = event.durationMs.coerceAtLeast(1L)
-            val sourceEnd = if (Long.MAX_VALUE - sourceStart < sourceDuration) {
-                Long.MAX_VALUE
-            } else {
-                sourceStart + sourceDuration
-            }
             val start = (sourceStart / safeSpeed).roundToLong().coerceAtLeast(0L)
-            val end = max(start + 1L, (sourceEnd / safeSpeed).roundToLong())
+            if (start >= MAX_PLAYBACK_DURATION_MS) return@mapIndexedNotNull null
+
+            val scaledDuration = (sourceDuration.toDouble() / safeSpeed).roundToLong().coerceAtLeast(1L)
+            val duration = scaledDuration.coerceAtMost(MAX_PLAYBACK_DURATION_MS - start)
+            val end = start + duration
             TimedTouchNote(
                 id = index,
                 pitch = event.pitch.coerceIn(0, 127),
@@ -76,7 +77,7 @@ internal object PlaybackTimeline {
             val active = notes.filter {
                 it.id in includedIds && it.startMs < cursor && it.endMs > cursor
             }
-            val hardEnd = minOf(songEnd, cursor + maxGestureDurationMs)
+            val hardEnd = cursor + minOf(songEnd - cursor, maxGestureDurationMs)
             val capacity = (maxStrokes - active.size).coerceAtLeast(0)
             val startGroups = notes.asSequence()
                 .filter {
@@ -117,7 +118,7 @@ internal object PlaybackTimeline {
 
             if (segmentEnd <= cursor) {
                 // Defensive forward-progress guard for malformed/extreme MIDI.
-                segmentEnd = minOf(songEnd, cursor + maxGestureDurationMs)
+                segmentEnd = cursor + minOf(songEnd - cursor, maxGestureDurationMs)
             }
 
             val activeAndNew = (active + accepted).distinctBy { it.id }
