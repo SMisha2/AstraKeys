@@ -60,6 +60,7 @@ from astrakeys_core.notes import (
     is_timed_note_text,
     is_valid_key,
     key_to_midi,
+    normalize_keyboard_char,
     parse_timed_note_text,
     preprocess_song_text,
     sanitize_note_text,
@@ -4567,16 +4568,23 @@ class RobloxPianoBot(QtCore.QObject):
     def listen_keys(self):
         pressed = set()
 
+        def _normalized_key_char(key):
+            return normalize_keyboard_char(
+                getattr(key, "char", None),
+                getattr(key, "vk", None),
+                shift_pressed=("shift" in pressed),
+                windows=(os.name == "nt"),
+            )
+
         def _base_name(key):
             try:
-                if hasattr(key, 'name') and key.name:
-                    return key.name.lower()
+                name = getattr(key, "name", None)
+                if name:
+                    return name.lower()
             except Exception:
                 pass
-            ch = getattr(key, 'char', None)
-            if ch:
-                return ch.lower()
-            return None
+            ch = _normalized_key_char(key)
+            return ch.lower() if ch else None
 
         def on_press(key):
             try:
@@ -4588,7 +4596,7 @@ class RobloxPianoBot(QtCore.QObject):
                 if key == Key.shift_l or key == Key.shift_r:
                     pressed.add('shift'); return
 
-                key_char = getattr(key, 'char', None)
+                key_char = _normalized_key_char(key)
                 base = _base_name(key)
                 if base is None:
                     return
@@ -4673,7 +4681,7 @@ class RobloxPianoBot(QtCore.QObject):
                 if key == Key.shift_l or key == Key.shift_r:
                     pressed.discard('shift'); return
 
-                key_char = getattr(key, 'char', None)
+                key_char = _normalized_key_char(key)
                 base = _base_name(key)
                 if base:
                     pressed.discard(base)
@@ -7425,8 +7433,6 @@ class BotGUI(QtWidgets.QWidget):
         left_row_b.addWidget(self.hotkeys_btn)
         left.addLayout(left_row_b)
 
-        self.profile_btn = self._tr_btn('playlist.profile', left)
-        self.profile_btn.clicked.connect(self.open_song_profile)
         self.converter_btn = self._tr_btn('converter.open', left)
         self.converter_btn.clicked.connect(self.open_converter)
 
@@ -7983,13 +7989,6 @@ class BotGUI(QtWidgets.QWidget):
 
     def open_hotkeys(self):
         HotkeySettingsDialog(self.bot, self).exec()
-
-    def open_song_profile(self):
-        idx = self.song_list.currentRow()
-        if 0 <= idx < len(self.bot.playlist):
-            name = self.bot.playlist[idx][0]
-            SongProfileDialog(self.bot, name, self).exec()
-            self._apply_profile_to_ui()
 
     def open_converter(self):
         dialog = ConverterDialog(self)
