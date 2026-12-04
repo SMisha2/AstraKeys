@@ -22,7 +22,7 @@ def test_bug_report_url_prefills_a_clear_issue_without_sending_it():
         },
     )
     query = parse_qs(urlsplit(url).query)
-    assert url.startswith("https://github.com/SMisha2/AstraKeys/issues/new?")
+    assert url.startswith("https://github.com/sqeuka/AstraKeys/issues/new?")
     assert query["title"] == ["[Bug] Editor stops saving"]
     assert "App Version: 1.4.7" in query["body"][0]
     assert "PRIVATE SONG CONTENT" not in query["body"][0]

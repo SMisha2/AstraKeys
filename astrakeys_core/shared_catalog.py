@@ -15,12 +15,12 @@ from .notes import (
 )
 
 CATALOG_URL = (
-    "https://raw.githubusercontent.com/SMisha2/AstraKeys/main/"
+    "https://raw.githubusercontent.com/sqeuka/AstraKeys/main/"
     "assets/shared_catalog/catalog.json"
 )
 CATALOG_MIRROR_URLS = (
-    "https://cdn.jsdelivr.net/gh/SMisha2/AstraKeys@main/assets/shared_catalog/catalog.json",
-    "https://raw.githack.com/SMisha2/AstraKeys/main/assets/shared_catalog/catalog.json",
+    "https://cdn.jsdelivr.net/gh/sqeuka/AstraKeys@main/assets/shared_catalog/catalog.json",
+    "https://raw.githack.com/sqeuka/AstraKeys/main/assets/shared_catalog/catalog.json",
 )
 MAX_CATALOG_BYTES = 20 * 1024 * 1024
 MAX_CATALOG_SONGS = 50_000
@@ -122,7 +122,7 @@ def build_catalog_submission_url(
         f"{RIGHTS_CONFIRMATION}\n"
     )
     query = urlencode({"title": f"AstraKeys catalog: {title}", "body": body})
-    return f"https://github.com/SMisha2/AstraKeys/issues/new?{query}"
+    return f"https://github.com/sqeuka/AstraKeys/issues/new?{query}"
 
 
 class CatalogTooLargeError(ValueError):

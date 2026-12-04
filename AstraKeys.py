@@ -162,7 +162,7 @@ except Exception:
 # ═══════════════════════════════════════════════════════════════════
 
 CURRENT_VERSION = "1.5.2"
-GITHUB_OWNER = "SMisha2"
+GITHUB_OWNER = "sqeuka"
 GITHUB_REPO = "AstraKeys"
 BUILD_FLAVOR = _BUILD_FLAVOR if _BUILD_FLAVOR in {"full", "lite"} else "full"
 ASSET_NAME = f"AstraKeys-{BUILD_FLAVOR}.exe"
