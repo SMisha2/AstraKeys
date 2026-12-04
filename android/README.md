@@ -8,7 +8,7 @@ The project uses Android Gradle Plugin 8.7.3, Kotlin 2.0.21, Java 17 and compile
 
 From Android Studio, open the `android/` directory and sync Gradle.
 
-GitHub Actions builds exactly one Android APK from the single app variant. There are no Full/Lite editions and no separate feature packages. Open the successful **Android APK** workflow run and download the single `AstraKeys-Android` artifact; the file inside is `AstraKeys-Android.apk`. This is a debug-signed test build, not a Play Store release. Nothing is automatically published as a GitHub Release.
+GitHub Actions builds exactly one Android APK from the single app variant. There are no Full/Lite editions and no separate feature packages. After the Android PR is merged and CI passes, the workflow publishes the **AstraKeys Android v0.1.0** prerelease with one file: `AstraKeys-Android.apk`. The matching Actions artifact is also retained for 14 days. The APK is debug-signed for direct testing, not a Play Store production release. The Android tag uses its own `android-v` prefix and does not replace the Windows release.
 
 ## First prototype features
 
