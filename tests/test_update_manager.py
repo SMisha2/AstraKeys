@@ -17,7 +17,7 @@ def _asset(name: str, version: str):
     return {
         "name": name,
         "browser_download_url": (
-            f"https://github.com/SMisha2/AstraKeys/releases/download/v{version}/{name}"
+            f"https://github.com/sqeuka/AstraKeys/releases/download/v{version}/{name}"
         ),
         "size": 120 if name.endswith("-full.exe") else 30 if name.endswith("-lite.exe") else 85,
         "digest": "",
@@ -146,11 +146,11 @@ def test_parse_release_atom_feed_extracts_only_stable_semver_tags():
     atom = b"""<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title>AstraKeys v1.4.7</title>
-        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.4.7"/>
+        <link rel="alternate" href="https://github.com/sqeuka/AstraKeys/releases/tag/v1.4.7"/>
         <published>2026-12-02T13:05:41Z</published>
       </entry>
       <entry><title>Preview</title>
-        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.5.0-rc1"/>
+        <link rel="alternate" href="https://github.com/sqeuka/AstraKeys/releases/tag/v1.5.0-rc1"/>
       </entry>
     </feed>"""
     parsed = parse_release_atom_feed(atom)
@@ -166,7 +166,7 @@ def test_fetch_release_catalog_prefers_atom_and_never_uses_rate_limited_api(monk
     atom = b"""<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title>AstraKeys v1.4.7</title>
-        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.4.7"/>
+        <link rel="alternate" href="https://github.com/sqeuka/AstraKeys/releases/tag/v1.4.7"/>
         <published>2026-12-02T13:05:41Z</published>
       </entry>
     </feed>"""
@@ -208,7 +208,7 @@ def test_fetch_release_catalog_caches_the_verified_atom_result(monkeypatch):
     atom = b"""<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title>AstraKeys v1.4.7</title>
-        <link rel="alternate" href="https://github.com/SMisha2/AstraKeys/releases/tag/v1.4.7"/>
+        <link rel="alternate" href="https://github.com/sqeuka/AstraKeys/releases/tag/v1.4.7"/>
         <published>2026-12-02T13:05:41Z</published>
       </entry>
     </feed>"""
@@ -272,10 +272,10 @@ def test_fetch_release_catalog_uses_rest_only_when_atom_is_unavailable(monkeypat
     "unsafe_url",
     [
         "https://evil.invalid/releases/download/v1.5.0/AstraKeys-full.exe",
-        "http://github.com/SMisha2/AstraKeys/releases/download/v1.5.0/AstraKeys-full.exe",
-        "https://github.com.attacker.invalid/SMisha2/AstraKeys/releases/download/v1.5.0/AstraKeys-full.exe",
+        "http://github.com/sqeuka/AstraKeys/releases/download/v1.5.0/AstraKeys-full.exe",
+        "https://github.com.attacker.invalid/sqeuka/AstraKeys/releases/download/v1.5.0/AstraKeys-full.exe",
         "https://github.com/SMisha2/OtherRepo/releases/download/v1.5.0/AstraKeys-full.exe",
-        "https://github.com/SMisha2/AstraKeys/releases/download/v1.4.9/AstraKeys-full.exe",
+        "https://github.com/sqeuka/AstraKeys/releases/download/v1.4.9/AstraKeys-full.exe",
     ],
 )
 def test_catalog_rejects_untrusted_or_mismatched_release_asset_urls(unsafe_url):
@@ -297,7 +297,7 @@ def test_atom_feed_ignores_external_release_links():
     atom = b"""<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title>Lookalike v9.9.9</title>
-        <link rel="alternate" href="https://github.attacker.invalid/SMisha2/AstraKeys/releases/tag/v9.9.9"/>
+        <link rel="alternate" href="https://github.attacker.invalid/sqeuka/AstraKeys/releases/tag/v9.9.9"/>
       </entry>
     </feed>"""
 
