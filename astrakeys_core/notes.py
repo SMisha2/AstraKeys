@@ -45,6 +45,19 @@ _WINDOWS_SHIFTED_DIGITS = {
 }
 
 
+class KeyboardKeyState:
+    """Remember the character chosen on key-down until that physical key is released."""
+
+    def __init__(self):
+        self._held = {}
+
+    def press(self, identity, char, base):
+        self._held[identity] = (char, base)
+
+    def release(self, identity):
+        return self._held.pop(identity, None)
+
+
 def normalize_keyboard_char(
     char: object,
     virtual_key: object = None,
