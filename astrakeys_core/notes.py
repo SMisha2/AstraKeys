@@ -17,6 +17,89 @@ KEY_TO_MIDI = {
 }
 SHARP_ALIASES = {'!': '1', '@': '2', '#': '3', '$': '4', '%': '5',
                     '^': '6', '&': '7', '*': '8', '(': '9', ')': '0'}
+# Windows virtual-key codes identify physical keys independently of the
+# active input language. This prevents a Russian/Ukrainian/etc. layout from
+# turning a QWERTY piano key into a Cyrillic character in the global listener.
+_WINDOWS_VK_BASE_CHARS = {
+    0xBA: ";",       # VK_OEM_1
+    0xBB: "=",       # VK_OEM_PLUS
+    0xBC: ",",       # VK_OEM_COMMA
+    0xBD: "-",       # VK_OEM_MINUS
+    0xBE: ".",       # VK_OEM_PERIOD
+    0xBF: "/",       # VK_OEM_2
+    0xC0: chr(96),   # VK_OEM_3
+    0xDB: "[",       # VK_OEM_4
+    0xDC: chr(92),   # VK_OEM_5
+    0xDD: "]",       # VK_OEM_6
+    0xDE: "'",       # VK_OEM_7
+    0xE2: chr(92),   # VK_OEM_102 (ISO extra key)
+}
+_WINDOWS_VK_SHIFTED_CHARS = {
+    0xBA: ":", 0xBB: "+", 0xBC: "<", 0xBD: "_",
+    0xBE: ">", 0xBF: "?", 0xC0: "~", 0xDB: "{",
+    0xDC: "|", 0xDD: "}", 0xDE: '"', 0xE2: ">",
+}
+_WINDOWS_SHIFTED_DIGITS = {
+    0x30: ")", 0x31: "!", 0x32: "@", 0x33: "#", 0x34: "$",
+    0x35: "%", 0x36: "^", 0x37: "&", 0x38: "*", 0x39: "(",
+}
+
+
+class KeyboardKeyState:
+    """Remember the character chosen on key-down until that physical key is released."""
+
+    def __init__(self):
+        self._held = {}
+
+    def press(self, identity, char, base):
+        self._held[identity] = (char, base)
+
+    def release(self, identity):
+        return self._held.pop(identity, None)
+
+
+def normalize_keyboard_char(
+    char: object,
+    virtual_key: object = None,
+    *,
+    shift_pressed: bool = False,
+    windows: bool = False,
+) -> str | None:
+    """Normalize a global keyboard-listener key to the US QWERTY character.
+
+    On Windows, virtual-key codes remain tied to the physical key when the
+    active input language changes. On other platforms, retain the listener's
+    character because their virtual-key namespaces are not Windows VK codes.
+    """
+    if windows:
+        try:
+            vk = int(virtual_key)
+        except (TypeError, ValueError, OverflowError):
+            vk = -1
+
+        if 0x41 <= vk <= 0x5A:
+            letter = chr(vk)
+            # Preserve Caps Lock and Shift+Caps Lock as reported by the active
+            # layout character; the virtual key still identifies the QWERTY key.
+            if isinstance(char, str) and len(char) == 1 and char.isalpha():
+                return letter if char.isupper() else letter.lower()
+            return letter if shift_pressed else letter.lower()
+        if 0x30 <= vk <= 0x39:
+            if shift_pressed:
+                return _WINDOWS_SHIFTED_DIGITS.get(vk, chr(vk))
+            return chr(vk)
+        if vk in _WINDOWS_VK_BASE_CHARS:
+            if shift_pressed:
+                return _WINDOWS_VK_SHIFTED_CHARS.get(
+                    vk, _WINDOWS_VK_BASE_CHARS[vk]
+                )
+            return _WINDOWS_VK_BASE_CHARS[vk]
+
+    if isinstance(char, str) and len(char) == 1:
+        return char
+    return None
+
+
 SHIFT_SYMBOL_MAP = {
     '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
     '&': '7', '*': '8', '(': '9', ')': '0',
