@@ -115,8 +115,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install native audio dependencies
-        run: brew install portaudio
+      - name: Install native audio and DMG packaging dependencies
+        run: brew install portaudio create-dmg
 
       - name: Set up Python
         uses: actions/setup-python@v7
