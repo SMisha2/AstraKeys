@@ -466,75 +466,75 @@ class PianoAccessService : AccessibilityService() {
         }
         if (!playing.compareAndSet(false, true)) return false
         try {
-        playbackGeneration += 1L
-        val session = playbackGeneration
-        cancelScheduledSegment()
-        val transport = readTransport() ?: run {
-            playing.set(false)
-            Toast.makeText(this, "Сначала выберите песню в AstraKeys", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        val events = transport.optJSONArray("events")
-        if (events == null || events.length() == 0) {
-            playing.set(false)
-            Toast.makeText(this, "В плейлисте нет нот", Toast.LENGTH_SHORT).show()
-            return false
-        }
-
-        val speed = transport.optDouble("speed", 1.0).toFloat().coerceIn(0.1f, 5f)
-        val requestedPedalMode = transport.optBoolean("pedalMode", pedalMode)
-        val pedalPoint = pedalPoint(transport)
-        pedalMode = requestedPedalMode && pedalPoint != null
-        if (requestedPedalMode && pedalPoint == null) {
-            Toast.makeText(this, "Педаль не откалибрована — играю без неё", Toast.LENGTH_LONG).show()
-        }
-        playbackPositions = transport.optJSONObject("positions") ?: JSONObject()
-        val noteEvents = buildList {
-            for (index in 0 until events.length()) {
-                val note = events.optJSONObject(index) ?: continue
-                add(
-                    NoteEvent(
-                        startMs = note.optLong("startMs").coerceAtLeast(0L),
-                        durationMs = note.optLong("durationMs", 100L).coerceIn(1L, Long.MAX_VALUE),
-                        pitch = note.optInt("pitch").coerceIn(0, 127),
-                        velocity = note.optInt("velocity", 90).coerceIn(1, 127)
-                    )
-                )
+            playbackGeneration += 1L
+            val session = playbackGeneration
+            cancelScheduledSegment()
+            val transport = readTransport() ?: run {
+                playing.set(false)
+                Toast.makeText(this, "Сначала выберите песню в AstraKeys", Toast.LENGTH_SHORT).show()
+                return false
             }
-        }
+            val events = transport.optJSONArray("events")
+            if (events == null || events.length() == 0) {
+                playing.set(false)
+                Toast.makeText(this, "В плейлисте нет нот", Toast.LENGTH_SHORT).show()
+                return false
+            }
 
-        val platformStrokeLimit = GestureDescription.getMaxStrokeCount()
-        val noteStrokeLimit = (platformStrokeLimit - if (pedalPoint != null) 1 else 0).coerceAtLeast(1)
-        val plan = PlaybackTimeline.build(
-            events = noteEvents,
-            speed = speed,
-            maxGestureDurationMs = minOf(5_000L, GestureDescription.getMaxGestureDuration()),
-            maxStrokes = noteStrokeLimit
-        )
-        if (plan.segments.isEmpty()) {
-            playing.set(false)
-            Toast.makeText(this, "В плейлисте нет проигрываемых нот", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        if (plan.omittedNotes > 0) {
-            Toast.makeText(
-                this,
-                "Пропущено нот из слишком больших одновременных аккордов: ${plan.omittedNotes}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
+            val speed = transport.optDouble("speed", 1.0).toFloat().coerceIn(0.1f, 5f)
+            val requestedPedalMode = transport.optBoolean("pedalMode", pedalMode)
+            val pedalPoint = pedalPoint(transport)
+            pedalMode = requestedPedalMode && pedalPoint != null
+            if (requestedPedalMode && pedalPoint == null) {
+                Toast.makeText(this, "Педаль не откалибрована — играю без неё", Toast.LENGTH_LONG).show()
+            }
+            playbackPositions = transport.optJSONObject("positions") ?: JSONObject()
+            val noteEvents = buildList {
+                for (index in 0 until events.length()) {
+                    val note = events.optJSONObject(index) ?: continue
+                    add(
+                        NoteEvent(
+                            startMs = note.optLong("startMs").coerceAtLeast(0L),
+                            durationMs = note.optLong("durationMs", 100L).coerceIn(1L, Long.MAX_VALUE),
+                            pitch = note.optInt("pitch").coerceIn(0, 127),
+                            velocity = note.optInt("velocity", 90).coerceIn(1, 127)
+                        )
+                    )
+                }
+            }
 
-        playbackSegments = plan.segments
-        playbackEpochMs = SystemClock.elapsedRealtime()
-        gestureInFlight = false
-        stopRequested = false
-        carriedStrokes = emptyMap()
-        android.util.Log.i(
-            "AstraKeys",
-            "Playback prepared: notes=${noteEvents.size}, segments=${plan.segments.size}, speed=$speed"
-        )
-        dispatchPlaybackSegment(0, emptyMap(), session)
-        true
+            val platformStrokeLimit = GestureDescription.getMaxStrokeCount()
+            val noteStrokeLimit = (platformStrokeLimit - if (pedalPoint != null) 1 else 0).coerceAtLeast(1)
+            val plan = PlaybackTimeline.build(
+                events = noteEvents,
+                speed = speed,
+                maxGestureDurationMs = minOf(5_000L, GestureDescription.getMaxGestureDuration()),
+                maxStrokes = noteStrokeLimit
+            )
+            if (plan.segments.isEmpty()) {
+                playing.set(false)
+                Toast.makeText(this, "В плейлисте нет проигрываемых нот", Toast.LENGTH_SHORT).show()
+                return false
+            }
+            if (plan.omittedNotes > 0) {
+                Toast.makeText(
+                    this,
+                    "Пропущено нот из слишком больших одновременных аккордов: ${plan.omittedNotes}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+
+            playbackSegments = plan.segments
+            playbackEpochMs = SystemClock.elapsedRealtime()
+            gestureInFlight = false
+            stopRequested = false
+            carriedStrokes = emptyMap()
+            android.util.Log.i(
+                "AstraKeys",
+                "Playback prepared: notes=${noteEvents.size}, segments=${plan.segments.size}, speed=$speed"
+            )
+            dispatchPlaybackSegment(0, emptyMap(), session)
+            true
         } catch (error: Exception) {
             android.util.Log.e("AstraKeys", "Playback startup failed; stopping safely", error)
             cancelScheduledSegment()
