@@ -257,8 +257,7 @@ class AndroidAppViewModel : ViewModel() {
             openAccessibilityAppInfo(context)
             return
         }
-        service.startPlayback()
-        isPlaying = true
+        isPlaying = service.startPlayback()
     }
 
     fun stopPlayback() {
