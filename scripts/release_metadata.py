@@ -85,6 +85,52 @@ def changelog_sections(changelog: str) -> list[tuple[str, str]]:
     return sections
 
 
+def prepare_changelog_for_release(changelog: str, version: str) -> str:
+    """Move all Unreleased notes into a new version section at the top."""
+    version_tuple(version)
+    sections = changelog_sections(changelog)
+    if any(heading.strip().lstrip("vV") == version for heading, _ in sections):
+        raise ValueError(f"CHANGELOG.md already has a section for version {version}")
+
+    heading_pattern = re.compile(r"(?m)^##\s+([^\r\n]+)\s*$")
+    matches = list(heading_pattern.finditer(changelog))
+    unreleased = [
+        match
+        for match in matches
+        if match.group(1).strip().casefold().startswith("unreleased")
+    ]
+    if len(unreleased) > 1:
+        raise ValueError("CHANGELOG.md has more than one Unreleased section")
+
+    existing_notes = ""
+    if unreleased:
+        current = unreleased[0]
+        next_heading = next(
+            (match for match in matches if match.start() > current.start()),
+            None,
+        )
+        body_end = next_heading.start() if next_heading else len(changelog)
+        existing_notes = changelog[current.end():body_end].strip()
+        changelog = changelog[:current.start()] + changelog[body_end:]
+
+    title = re.search(r"(?m)^# Changelog\s*$", changelog)
+    if not title:
+        raise ValueError("CHANGELOG.md is missing its '# Changelog' heading")
+
+    release_note = (
+        "- Include the native Android companion as one APK alongside the "
+        "Windows Full and Lite builds in this release."
+    )
+    section_body = (
+        f"{existing_notes}\n\n{release_note}"
+        if existing_notes
+        else release_note
+    )
+    section = f"\n\n## {version}\n\n{section_body}\n"
+    remainder = changelog[title.end():].lstrip("\r\n")
+    return changelog[:title.end()] + section + remainder
+
+
 def render_changelog_for_readme(changelog: str, version: str) -> str:
     sections = changelog_sections(changelog)
     unreleased = next(

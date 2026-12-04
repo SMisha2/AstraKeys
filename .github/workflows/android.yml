@@ -1,0 +1,73 @@
+name: Android APK
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            https://services.gradle.org/distributions/gradle-8.9-bin.zip \
+            --output "${RUNNER_TEMP}/gradle.zip"
+          unzip -q "${RUNNER_TEMP}/gradle.zip" -d "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/gradle-8.9/bin" >> "$GITHUB_PATH"
+
+      - name: Run Android unit tests and assemble the single APK
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -p android clean testDebugUnitTest assembleDebug
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          APK_COUNT="$(find android/app/build/outputs/apk -type f -name '*.apk' | wc -l)"
+          if [ "$APK_COUNT" -ne 1 ]; then
+            echo "Expected exactly one Android APK, found $APK_COUNT" >&2
+            find android/app/build/outputs/apk -type f -name '*.apk' -print >&2
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "$APK_PATH" "artifacts/AstraKeys-Android.apk"
+
+      - name: Upload the single APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: AstraKeys-Android
+          path: artifacts/AstraKeys-Android.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -9,6 +9,7 @@ from scripts.release_metadata import (
     VERSION_START,
     changelog_sections,
     next_release_version,
+    prepare_changelog_for_release,
     read_app_version,
     render_readme,
     render_windows_version_info,
@@ -110,3 +111,62 @@ def test_next_release_version_uses_requested_decimal_rollover(current, expected)
 def test_next_release_version_rejects_invalid_input():
     with pytest.raises(ValueError, match="Unsupported version"):
         next_release_version("v1.4.9")
+
+
+
+
+def test_prepare_release_moves_unreleased_notes_into_versioned_section():
+    result = prepare_changelog_for_release(CHANGELOG, "1.5.2")
+    sections = changelog_sections(result)
+    assert sections[0][0] == "1.5.2"
+    assert "- Add build verification." in sections[0][1]
+    assert "- Generate README metadata." in sections[0][1]
+    assert "Include the native Android companion as one APK" in sections[0][1]
+    assert "Unreleased" not in result
+    assert "## 1.3.2" in result
+
+
+def test_prepare_release_promotes_notes_above_existing_releases():
+    existing = """# Changelog
+
+## 1.5.1
+
+- Previous stable release.
+
+## Unreleased
+
+- A new Windows improvement.
+
+## 1.4.9
+
+- Older release.
+"""
+    result = prepare_changelog_for_release(existing, "1.5.2")
+    names = [name for name, _ in changelog_sections(result)]
+    assert names == ["1.5.2", "1.5.1", "1.4.9"]
+    assert "A new Windows improvement." in result
+
+
+def test_prepare_release_rejects_duplicate_version_section():
+    existing = """# Changelog
+
+## 1.5.2
+
+- Already released.
+"""
+    with pytest.raises(ValueError, match="already has a section"):
+        prepare_changelog_for_release(existing, "1.5.2")
+
+
+def test_prepare_release_creates_section_when_unreleased_is_missing():
+    existing = """# Changelog
+
+## 1.5.1
+
+- Previous release.
+"""
+    result = prepare_changelog_for_release(existing, "1.5.2")
+    sections = changelog_sections(result)
+    assert sections[0][0] == "1.5.2"
+    assert "Include the native Android companion as one APK" in sections[0][1]
+    assert "## 1.5.1" in result

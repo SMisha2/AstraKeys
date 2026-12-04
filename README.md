@@ -133,7 +133,7 @@
 
 ## 🎯 What is AstraKeys
 
-**AstraKeys** — это Windows-студия для Roblox Piano. Она умеет играть и записывать ноты, редактировать записи, работать с MIDI-устройствами и преобразовывать MIDI-файлы в нотацию клавиатуры Roblox.
+**AstraKeys** — это Windows-студия для Roblox Piano и отдельное нативное Android-приложение. Windows-версия умеет играть и записывать ноты, редактировать записи, работать с MIDI-устройствами и преобразовывать MIDI-файлы в нотацию клавиатуры Roblox. Android-компаньон импортирует MIDI/KAR и аудио, а затем проигрывает ноты на экранном пианино через координаты, которые пользователь калибрует вручную.
 
 Теперь в одном приложении доступны обе части проекта:
 - 🎹 Плеер, запись, редактор и экспорт MIDI
@@ -204,6 +204,18 @@
 | Shared community catalogue | ✓ | — |
 
 Lite is designed for comfortable gameplay. It keeps the local playlist, playback and essential settings visible while hiding secondary studio tools.
+
+### 📱 Android companion
+
+- One APK only — there are no Android Full/Lite editions.
+- Local MIDI/KAR import with tempo changes and sustain CC64 support.
+- MP3/WAV import with offline spectral note estimation. Audio transcription is approximate, not a trained piano-recognition model.
+- Playback speed from **0.1× to 5×**.
+- Manual C2–C7 screen-key calibration with a movable marker; the pedal coordinate is configured separately.
+- Timed note presses and releases, including overlapping notes and holds continued across Android gesture segments.
+- Requires Android 8.0+ and the user to enable AstraKeys' Accessibility Service. The service sends touches only to user-calibrated coordinates; it does not read another app's content.
+
+The Android APK is distributed in the same **AstraKeys v1.5.2** GitHub Release as the Windows Full/Lite executables, together with a SHA-256 checksum and build provenance. It is currently debug-signed for direct testing, not a Play Store production build. Android's simultaneous-gesture limit still applies; oversized chords are reported and excess notes are skipped rather than silently shifted.
 
 <details>
 <summary><b>📑 Full feature list</b></summary>
