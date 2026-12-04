@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -16,6 +17,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
@@ -30,9 +32,18 @@ import kotlin.math.max
  * Android Accessibility settings, then use the floating transport panel.
  */
 class PianoAccessService : AccessibilityService() {
+    // Playback scheduling and Android gesture callbacks must use separate queues.
+    // Removing a scheduled segment must never remove an in-flight gesture callback.
     private val handler = Handler(Looper.getMainLooper())
+    private val gestureHandler = Handler(Looper.getMainLooper())
+    private var scheduledSegment: Runnable? = null
+    private var playbackGeneration = 0L
+    private var stoppingPlayback = false
     private var windowManager: WindowManager? = null
     private var floatingPanel: View? = null
+    private var playlistPopup: View? = null
+    private var trackButton: TextView? = null
+    private var areaSelector: View? = null
     private var mappingMarker: TextView? = null
     private var markerParams: WindowManager.LayoutParams? = null
     private var mappingPitch = 60
@@ -50,6 +61,16 @@ class PianoAccessService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        // Playback only dispatches user-configured gestures. It does not need
+        // accessibility events from other apps or access to their window content.
+        runCatching {
+            serviceInfo = serviceInfo.apply {
+                eventTypes = 0
+                packageNames = arrayOf(packageName)
+            }
+        }.onFailure {
+            android.util.Log.w("AstraKeys", "Could not narrow accessibility event filters", it)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -61,6 +82,8 @@ class PianoAccessService : AccessibilityService() {
     override fun onDestroy() {
         stopPlayback()
         removeMappingMarker()
+        removePlaylistPicker()
+        removeKeyboardAreaSelector()
         removeFloatingControls()
         if (instance === this) instance = null
         super.onDestroy()
@@ -80,6 +103,12 @@ class PianoAccessService : AccessibilityService() {
             }
         }
         val handle = panelText("✦", 18f)
+        val songs = panelText("♫", 16f).apply {
+            contentDescription = "Выбрать песню"
+            setOnClickListener { togglePlaylistPicker() }
+        }
+        trackButton = songs
+        updateTrackButton()
         val play = panelText("▶", 16f).apply { setOnClickListener { startPlayback() } }
         val stop = panelText("■", 16f).apply { setOnClickListener { stopPlayback() } }
         val pedal = panelText(if (pedalMode) "PEDAL ●" else "PEDAL", 11f).apply {
@@ -90,9 +119,12 @@ class PianoAccessService : AccessibilityService() {
                 alpha = if (pedalMode) 1f else 0.7f
             }
         }
-        val map = panelText("MAP", 11f).apply { setOnClickListener { showMappingMarker() } }
+        val map = panelText("AREA", 10f).apply {
+            contentDescription = "Выделить область пианино"
+            setOnClickListener { showKeyboardAreaSelector() }
+        }
         val close = panelText("×", 18f).apply { setOnClickListener { removeFloatingControls() } }
-        listOf(handle, play, stop, pedal, map, close).forEach { root.addView(it) }
+        listOf(handle, songs, play, stop, pedal, map, close).forEach { root.addView(it) }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -117,9 +149,114 @@ class PianoAccessService : AccessibilityService() {
 
     fun removeFloatingControls() {
         removeMappingMarker()
+        removePlaylistPicker()
+        removeKeyboardAreaSelector()
         val panel = floatingPanel ?: return
         floatingPanel = null
+        trackButton = null
         runCatching { windowManager?.removeView(panel) }
+    }
+
+    private fun updateTrackButton() {
+        val selected = MobileStore.selectedTrackId(this)
+        val track = MobileStore.loadPlaylist(this).firstOrNull { it.id == selected }
+            ?: MobileStore.loadPlaylist(this).firstOrNull()
+        trackButton?.text = "♫"
+        trackButton?.contentDescription = track?.let { "Выбрано: ${it.title}. Нажмите, чтобы сменить песню" }
+            ?: "Плейлист пуст. Нажмите, чтобы выбрать песню"
+    }
+
+    private fun togglePlaylistPicker() {
+        if (playlistPopup != null) {
+            removePlaylistPicker()
+            return
+        }
+        val manager = windowManager ?: return
+        val tracks = MobileStore.loadPlaylist(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 24, 43))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(95, 96, 155))
+            }
+        }
+        val heading = panelText("ВЫБЕРИ ПЕСНЮ", 11f).apply {
+            setTextColor(Color.rgb(117, 215, 232))
+            isClickable = false
+        }
+        container.addView(heading)
+        if (tracks.isEmpty()) {
+            val empty = panelText("Плейлист пуст", 12f)
+            container.addView(empty)
+        } else {
+            val scroll = ScrollView(this)
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val selectedId = MobileStore.selectedTrackId(this)
+            tracks.forEach { track ->
+                val row = TextView(this).apply {
+                    text = (if (track.id == selectedId) "✓  " else "") + track.title +
+                        " · ${track.events.size} нот · ${track.sourceType}"
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    isClickable = true
+                    background = GradientDrawable().apply {
+                        setColor(if (track.id == selectedId) Color.rgb(58, 55, 104) else Color.rgb(35, 40, 62))
+                        cornerRadius = dp(12).toFloat()
+                    }
+                    setOnClickListener { selectPlaylistTrack(track.id) }
+                }
+                val spacer = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(5)) }
+                list.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                list.addView(spacer)
+            }
+            scroll.addView(list)
+            container.addView(scroll, LinearLayout.LayoutParams(dp(280), dp(280)))
+        }
+        val close = panelText("Закрыть", 11f).apply { setOnClickListener { removePlaylistPicker() } }
+        container.addView(close)
+        val params = WindowManager.LayoutParams(
+            dp(300),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(148)
+        }
+        playlistPopup = container
+        runCatching { manager.addView(container, params) }
+            .onFailure {
+                playlistPopup = null
+                android.util.Log.e("AstraKeys", "Could not show playlist picker", it)
+                Toast.makeText(this, "Не удалось открыть список песен", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    private fun selectPlaylistTrack(trackId: String) {
+        val track = MobileStore.loadPlaylist(this).firstOrNull { it.id == trackId } ?: return
+        if (playing.get() || gestureInFlight || carriedStrokes.isNotEmpty()) stopPlayback()
+        MobileStore.setSelectedTrackId(this, track.id)
+        MobileStore.saveTransport(
+            this,
+            track,
+            MobileStore.speed(this),
+            MobileStore.pedalMode(this),
+            MobileStore.loadLayout(this)
+        )
+        updateTrackButton()
+        removePlaylistPicker()
+        Toast.makeText(this, "Выбрано: ${track.title}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun removePlaylistPicker() {
+        val popup = playlistPopup ?: return
+        playlistPopup = null
+        runCatching { windowManager?.removeView(popup) }
     }
 
     fun showMappingMarker(startPitch: Int = 60, targetPedal: Boolean = false) {
@@ -164,6 +301,74 @@ class PianoAccessService : AccessibilityService() {
                 Toast.makeText(this, "Не удалось показать метку", Toast.LENGTH_SHORT).show()
             }
         showMappingButtons()
+    }
+
+    fun showKeyboardAreaSelector() {
+        if (areaSelector != null) return
+        val manager = windowManager ?: return
+        val selector = KeyboardAreaSelectorView(
+            context = this,
+            onAreaSelected = { rect ->
+                val location = IntArray(2)
+                areaSelector?.getLocationOnScreen(location)
+                applyKeyboardArea(rect, location[0], location[1])
+                removeKeyboardAreaSelector()
+            },
+            onCancel = { removeKeyboardAreaSelector() }
+        )
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        areaSelector = selector
+        runCatching { manager.addView(selector, params) }
+            .onFailure {
+                areaSelector = null
+                android.util.Log.e("AstraKeys", "Could not show keyboard area selector", it)
+                Toast.makeText(this, "Не удалось открыть выделение области", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    private fun removeKeyboardAreaSelector() {
+        val selector = areaSelector ?: return
+        areaSelector = null
+        runCatching { windowManager?.removeView(selector) }
+    }
+
+    private fun applyKeyboardArea(rect: RectF, offsetX: Int, offsetY: Int) {
+        val screenWidth = resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
+        val screenHeight = resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(1f)
+        val area = KeyboardArea(
+            left = ((rect.left + offsetX) / screenWidth).coerceIn(0f, 1f),
+            top = ((rect.top + offsetY) / screenHeight).coerceIn(0f, 1f),
+            right = ((rect.right + offsetX) / screenWidth).coerceIn(0f, 1f),
+            bottom = ((rect.bottom + offsetY) / screenHeight).coerceIn(0f, 1f)
+        )
+        val positions = runCatching { KeyboardAreaMapper.fromArea(area) }.getOrElse {
+            Toast.makeText(this, "Область слишком маленькая. Выдели все клавиши от C2 до C7.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val old = MobileStore.loadLayout(this)
+        MobileStore.saveLayout(this, old.copy(positions = positions))
+
+        // Keep the transport snapshot in sync without changing the selected track or pedal.
+        val prefs = getSharedPreferences("astrakeys_android", MODE_PRIVATE)
+        val transport = runCatching {
+            JSONObject(prefs.getString("current_transport", "{}") ?: "{}")
+        }.getOrDefault(JSONObject())
+        val positionsJson = JSONObject()
+        positions.forEach { (pitch, point) ->
+            positionsJson.put(
+                pitch.toString(),
+                org.json.JSONArray().put(point.x.toDouble()).put(point.y.toDouble())
+            )
+        }
+        transport.put("positions", positionsJson)
+        prefs.edit().putString("current_transport", transport.toString()).apply()
+        Toast.makeText(this, "Готово: автоматически настроены 61 клавиша C2–C7", Toast.LENGTH_LONG).show()
     }
 
     private fun showMappingButtons() {
@@ -255,7 +460,14 @@ class PianoAccessService : AccessibilityService() {
     }
 
     fun startPlayback() {
+        if (stoppingPlayback || gestureInFlight) {
+            Toast.makeText(this, "Завершаю предыдущие касания. Повтори запуск через мгновение.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!playing.compareAndSet(false, true)) return
+        playbackGeneration += 1L
+        val session = playbackGeneration
+        cancelScheduledSegment()
         val transport = readTransport() ?: run {
             playing.set(false)
             Toast.makeText(this, "Сначала выберите песню в AstraKeys", Toast.LENGTH_SHORT).show()
@@ -316,15 +528,15 @@ class PianoAccessService : AccessibilityService() {
         gestureInFlight = false
         stopRequested = false
         carriedStrokes = emptyMap()
-        handler.removeCallbacksAndMessages(null)
-        dispatchPlaybackSegment(0, emptyMap())
+        dispatchPlaybackSegment(0, emptyMap(), session)
     }
 
     private fun dispatchPlaybackSegment(
         index: Int,
-        previousStrokes: Map<Int, GestureDescription.StrokeDescription>
+        previousStrokes: Map<Int, GestureDescription.StrokeDescription>,
+        session: Long
     ) {
-        if (!playing.get()) {
+        if (session != playbackGeneration || !playing.get()) {
             releaseCarriedStrokes(previousStrokes)
             carriedStrokes = emptyMap()
             return
@@ -340,98 +552,104 @@ class PianoAccessService : AccessibilityService() {
         val targetElapsed = playbackEpochMs + segment.startMs
         val delay = targetElapsed - SystemClock.elapsedRealtime()
         if (delay > 0L) {
-            handler.postDelayed({ dispatchPlaybackSegment(index, previousStrokes) }, delay)
+            scheduleSegment(delay) { dispatchPlaybackSegment(index, previousStrokes, session) }
             return
         }
 
-        val builder = GestureDescription.Builder()
         val nextStrokes = mutableMapOf<Int, GestureDescription.StrokeDescription>()
-        for (slice in segment.strokes) {
-            val point = pointForPitch(slice.pitch)
-            val path = Path().apply { moveTo(point.x, point.y) }
-            val stroke = if (slice.isContinuation) {
-                val previous = previousStrokes[slice.noteId]
-                if (previous == null) {
-                    playing.set(false)
-                    Toast.makeText(this, "Не удалось продолжить удержание ноты", Toast.LENGTH_SHORT).show()
-                    releaseCarriedStrokes(previousStrokes)
-                    carriedStrokes = emptyMap()
-                    return
+        val gesture = try {
+            val builder = GestureDescription.Builder()
+            for (slice in segment.strokes) {
+                val point = pointForPitch(slice.pitch)
+                val path = Path().apply { moveTo(point.x, point.y) }
+                val stroke = if (slice.isContinuation) {
+                    val previous = previousStrokes[slice.noteId]
+                        ?: throw IllegalStateException("Missing continued stroke for note ${slice.noteId}")
+                    previous.continueStroke(
+                        path,
+                        slice.startOffsetMs,
+                        slice.durationMs,
+                        slice.willContinue
+                    )
+                } else {
+                    GestureDescription.StrokeDescription(
+                        path,
+                        slice.startOffsetMs,
+                        slice.durationMs,
+                        slice.willContinue
+                    )
                 }
-                previous.continueStroke(
-                    path,
-                    slice.startOffsetMs,
-                    slice.durationMs,
-                    slice.willContinue
-                )
-            } else {
-                GestureDescription.StrokeDescription(
-                    path,
-                    slice.startOffsetMs,
-                    slice.durationMs,
-                    slice.willContinue
-                )
+                builder.addStroke(stroke)
+                if (slice.willContinue) nextStrokes[slice.noteId] = stroke
             }
-            builder.addStroke(stroke)
-            if (slice.willContinue) nextStrokes[slice.noteId] = stroke
-        }
 
-        val pedalPoint = pedalPoint(readTransport())
-        val pedalId = PEDAL_STROKE_ID
-        val pedalWasHeld = previousStrokes[pedalId]
-        if (pedalMode && pedalPoint != null) {
-            val pedalPath = Path().apply { moveTo(pedalPoint.x, pedalPoint.y) }
-            val willContinue = index < playbackSegments.lastIndex
-            val pedalStroke = if (pedalWasHeld != null) {
-                pedalWasHeld.continueStroke(
-                    pedalPath,
-                    0L,
-                    (segment.endMs - segment.startMs).coerceAtLeast(1L),
-                    willContinue
-                )
-            } else {
-                GestureDescription.StrokeDescription(
-                    pedalPath,
-                    0L,
-                    (segment.endMs - segment.startMs).coerceAtLeast(1L),
-                    willContinue
-                )
+            val pedalPoint = pedalPoint(readTransport())
+            val pedalId = PEDAL_STROKE_ID
+            val pedalWasHeld = previousStrokes[pedalId]
+            if (pedalMode && pedalPoint != null) {
+                val pedalPath = Path().apply { moveTo(pedalPoint.x, pedalPoint.y) }
+                val willContinue = index < playbackSegments.lastIndex
+                val pedalStroke = if (pedalWasHeld != null) {
+                    pedalWasHeld.continueStroke(
+                        pedalPath,
+                        0L,
+                        (segment.endMs - segment.startMs).coerceAtLeast(1L),
+                        willContinue
+                    )
+                } else {
+                    GestureDescription.StrokeDescription(
+                        pedalPath,
+                        0L,
+                        (segment.endMs - segment.startMs).coerceAtLeast(1L),
+                        willContinue
+                    )
+                }
+                builder.addStroke(pedalStroke)
+                if (willContinue) nextStrokes[pedalId] = pedalStroke
+            } else if (pedalWasHeld != null) {
+                // Release a previously held external pedal at the next segment boundary.
+                builder.addStroke(pedalWasHeld.continueStroke(pedalWasHeld.path, 0L, 30L, false))
             }
-            builder.addStroke(pedalStroke)
-            if (willContinue) nextStrokes[pedalId] = pedalStroke
-        } else if (pedalWasHeld != null) {
-            // Release a previously held external pedal at the next segment boundary.
-            builder.addStroke(pedalWasHeld.continueStroke(pedalWasHeld.path, 0L, 1L, false))
+            builder.build()
+        } catch (error: Exception) {
+            android.util.Log.e("AstraKeys", "Could not build playback gesture; stopping safely", error)
+            playing.set(false)
+            gestureInFlight = false
+            stoppingPlayback = true
+            carriedStrokes = emptyMap()
+            Toast.makeText(this, "Не удалось подготовить касания. Проигрывание остановлено.", Toast.LENGTH_LONG).show()
+            releaseCarriedStrokes(previousStrokes) { stoppingPlayback = false }
+            return
         }
-
-        val gesture = builder.build()
         gestureInFlight = true
-        val accepted = dispatchGesture(
+        val accepted = runCatching {
+            dispatchGesture(
             gesture,
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
                     gestureInFlight = false
                     carriedStrokes = nextStrokes
-                    if (!playing.get() || stopRequested) {
+                    if (session != playbackGeneration || !playing.get() || stopRequested) {
                         stopRequested = false
-                        releaseCarriedStrokes(nextStrokes)
+                        playing.set(false)
                         carriedStrokes = emptyMap()
+                        releaseCarriedStrokes(nextStrokes) { stoppingPlayback = false }
                         return
                     }
                     val nextIndex = index + 1
                     if (nextIndex > playbackSegments.lastIndex) {
                         playing.set(false)
-                        releaseCarriedStrokes(nextStrokes)
+                        stoppingPlayback = true
                         carriedStrokes = emptyMap()
+                        releaseCarriedStrokes(nextStrokes) { stoppingPlayback = false }
                         return
                     }
                     val nextSegment = playbackSegments[nextIndex]
                     val nextTarget = playbackEpochMs + nextSegment.startMs
                     val wait = (nextTarget - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                    handler.postDelayed(
-                        { dispatchPlaybackSegment(nextIndex, nextStrokes) },
-                        wait
-                    )
+                    scheduleSegment(wait) {
+                        dispatchPlaybackSegment(nextIndex, nextStrokes, session)
+                    }
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
@@ -439,16 +657,24 @@ class PianoAccessService : AccessibilityService() {
                     stopRequested = false
                     carriedStrokes = emptyMap()
                     playing.set(false)
-                    Toast.makeText(this@PianoAccessService, "Проигрывание прервано системой или касанием", Toast.LENGTH_SHORT).show()
+                    stoppingPlayback = false
+                    cancelScheduledSegment()
+                    if (session == playbackGeneration) {
+                        Toast.makeText(this@PianoAccessService, "Проигрывание прервано системой или касанием", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
-            handler
-        )
+            gestureHandler
+            )
+        }.onFailure {
+            android.util.Log.e("AstraKeys", "Android rejected playback gesture with an exception", it)
+        }.getOrDefault(false)
         if (!accepted) {
             gestureInFlight = false
             playing.set(false)
-            releaseCarriedStrokes(previousStrokes)
+            stoppingPlayback = true
             carriedStrokes = emptyMap()
+            releaseCarriedStrokes(previousStrokes) { stoppingPlayback = false }
             Toast.makeText(this, "Android не принял жест проигрывания", Toast.LENGTH_SHORT).show()
         }
     }
@@ -474,28 +700,84 @@ class PianoAccessService : AccessibilityService() {
         return PointF(x * resources.displayMetrics.widthPixels, 0.84f * resources.displayMetrics.heightPixels)
     }
 
-    private fun releaseCarriedStrokes(strokes: Map<Int, GestureDescription.StrokeDescription>) {
-        if (strokes.isEmpty()) return
+    private fun scheduleSegment(delayMs: Long, action: () -> Unit) {
+        cancelScheduledSegment()
+        val task = Runnable {
+            scheduledSegment = null
+            action()
+        }
+        scheduledSegment = task
+        handler.postDelayed(task, delayMs.coerceAtLeast(0L))
+    }
+
+    private fun cancelScheduledSegment() {
+        scheduledSegment?.let(handler::removeCallbacks)
+        scheduledSegment = null
+    }
+
+    private fun releaseCarriedStrokes(
+        strokes: Map<Int, GestureDescription.StrokeDescription>,
+        onFinished: (() -> Unit)? = null
+    ) {
+        if (strokes.isEmpty()) {
+            onFinished?.invoke()
+            return
+        }
         val builder = GestureDescription.Builder()
+        var added = 0
         strokes.values.forEach { stroke ->
             runCatching {
-                builder.addStroke(stroke.continueStroke(stroke.path, 0L, 1L, false))
+                // A continued stroke is the supported Android mechanism for lifting
+                // a pointer that was intentionally held across gesture segments.
+                builder.addStroke(stroke.continueStroke(stroke.path, 0L, 30L, false))
+                added += 1
+            }.onFailure {
+                android.util.Log.w("AstraKeys", "Could not continue a held stroke for release", it)
             }
         }
-        runCatching { dispatchGesture(builder.build(), null, handler) }
+        if (added == 0) {
+            onFinished?.invoke()
+            return
+        }
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                onFinished?.invoke()
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                onFinished?.invoke()
+            }
+        }
+        runCatching {
+            val accepted = dispatchGesture(builder.build(), callback, gestureHandler)
+            if (!accepted) onFinished?.invoke()
+        }.onFailure {
+            android.util.Log.e("AstraKeys", "Failed to release held touches", it)
+            onFinished?.invoke()
+        }
     }
 
     fun stopPlayback() {
+        val hadSession = playing.get() || gestureInFlight ||
+            carriedStrokes.isNotEmpty() || scheduledSegment != null
+        if (!hadSession) return
+
         playing.set(false)
-        handler.removeCallbacksAndMessages(null)
+        playbackGeneration += 1L
+        cancelScheduledSegment()
+        stoppingPlayback = true
+
         if (gestureInFlight) {
-            // Let the in-flight short segment finish, then explicitly release
-            // any strokes that were marked to continue into the next segment.
+            // Do not remove the callback queue: onCompleted must run so the
+            // continued pointers can be released safely after the active segment.
             stopRequested = true
         } else {
-            releaseCarriedStrokes(carriedStrokes)
+            val strokesToRelease = carriedStrokes
             carriedStrokes = emptyMap()
             stopRequested = false
+            releaseCarriedStrokes(strokesToRelease) {
+                stoppingPlayback = false
+            }
         }
     }
 
