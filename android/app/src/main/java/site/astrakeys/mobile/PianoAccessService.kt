@@ -8,7 +8,6 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -40,7 +39,6 @@ class PianoAccessService : AccessibilityService() {
     private var scheduledSegment: Runnable? = null
     private var playbackGeneration = 0L
     private var stoppingPlayback = false
-    private var serviceDestroyed = false
     private var windowManager: WindowManager? = null
     private var floatingPanel: View? = null
     private var playlistPopup: View? = null
@@ -83,7 +81,6 @@ class PianoAccessService : AccessibilityService() {
 
     override fun onDestroy() {
         stopPlayback()
-        serviceDestroyed = true
         removeMappingMarker()
         removePlaylistPicker()
         removeKeyboardAreaSelector()
@@ -200,7 +197,7 @@ class PianoAccessService : AccessibilityService() {
             tracks.forEach { track ->
                 val row = TextView(this).apply {
                     text = (if (track.id == selectedId) "✓  " else "") + track.title +
-                        "\\n${track.events.size} нот · ${track.sourceType}"
+                        " · ${track.events.size} нот · ${track.sourceType}"
                     textSize = 12f
                     setTextColor(Color.WHITE)
                     setPadding(dp(12), dp(10), dp(12), dp(10))
