@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import TypeVar
 
 T = TypeVar("T")
@@ -179,6 +180,97 @@ def delayed_note_deadlines(
     return press_deadline, release_deadline
 
 
+
+
+@dataclass(frozen=True)
+class ScheduledPlaybackEvent:
+    """One validated event on the shared playback clock."""
+
+    deadline_seconds: float
+    key: str
+    action: str
+    ctrl: bool = False
+
+
+def build_timed_playback_schedule(
+    events: Iterable[Mapping[str, object]],
+    *,
+    speed: float = 1.0,
+    start_index: int = 0,
+    limit_seconds: float = 0.0,
+) -> list[ScheduledPlaybackEvent]:
+    """Build a stable, speed-adjusted schedule for timed note events.
+
+    The selected event starts at t=0, even when playback begins from the
+    middle of a song. Events with equal timestamps retain their source order.
+    A positive limit is measured on the song timeline after speed adjustment.
+    Invalid event data is rejected before the playback thread presses keys.
+    """
+    try:
+        playback_speed = float(speed)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Playback speed must be a positive finite number.") from exc
+    if not math.isfinite(playback_speed) or playback_speed <= 0:
+        raise ValueError("Playback speed must be a positive finite number.")
+    playback_speed = max(0.1, playback_speed)
+
+    try:
+        first_index = max(0, int(start_index))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Playback start index must be an integer.") from exc
+
+    try:
+        playback_limit = float(limit_seconds)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Playback limit must be a finite non-negative number.") from exc
+    if not math.isfinite(playback_limit) or playback_limit < 0:
+        raise ValueError("Playback limit must be a finite non-negative number.")
+
+    source_events = list(events)
+    if first_index >= len(source_events):
+        return []
+
+    prepared: list[tuple[float, int, str, str, bool]] = []
+    for order, event in enumerate(source_events[first_index:]):
+        if not isinstance(event, Mapping):
+            raise TypeError("Playback events must be mappings.")
+
+        try:
+            event_time = float(event.get("time"))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Playback event time must be a finite non-negative number.") from exc
+        if not math.isfinite(event_time) or event_time < 0:
+            raise ValueError("Playback event time must be a finite non-negative number.")
+
+        action = str(event.get("action", "")).strip().casefold()
+        if action not in {"press", "release"}:
+            raise ValueError("Playback event action must be 'press' or 'release'.")
+
+        key = event.get("key")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Playback event key must be a non-empty string.")
+
+        if playback_limit and event_time / playback_speed > playback_limit:
+            continue
+
+        prepared.append((event_time, order, key, action, bool(event.get("ctrl", False))))
+
+    # Stable sorting protects playback from malformed ordering without changing
+    # the original order of simultaneous press/release events.
+    prepared.sort(key=lambda item: (item[0], item[1]))
+    if not prepared:
+        return []
+
+    origin = prepared[0][0]
+    return [
+        ScheduledPlaybackEvent(
+            deadline_seconds=(event_time - origin) / playback_speed,
+            key=key,
+            action=action,
+            ctrl=ctrl,
+        )
+        for event_time, _order, key, action, ctrl in prepared
+    ]
 
 def normalize_bpm(value: object, default: int = 120) -> int:
     """Return a usable BPM value; legacy zero values fall back to the default."""

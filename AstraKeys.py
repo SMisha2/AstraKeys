@@ -89,6 +89,7 @@ from astrakeys_core.midi import recording_events_to_midi_notes
 from astrakeys_core.playback import (
     build_note_delay_schedule,
     build_note_release_schedule,
+    build_timed_playback_schedule,
     choose_keyboard_mistake_keys,
     delayed_note_deadlines,
     normalize_bpm,
@@ -4082,132 +4083,147 @@ class RobloxPianoBot(QtCore.QObject):
         self._gui_update()
 
     def _playback_worker(self):
-        speed = max(0.1, self.speed)
-        start_index = max(
-            0,
-            min(int(getattr(self, "playback_start_index", 0)), len(self.playback_events)),
-        )
-        events = self.playback_events[start_index:]
-        if not events:
+        def finish_playback():
+            try:
+                self.release_all()
+            except Exception:
+                logger.exception("Could not release all keys after timed playback")
+
             self.is_playback = False
+            self.playback_paused = False
+            self.playback_pause_time = 0.0
+            self.playback_limit = 0
+            self._preview_active = False
             self.playback_start_index = 0
-            self._gui_update()
+            try:
+                self._gui_update()
+            except Exception:
+                logger.exception("Could not refresh the UI after timed playback")
+
+        try:
+            scheduled_events = build_timed_playback_schedule(
+                self.playback_events,
+                speed=getattr(self, "speed", 1.0),
+                start_index=getattr(self, "playback_start_index", 0),
+                limit_seconds=getattr(self, "playback_limit", 0),
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            logger.warning("Invalid playback event schedule: %s", exc)
+            scheduled_events = []
+
+        if not scheduled_events:
+            finish_playback()
             return
 
-        # Rebase the selected event to zero so choosing a later note starts
-        # immediately instead of waiting through the skipped beginning.
-        start_offset = max(0.0, float(events[0]["time"]) / speed)
-        start = time.perf_counter() - start_offset
+        # The selected event is rebased to zero by the shared core timeline.
+        # perf_counter keeps deadlines monotonic and avoids wall-clock jumps.
+        start = time.perf_counter()
         self.playback_elapsed = 0
 
-        for ev in events:
-            if self.playback_stop:
-                break
-
-            action = str(ev.get("action", ""))
-            ev_time = float(ev["time"]) / speed
-            if self.playback_limit and ev_time > self.playback_limit:
-                break
-
-            target = start + ev_time + self.playback_elapsed
-            while not self.playback_stop:
-                must_wait = should_wait_for_timed_event(
-                    action,
-                    auto_play_no_pedal=bool(
-                        getattr(self, "auto_play_no_pedal", True)
-                    ),
-                    pedal_down=bool(getattr(self, "hold_star", False)),
-                    playback_paused=bool(
-                        getattr(self, "playback_paused", False)
-                    ),
-                    frozen=bool(getattr(self, "freeze_note", False)),
-                )
-                if must_wait:
-                    wait_started = time.perf_counter()
-                    while (
-                        not self.playback_stop
-                        and should_wait_for_timed_event(
-                            action,
-                            auto_play_no_pedal=bool(
-                                getattr(self, "auto_play_no_pedal", True)
-                            ),
-                            pedal_down=bool(getattr(self, "hold_star", False)),
-                            playback_paused=bool(
-                                getattr(self, "playback_paused", False)
-                            ),
-                            frozen=bool(getattr(self, "freeze_note", False)),
-                        )
-                    ):
-                        time.sleep(0.01)
-
-                    waited = max(0.0, time.perf_counter() - wait_started)
-                    self.playback_elapsed += waited
-                    target += waited
-                    continue
-
-                remaining = target - time.perf_counter()
-                if remaining <= 0:
-                    break
-                if remaining > 0.003:
-                    # Sleep while the deadline is still far enough away,
-                    # leaving the final 3 ms for a high-resolution wait.
-                    time.sleep(min(0.005, remaining - 0.002))
-                    continue
-
-                # Normal sleep granularity can exceed the remaining MIDI event
-                # interval on Windows. Spin only for this short final window
-                # and keep checking pause/pedal/freeze controls.
-                must_wait = should_wait_for_timed_event(
-                    action,
-                    auto_play_no_pedal=bool(
-                        getattr(self, "auto_play_no_pedal", True)
-                    ),
-                    pedal_down=bool(getattr(self, "hold_star", False)),
-                    playback_paused=bool(
-                        getattr(self, "playback_paused", False)
-                    ),
-                    frozen=bool(getattr(self, "freeze_note", False)),
-                )
-                if must_wait:
-                    continue
-                if time.perf_counter() >= target:
+        try:
+            for scheduled in scheduled_events:
+                if self.playback_stop:
                     break
 
-            if self.playback_stop:
-                break
+                action = scheduled.action
+                target = start + scheduled.deadline_seconds + self.playback_elapsed
+                while not self.playback_stop:
+                    must_wait = should_wait_for_timed_event(
+                        action,
+                        auto_play_no_pedal=bool(
+                            getattr(self, "auto_play_no_pedal", True)
+                        ),
+                        pedal_down=bool(getattr(self, "hold_star", False)),
+                        playback_paused=bool(
+                            getattr(self, "playback_paused", False)
+                        ),
+                        frozen=bool(getattr(self, "freeze_note", False)),
+                    )
+                    if must_wait:
+                        wait_started = time.perf_counter()
+                        while (
+                            not self.playback_stop
+                            and should_wait_for_timed_event(
+                                action,
+                                auto_play_no_pedal=bool(
+                                    getattr(self, "auto_play_no_pedal", True)
+                                ),
+                                pedal_down=bool(getattr(self, "hold_star", False)),
+                                playback_paused=bool(
+                                    getattr(self, "playback_paused", False)
+                                ),
+                                frozen=bool(getattr(self, "freeze_note", False)),
+                            )
+                        ):
+                            time.sleep(0.01)
 
-            chord_str = ev["key"]
-            if action == "press":
-                ctrl_event = bool(ev.get("ctrl"))
-                if ctrl_event:
-                    if self.keyboard:
-                        try:
-                            self.keyboard.press(Key.ctrl_l)
-                            self._ctrl_active = True
-                        except Exception as exc:
-                            self._ctrl_active = False
-                            logger.error("Playback Ctrl press error: %s", exc)
-                    else:
-                        self._ctrl_active = True
+                        waited = max(0.0, time.perf_counter() - wait_started)
+                        self.playback_elapsed += waited
+                        target += waited
+                        continue
 
-                try:
-                    for key in chord_str:
-                        self.press_key(key)
-                finally:
-                    # Ctrl modifies the key-down event only and must not
-                    # affect later notes in the timeline.
+                    remaining = target - time.perf_counter()
+                    if remaining <= 0:
+                        break
+                    if remaining > 0.003:
+                        # Sleep while the deadline is still far enough away,
+                        # leaving the final 3 ms for a high-resolution wait.
+                        time.sleep(min(0.005, remaining - 0.002))
+                        continue
+
+                    # Normal sleep granularity can exceed the remaining MIDI event
+                    # interval on Windows. Spin only for this short final window
+                    # and keep checking pause/pedal/freeze controls.
+                    must_wait = should_wait_for_timed_event(
+                        action,
+                        auto_play_no_pedal=bool(
+                            getattr(self, "auto_play_no_pedal", True)
+                        ),
+                        pedal_down=bool(getattr(self, "hold_star", False)),
+                        playback_paused=bool(
+                            getattr(self, "playback_paused", False)
+                        ),
+                        frozen=bool(getattr(self, "freeze_note", False)),
+                    )
+                    if must_wait:
+                        continue
+                    if time.perf_counter() >= target:
+                        break
+
+                if self.playback_stop:
+                    break
+
+                chord_str = scheduled.key
+                if action == "press":
+                    ctrl_event = scheduled.ctrl
                     if ctrl_event:
-                        self._release_ctrl()
-            elif action == "release":
-                for key in chord_str:
-                    self.release_key(key)
+                        if self.keyboard:
+                            try:
+                                self.keyboard.press(Key.ctrl_l)
+                                self._ctrl_active = True
+                            except Exception as exc:
+                                self._ctrl_active = False
+                                logger.error("Playback Ctrl press error: %s", exc)
+                        else:
+                            self._ctrl_active = True
 
-        self.release_all()
-        self.is_playback = False
-        self.playback_limit = 0
-        self._preview_active = False
-        self.playback_start_index = 0
-        self._gui_update()
+                    try:
+                        for key in chord_str:
+                            self.press_key(key)
+                    finally:
+                        # Ctrl modifies the key-down event only and must not
+                        # affect later notes in the timeline.
+                        if ctrl_event:
+                            self._release_ctrl()
+                elif action == "release":
+                    for key in chord_str:
+                        self.release_key(key)
+
+
+        except Exception:
+            logger.exception("Timed playback worker failed while sending a key event")
+        finally:
+            finish_playback()
 
     def _record_event(self, chord, action, ctrl=False):
         if chord:
