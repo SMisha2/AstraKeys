@@ -30,7 +30,7 @@ data class KeyboardLayout(
 ) {
     companion object {
         fun default(): KeyboardLayout {
-            val positions = (36..96).associateWith { pitch ->
+            val positions = (36..96).associate { pitch ->
                 val x = 0.08f + ((pitch - 36).toFloat() / 60f) * 0.84f
                 pitch to KeyPosition(x, 0.84f)
             }
