@@ -4062,7 +4062,10 @@ class RobloxPianoBot(QtCore.QObject):
             time.perf_counter() if self.playback_paused else 0.0
         )
         # The worker accounts for the complete blocked interval. Updating the
-        # elapsed time here as well would double-count p    def _playback_worker(self):
+        # elapsed time here as well would double-count pauses.
+        self._gui_update()
+
+    def _playback_worker(self):
         try:
             scheduled_events = build_timed_playback_schedule(
                 self.playback_events,
