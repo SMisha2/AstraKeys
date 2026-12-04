@@ -175,7 +175,7 @@ Lite is designed for comfortable gameplay. It keeps the local playlist, playback
 - Timed note presses and releases, including overlapping notes and holds continued across Android gesture segments.
 - Requires Android 8.0+ and the user to enable AstraKeys' Accessibility Service. The service sends touches only to user-calibrated coordinates; it does not read another app's content.
 
-The Android APK is distributed in the same **AstraKeys v1.5.2** GitHub Release as the Windows Full/Lite executables, together with a SHA-256 checksum and build provenance. It is currently debug-signed for direct testing, not a Play Store production build. Android's simultaneous-gesture limit still applies; oversized chords are reported and excess notes are skipped rather than silently shifted.
+The Android APK is distributed in the same **AstraKeys v1.5.3** GitHub Release as the Windows Full/Lite executables, together with a SHA-256 checksum and build provenance. It is currently debug-signed for direct testing, not a Play Store production build. Android's simultaneous-gesture limit still applies; oversized chords are reported and excess notes are skipped rather than silently shifted.
 
 <details>
 <summary><b>📑 Full feature list</b></summary>
@@ -228,9 +228,14 @@ graph LR
 | | |
 |:---|:---|
 | **OS** | Windows 10 / 11 (x64) |
-| **Права** | Администратор |
-| **Место на диске** | ~80 МБ |
+| **Linux preview** | Ubuntu 22.04+ (x64), X11 recommended; Wayland has limited global-input support |
+| **macOS preview** | macOS 13+ (Apple Silicon and Intel build artifacts) |
+| **Права** | Windows: необходимые права для игры; macOS: Accessibility permission |
+| **Место на диске** | ~80 МБ for the Windows executable; desktop bundles are larger |
 | **Игра** | Roblox Piano или любая игра с раскладкой `1234567890 qwerty...` |
+
+> [!NOTE]
+> Linux и macOS пакеты сейчас находятся в экспериментальной стадии и собираются отдельными CI jobs. На Linux глобальное управление клавиатурой через `pynput` рассчитано прежде всего на X11; в Wayland через XWayland события могут быть доступны не всем приложениям. На macOS необходимо разрешить AstraKeys управление клавиатурой в **System Settings → Privacy & Security → Accessibility**. Отслеживание выбранного окна и автообновление пока доступны только в Windows.
 
 <br>
 
@@ -405,7 +410,8 @@ The reusable core is separated from the desktop interface:
 - `astrakeys_core/converter.py` — MIDI parsing, tempo-aware quantization, chord grouping and Roblox keyboard notation.
 - `astrakeys_core/transcription.py` — optional audio/video transcription adapters.
 - `astrakeys_converter.py` — integrated PyQt6 converter dialog.
-- `AstraKeys.py` — main PyQt6 interface, playlist, playback orchestration and Windows keyboard/audio/MIDI adapters.
+- `astrakeys_core/platforms.py` — OS detection, per-user data paths and keyboard-permission guidance.
+- `AstraKeys.py` — main PyQt6 interface, playlist, playback orchestration and platform keyboard/audio/MIDI adapters.
 
 The core modules use only the Python standard library and can be tested without starting the GUI.
 
@@ -418,10 +424,10 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 ```
 
 - **UI** — PyQt6
-- **Input emulation** — `pynput` (`keyboard._win32`)
+- **Input emulation** — `pynput` (Windows, Xorg and macOS backends)
 - **MIDI** — `mido` + `python-rtmidi`
 - **Audio** — `sounddevice` + `numpy` (ADSR-синтез)
-- **Overlay** — `pywin32` (`win32gui` / `win32con`)
+- **Window tracking** — `pywin32` on Windows only; desktop overlay remains available elsewhere
 
 <br>
 
@@ -429,9 +435,13 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 
 ## 📁 Config files
 
-Начиная с v1.3.2 пользовательские данные хранятся в
-`%APPDATA%\\AstraKeys`. При первом запуске новая версия копирует старые настройки,
-плейлист, записи и резервные копии из папки приложения, не удаляя оригиналы.
+Пользовательские данные хранятся в системной папке приложения:
+- Windows: `%APPDATA%\\AstraKeys`
+- macOS: `~/Library/Application Support/AstraKeys`
+- Linux: `$XDG_DATA_HOME/AstraKeys` (по умолчанию `~/.local/share/AstraKeys`)
+
+При первом запуске приложение копирует найденные старые настройки, плейлист,
+записи и резервные копии из папки приложения, не удаляя оригиналы.
 
 
 
@@ -491,6 +501,33 @@ Files are written to `dist/`:
 The Full build includes Qt WebEngine for the embedded VP Sheets browser. Lite excludes the Chromium-based WebEngine packages; its VP Sheets button opens the official site in the system browser. The Lite self-test verifies that WebEngine was not bundled.
 
 The same build pipeline runs in GitHub Actions, but publication is manual-only. A maintainer must explicitly start `Build and Release AstraKeys` from the Actions tab on `main`; passing CI, merging a PR, or processing feedback never publishes a release. The workflow re-runs checks, builds and smoke-tests both editions, then publishes the two EXEs, SHA-256 files, build manifests and provenance attestations only when all checks pass. See [manual release policy](docs/RELEASE_AUTOMATION.md).
+
+</details>
+
+<details>
+<summary><b>🐧 Build Linux AppImage and macOS DMG packages</b></summary>
+
+Build on the target operating system. Linux AppImages are built on Ubuntu 22.04 x64; macOS DMGs are built on macOS (separate Apple Silicon and Intel CI artifacts). Use Python 3.11.9, a C compiler and Nuitka 4.4.
+
+Linux prerequisites:
+
+```bash
+sudo apt install build-essential patchelf libasound2-dev libportaudio2 portaudio19-dev
+```
+
+macOS prerequisite: install Xcode Command Line Tools and PortAudio (`brew install portaudio`).
+
+On either platform:
+
+```bash
+python -m pip install -r requirements-build.txt
+python scripts/update_readme.py
+python scripts/build_unix.py
+```
+
+The script builds Full and Lite, runs the packaged self-test, and writes the package, SHA-256 sidecar and build manifest to `dist/`. It must be run on the operating system being packaged; it does not cross-compile.
+
+macOS packages in this preview are not signed or notarized. Linux global keyboard control is intended for X11; Wayland support is limited by the desktop compositor and XWayland. Native in-app replacement updates are currently Windows-only; on Linux/macOS, install a newer package from GitHub Releases.
 
 </details>
 
