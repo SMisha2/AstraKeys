@@ -49,14 +49,25 @@ jobs:
           unzip -q "${RUNNER_TEMP}/gradle.zip" -d "${RUNNER_TEMP}"
           echo "${RUNNER_TEMP}/gradle-8.9/bin" >> "$GITHUB_PATH"
 
-      - name: Run Android unit tests and assemble APK
+      - name: Run Android unit tests and assemble the single APK
         run: |
+          set -euo pipefail
           gradle --no-daemon -p android clean testDebugUnitTest assembleDebug
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          APK_COUNT="$(find android/app/build/outputs/apk -type f -name '*.apk' | wc -l)"
+          if [ "$APK_COUNT" -ne 1 ]; then
+            echo "Expected exactly one Android APK, found $APK_COUNT" >&2
+            find android/app/build/outputs/apk -type f -name '*.apk' -print >&2
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "$APK_PATH" "artifacts/AstraKeys-Android.apk"
 
-      - name: Upload debug APK
+      - name: Upload the single APK
         uses: actions/upload-artifact@v6
         with:
-          name: AstraKeys-Android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: AstraKeys-Android
+          path: artifacts/AstraKeys-Android.apk
           if-no-files-found: error
           retention-days: 14
