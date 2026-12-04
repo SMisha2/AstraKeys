@@ -2724,6 +2724,11 @@ class RobloxPianoBot(QtCore.QObject):
         logger.info(f"Bot initialized. auto_play_no_pedal={self.auto_play_no_pedal}")
         if Listener:
             threading.Thread(target=self.listen_keys, daemon=True).start()
+        else:
+            logger.error(
+                "Global keyboard input is unavailable. %s",
+                keyboard_permission_hint(PLATFORM),
+            )
         threading.Thread(target=self._pedal_watchdog, daemon=True).start()
 
     def load_app_settings(self):
@@ -9516,9 +9521,13 @@ def _run_packaged_self_test(report_path=None):
         "pyqt6": QtWidgets is not None,
         "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
         "binary_filename_matches_flavor": (
-            os.path.basename(APP_EXECUTABLE_PATH).casefold().startswith(
-                f"AstraKeys-{BUILD_FLAVOR}".casefold()
+            (
+                os.path.basename(APP_EXECUTABLE_PATH).casefold()
+                == f"AstraKeys-{BUILD_FLAVOR}.exe".casefold()
             )
+            if PLATFORM == "windows"
+            else BUILD_FLAVOR in UPDATE_FLAVORS
+            and os.path.isfile(APP_EXECUTABLE_PATH)
         ),
         "webengine_matches_edition": (
             HAS_WEBENGINE if BUILD_FLAVOR == "full" else not HAS_WEBENGINE
