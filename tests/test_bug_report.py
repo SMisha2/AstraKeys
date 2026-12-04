@@ -26,7 +26,7 @@ def test_bug_report_url_prefills_a_clear_issue_without_sending_it():
         },
     )
     query = parse_qs(urlsplit(url).query)
-    assert url.startswith("https://github.com/SMisha2/AstraKeys/issues/new?")
+    assert url.startswith("https://github.com/sqeuka/AstraKeys/issues/new?")
     assert query["title"] == ["[Bug] Editor stops saving"]
     assert "App Version: 1.4.7" in query["body"][0]
     assert "PRIVATE SONG CONTENT" not in query["body"][0]
@@ -135,3 +135,57 @@ def test_bug_report_url_rejects_an_oversized_log_attachment():
             "A sufficiently long description for the report.",
             log_attachment="x" * 13000,
         )
+
+def test_log_attachment_redacts_standard_windows_and_forward_slash_user_paths(tmp_path):
+    log_path = tmp_path / "paths.log"
+    log_path.write_text(
+        "windows: C:\\Users\\alice\\AppData\\AstraKeys\\app.log\n"
+        r"escaped: C:\\Users\\bob\\AppData\\AstraKeys\\app.log" + "\n"
+        "forward: C:/Users/carol/AppData/AstraKeys/app.log\n"
+        "linux: /home/dave/.config/AstraKeys/app.log\n",
+        encoding="utf-8",
+    )
+
+    _name, safe = read_safe_log_attachment(log_path)
+
+    for username in ("alice", "bob", "carol", "dave"):
+        assert username not in safe
+    assert safe.count("[REDACTED_USER]") == 4
+
+
+def test_log_attachment_redacts_basic_auth_cookie_headers_and_url_tokens(tmp_path):
+    log_path = tmp_path / "credentials.log"
+    log_path.write_text(
+        "Authorization: Basic dXNlcjpwYXNzd29yZA==\n"
+        "Cookie: sessionid=private-session; theme=dark\n"
+        "X-API-Key: private-api-key\n"
+        "GET /callback?access_token=private-access&state=public-state\n"
+        "GET /file?token=private-query-token\n",
+        encoding="utf-8",
+    )
+
+    _name, safe = read_safe_log_attachment(log_path)
+
+    for secret in (
+        "dXNlcjpwYXNzd29yZA==",
+        "private-session",
+        "private-api-key",
+        "private-access",
+        "private-query-token",
+    ):
+        assert secret not in safe
+    assert "public-state" in safe
+
+
+def test_bug_report_url_redacts_unsanitized_url_tokens_again():
+    url = build_bug_report_url(
+        "Login fails",
+        "Open the login page and the request fails after redirect.",
+        log_filename="auth.log",
+        log_attachment="GET /callback?token=do-not-publish-this-value",
+    )
+    body = parse_qs(urlsplit(url).query)["body"][0]
+
+    assert "do-not-publish-this-value" not in body
+    assert "[REDACTED]" in body
+
