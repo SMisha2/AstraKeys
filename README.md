@@ -214,7 +214,7 @@ Lite is designed for comfortable gameplay. It keeps the local playlist, playback
 - Timed note presses and releases, including overlapping notes and holds continued across Android gesture segments.
 - Requires Android 8.0+ and the user to enable AstraKeys' Accessibility Service. The service sends touches only to user-calibrated coordinates; it does not read another app's content.
 
-The Android APK is distributed in the same **AstraKeys v1.5.2** GitHub Release as the Windows Full/Lite executables. It is currently debug-signed for direct testing, not a Play Store production build. Android's simultaneous-gesture limit still applies; oversized chords are reported and excess notes are skipped rather than silently shifted.
+The Android APK is distributed in the same **AstraKeys v1.5.2** GitHub Release as the Windows Full/Lite executables, together with a SHA-256 checksum and build provenance. It is currently debug-signed for direct testing, not a Play Store production build. Android's simultaneous-gesture limit still applies; oversized chords are reported and excess notes are skipped rather than silently shifted.
 
 <details>
 <summary><b>📑 Full feature list</b></summary>
