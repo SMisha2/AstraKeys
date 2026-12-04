@@ -570,6 +570,10 @@ class PianoAccessService : AccessibilityService() {
         }
 
         val segment = playbackSegments[index]
+        android.util.Log.i(
+            "AstraKeys",
+            "Dispatching segment ${index + 1}/${playbackSegments.size}: strokes=${segment.strokes.size}"
+        )
         val targetElapsed = playbackEpochMs + segment.startMs
         val delay = targetElapsed - SystemClock.elapsedRealtime()
         if (delay > 0L) {
@@ -734,7 +738,17 @@ class PianoAccessService : AccessibilityService() {
         cancelScheduledSegment()
         val task = Runnable {
             scheduledSegment = null
-            action()
+            try {
+                action()
+            } catch (error: Exception) {
+                android.util.Log.e("AstraKeys", "Scheduled playback segment failed; stopping safely", error)
+                stopPlayback()
+                Toast.makeText(
+                    this,
+                    "Проигрывание остановлено из-за ошибки. Проверь файл и раскладку.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
         scheduledSegment = task
         handler.postDelayed(task, delayMs.coerceAtLeast(0L))
