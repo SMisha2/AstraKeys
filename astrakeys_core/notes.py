@@ -66,6 +66,10 @@ def normalize_keyboard_char(
 
         if 0x41 <= vk <= 0x5A:
             letter = chr(vk)
+            # Preserve Caps Lock and Shift+Caps Lock as reported by the active
+            # layout character; the virtual key still identifies the QWERTY key.
+            if isinstance(char, str) and len(char) == 1 and char.isalpha():
+                return letter if char.isupper() else letter.lower()
             return letter if shift_pressed else letter.lower()
         if 0x30 <= vk <= 0x39:
             if shift_pressed:
