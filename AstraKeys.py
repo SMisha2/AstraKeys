@@ -106,6 +106,7 @@ from astrakeys_core.vp_sheets import (
     VP_CAPTURE_PAGE_SCRIPT,
     VP_RESPONSE_CAPTURE_SCRIPT,
     VP_SHEETS_URL,
+    build_vp_search_focus_script,
     extract_vp_sheet_candidates,
     normalize_vp_sheet_notes,
     normalize_vp_sheet_title,
@@ -6594,20 +6595,9 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self._apply_initial_search()
 
     def _focus_site_search(self):
-        script = """
-        (() => {
-            const input = Array.from(document.querySelectorAll('input'))
-                .find((element) => String(
-                    (element.placeholder || '') + ' ' +
-                    (element.getAttribute('aria-label') || '')
-                ).toLowerCase().includes('search by title'));
-            if (!input) return false;
-            input.focus();
-            if (typeof input.select === 'function') input.select();
-            return true;
-        })()
-        """
-        self.page.runJavaScript(script)
+        self.page.runJavaScript(
+            build_vp_search_focus_script(self.search_field)
+        )
 
     def _apply_initial_search(self):
         # Fill the selected field in VP Sheets' own search UI.
