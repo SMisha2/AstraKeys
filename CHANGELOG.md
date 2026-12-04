@@ -1,41 +1,7 @@
 # Changelog
 
-## 1.5.1
 
-- Release build for AstraKeys v1.5.1.
-
-
-## 1.5.0
-
-- Release build for AstraKeys v1.5.0.
-
-
-## 1.4.9
-
-- Release build for AstraKeys v1.4.9.
-
-
-## 1.4.8
-
-- Release build for AstraKeys v1.4.8.
-
-
-## 1.4.7
-
-- Keep BPM controls limited to no-pedal playback. BPM now sets the interval between notes; notes are released after a short tap instead of being held for a full beat.
-- Remove the obsolete automatic-hold timer and retain pedal-controlled note duration only in pedal mode.
-- Make the embedded VP Sheets browser more reliable with JavaScript/local storage, a normalized browser user agent and an automatic external-browser fallback if the embedded page fails.
-- Retry the AstraKeys community catalogue through public CDN mirrors and clearly distinguish its approved-song list from VP Sheets.
-- Prefer GitHub's public Releases Atom feed for update checks, verify EXE downloads against SHA-256 sidecars and cache release metadata to avoid REST API rate limits.
-- Fix the same-version release workflow so it can safely replace the existing v1.4.7 assets after a successful Windows build.
-
-
-## 1.4.6
-
-- Release build for AstraKeys v1.4.6.
-
-
-## Unreleased
+## 1.5.2
 
 - Paginate the recording editor in 500-note pages and cache note-pair indexes between page changes, so large recordings do not create a huge widget list or repeatedly rebuild event pairs.
 - Preserve legacy recording note durations up to the supported 24-hour limit instead of truncating long notes at one minute.
@@ -82,6 +48,42 @@
 - Let the floating notes overlay follow a selected open Windows application and dock to one of its four corners.
 - Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
 - Publish both editions, checksums and per-edition build manifests in one release.
+
+- Include the native Android companion as one APK alongside the Windows Full and Lite builds in this release.
+## 1.5.1
+
+- Release build for AstraKeys v1.5.1.
+
+
+## 1.5.0
+
+- Release build for AstraKeys v1.5.0.
+
+
+## 1.4.9
+
+- Release build for AstraKeys v1.4.9.
+
+
+## 1.4.8
+
+- Release build for AstraKeys v1.4.8.
+
+
+## 1.4.7
+
+- Keep BPM controls limited to no-pedal playback. BPM now sets the interval between notes; notes are released after a short tap instead of being held for a full beat.
+- Remove the obsolete automatic-hold timer and retain pedal-controlled note duration only in pedal mode.
+- Make the embedded VP Sheets browser more reliable with JavaScript/local storage, a normalized browser user agent and an automatic external-browser fallback if the embedded page fails.
+- Retry the AstraKeys community catalogue through public CDN mirrors and clearly distinguish its approved-song list from VP Sheets.
+- Prefer GitHub's public Releases Atom feed for update checks, verify EXE downloads against SHA-256 sidecars and cache release metadata to avoid REST API rate limits.
+- Fix the same-version release workflow so it can safely replace the existing v1.4.7 assets after a successful Windows build.
+
+
+## 1.4.6
+
+- Release build for AstraKeys v1.4.6.
+
 
 ## 1.4.5
 
