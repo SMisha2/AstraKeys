@@ -26,7 +26,8 @@ data class KeyPosition(val x: Float, val y: Float)
 data class KeyboardLayout(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
-    val positions: Map<Int, KeyPosition>
+    val positions: Map<Int, KeyPosition>,
+    val pedalPosition: KeyPosition? = null
 ) {
     companion object {
         fun default(): KeyboardLayout {
@@ -115,8 +116,12 @@ object MobileStore {
         layout.positions.forEach { (pitch, point) ->
             positions.put(pitch.toString(), JSONArray().put(point.x.toDouble()).put(point.y.toDouble()))
         }
+        val pedal = layout.pedalPosition?.let {
+            JSONArray().put(it.x.toDouble()).put(it.y.toDouble())
+        } ?: JSONObject.NULL
         val value = JSONObject().put("id", layout.id).put("name", layout.name)
             .put("positions", positions)
+            .put("pedalPosition", pedal)
         prefs(context).edit().putString(LAYOUT, value.toString()).apply()
     }
 
@@ -141,10 +146,20 @@ object MobileStore {
                     )
                 }
             }
+            val pedalArray = json.optJSONArray("pedalPosition")
+            val pedal = if (pedalArray != null && pedalArray.length() >= 2) {
+                KeyPosition(
+                    pedalArray.optDouble(0).toFloat().coerceIn(0f, 1f),
+                    pedalArray.optDouble(1).toFloat().coerceIn(0f, 1f)
+                )
+            } else {
+                null
+            }
             KeyboardLayout(
                 id = json.optString("id", UUID.randomUUID().toString()),
                 name = json.optString("name", "Экранное пианино"),
-                positions = positions.ifEmpty { KeyboardLayout.default().positions }
+                positions = positions.ifEmpty { KeyboardLayout.default().positions },
+                pedalPosition = pedal
             )
         }.getOrDefault(KeyboardLayout.default())
     }
@@ -162,6 +177,10 @@ object MobileStore {
         }
         current.put("events", events)
         current.put("positions", positions)
+        val pedal = layout.pedalPosition?.let {
+            JSONArray().put(it.x.toDouble()).put(it.y.toDouble())
+        } ?: JSONObject.NULL
+        current.put("pedalPosition", pedal)
         current.put("speed", speed.toDouble())
         current.put("pedalMode", pedalMode)
         prefs(context).edit().putString("current_transport", current.toString()).apply()
