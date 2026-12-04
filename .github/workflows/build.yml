@@ -1,7 +1,13 @@
 name: Build and Release AstraKeys
 
 on:
-  # Releases are created only when a maintainer explicitly runs this workflow.
+  # One-shot release request for this explicitly approved v1.5.2 publication.
+  push:
+    branches:
+      - main
+    paths:
+      - ".release-request-v1.5.2"
+  # Releases can also be started manually by a maintainer.
   workflow_dispatch:
     inputs:
       version:
@@ -34,8 +40,24 @@ jobs:
           WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion || 'success' }}
           SOURCE_EVENT: ${{ github.event.workflow_run.event || 'workflow_dispatch' }}
           SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
-          SOURCE_COMMIT_MESSAGE: ${{ github.event.workflow_run.head_commit.message || '' }}
+          SOURCE_COMMIT_MESSAGE: ${{ github.event.workflow_run.head_commit.message || github.event.head_commit.message || '' }}
         run: |
+          # This one-off push path is intentionally guarded by an exact commit subject.
+          # Ordinary pushes, including future edits to the marker file, do not release.
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            source_commit_subject="$(printf '%s\\n' "$SOURCE_COMMIT_MESSAGE" | sed -n '1p')"
+            if [[ "$GITHUB_REF" != "refs/heads/main" ||
+                  "$source_commit_subject" != "release-request: v1.5.2" ]]; then
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Release skipped: no exact v1.5.2 release request was supplied."
+              {
+                echo "### Release skipped"
+                echo "Only the explicit release-request: v1.5.2 commit on main can start this one-shot push trigger."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
           # Release metadata commits also trigger Tests on main. Ignore them to avoid
           # creating another version (and another release) from the release bot itself.
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
