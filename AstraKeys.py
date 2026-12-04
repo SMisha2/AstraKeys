@@ -4192,8 +4192,6 @@ class RobloxPianoBot(QtCore.QObject):
         self._preview_active = False
         self.playback_start_index = 0
         self._gui_update()
-dex = 0
-        self._gui_update()
 
     def _record_event(self, chord, action, ctrl=False):
         if chord:
