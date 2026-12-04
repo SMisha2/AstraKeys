@@ -460,7 +460,7 @@ class PianoAccessService : AccessibilityService() {
     }
 
     fun isPlaybackActive(): Boolean =
-        playing.get() || gestureInFlight || scheduledSegment != null
+        playing.get() || gestureInFlight || scheduledSegment != null || stoppingPlayback
 
     fun startPlayback(): Boolean {
         if (stoppingPlayback || gestureInFlight) {
