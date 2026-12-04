@@ -556,69 +556,74 @@ class PianoAccessService : AccessibilityService() {
             return
         }
 
-        val builder = GestureDescription.Builder()
         val nextStrokes = mutableMapOf<Int, GestureDescription.StrokeDescription>()
-        for (slice in segment.strokes) {
-            val point = pointForPitch(slice.pitch)
-            val path = Path().apply { moveTo(point.x, point.y) }
-            val stroke = if (slice.isContinuation) {
-                val previous = previousStrokes[slice.noteId]
-                if (previous == null) {
-                    playing.set(false)
-                    Toast.makeText(this, "Не удалось продолжить удержание ноты", Toast.LENGTH_SHORT).show()
-                    releaseCarriedStrokes(previousStrokes)
-                    carriedStrokes = emptyMap()
-                    return
+        val gesture = try {
+            val builder = GestureDescription.Builder()
+            for (slice in segment.strokes) {
+                val point = pointForPitch(slice.pitch)
+                val path = Path().apply { moveTo(point.x, point.y) }
+                val stroke = if (slice.isContinuation) {
+                    val previous = previousStrokes[slice.noteId]
+                        ?: throw IllegalStateException("Missing continued stroke for note ${slice.noteId}")
+                    previous.continueStroke(
+                        path,
+                        slice.startOffsetMs,
+                        slice.durationMs,
+                        slice.willContinue
+                    )
+                } else {
+                    GestureDescription.StrokeDescription(
+                        path,
+                        slice.startOffsetMs,
+                        slice.durationMs,
+                        slice.willContinue
+                    )
                 }
-                previous.continueStroke(
-                    path,
-                    slice.startOffsetMs,
-                    slice.durationMs,
-                    slice.willContinue
-                )
-            } else {
-                GestureDescription.StrokeDescription(
-                    path,
-                    slice.startOffsetMs,
-                    slice.durationMs,
-                    slice.willContinue
-                )
+                builder.addStroke(stroke)
+                if (slice.willContinue) nextStrokes[slice.noteId] = stroke
             }
-            builder.addStroke(stroke)
-            if (slice.willContinue) nextStrokes[slice.noteId] = stroke
-        }
 
-        val pedalPoint = pedalPoint(readTransport())
-        val pedalId = PEDAL_STROKE_ID
-        val pedalWasHeld = previousStrokes[pedalId]
-        if (pedalMode && pedalPoint != null) {
-            val pedalPath = Path().apply { moveTo(pedalPoint.x, pedalPoint.y) }
-            val willContinue = index < playbackSegments.lastIndex
-            val pedalStroke = if (pedalWasHeld != null) {
-                pedalWasHeld.continueStroke(
-                    pedalPath,
-                    0L,
-                    (segment.endMs - segment.startMs).coerceAtLeast(1L),
-                    willContinue
-                )
-            } else {
-                GestureDescription.StrokeDescription(
-                    pedalPath,
-                    0L,
-                    (segment.endMs - segment.startMs).coerceAtLeast(1L),
-                    willContinue
-                )
+            val pedalPoint = pedalPoint(readTransport())
+            val pedalId = PEDAL_STROKE_ID
+            val pedalWasHeld = previousStrokes[pedalId]
+            if (pedalMode && pedalPoint != null) {
+                val pedalPath = Path().apply { moveTo(pedalPoint.x, pedalPoint.y) }
+                val willContinue = index < playbackSegments.lastIndex
+                val pedalStroke = if (pedalWasHeld != null) {
+                    pedalWasHeld.continueStroke(
+                        pedalPath,
+                        0L,
+                        (segment.endMs - segment.startMs).coerceAtLeast(1L),
+                        willContinue
+                    )
+                } else {
+                    GestureDescription.StrokeDescription(
+                        pedalPath,
+                        0L,
+                        (segment.endMs - segment.startMs).coerceAtLeast(1L),
+                        willContinue
+                    )
+                }
+                builder.addStroke(pedalStroke)
+                if (willContinue) nextStrokes[pedalId] = pedalStroke
+            } else if (pedalWasHeld != null) {
+                // Release a previously held external pedal at the next segment boundary.
+                builder.addStroke(pedalWasHeld.continueStroke(pedalWasHeld.path, 0L, 30L, false))
             }
-            builder.addStroke(pedalStroke)
-            if (willContinue) nextStrokes[pedalId] = pedalStroke
-        } else if (pedalWasHeld != null) {
-            // Release a previously held external pedal at the next segment boundary.
-            builder.addStroke(pedalWasHeld.continueStroke(pedalWasHeld.path, 0L, 1L, false))
+            builder.build()
+        } catch (error: Exception) {
+            android.util.Log.e("AstraKeys", "Could not build playback gesture; stopping safely", error)
+            playing.set(false)
+            gestureInFlight = false
+            stoppingPlayback = true
+            carriedStrokes = emptyMap()
+            Toast.makeText(this, "Не удалось подготовить касания. Проигрывание остановлено.", Toast.LENGTH_LONG).show()
+            releaseCarriedStrokes(previousStrokes) { stoppingPlayback = false }
+            return
         }
-
-        val gesture = builder.build()
         gestureInFlight = true
-        val accepted = dispatchGesture(
+        val accepted = runCatching {
+            dispatchGesture(
             gesture,
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -660,7 +665,10 @@ class PianoAccessService : AccessibilityService() {
                 }
             },
             gestureHandler
-        )
+            )
+        }.onFailure {
+            android.util.Log.e("AstraKeys", "Android rejected playback gesture with an exception", it)
+        }.getOrDefault(false)
         if (!accepted) {
             gestureInFlight = false
             playing.set(false)
