@@ -87,6 +87,7 @@ from astrakeys_core.midi import recording_events_to_midi_notes
 from astrakeys_core.playback import (
     build_note_delay_schedule,
     build_note_release_schedule,
+    build_timed_playback_schedule,
     choose_keyboard_mistake_keys,
     delayed_note_deadlines,
     normalize_bpm,
@@ -4061,38 +4062,38 @@ class RobloxPianoBot(QtCore.QObject):
             time.perf_counter() if self.playback_paused else 0.0
         )
         # The worker accounts for the complete blocked interval. Updating the
-        # elapsed time here as well would double-count pauses.
-        self._gui_update()
+        # elapsed time here as well would double-count p    def _playback_worker(self):
+        try:
+            scheduled_events = build_timed_playback_schedule(
+                self.playback_events,
+                speed=getattr(self, "speed", 1.0),
+                start_index=getattr(self, "playback_start_index", 0),
+                limit_seconds=getattr(self, "playback_limit", 0),
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            logger.warning("Invalid playback event schedule: %s", exc)
+            scheduled_events = []
 
-    def _playback_worker(self):
-        speed = max(0.1, self.speed)
-        start_index = max(
-            0,
-            min(int(getattr(self, "playback_start_index", 0)), len(self.playback_events)),
-        )
-        events = self.playback_events[start_index:]
-        if not events:
+        if not scheduled_events:
+            self.release_all()
             self.is_playback = False
+            self.playback_limit = 0
+            self._preview_active = False
             self.playback_start_index = 0
             self._gui_update()
             return
 
-        # Rebase the selected event to zero so choosing a later note starts
-        # immediately instead of waiting through the skipped beginning.
-        start_offset = max(0.0, float(events[0]["time"]) / speed)
-        start = time.perf_counter() - start_offset
+        # The selected event is rebased to zero by the shared core timeline.
+        # perf_counter keeps deadlines monotonic and avoids wall-clock jumps.
+        start = time.perf_counter()
         self.playback_elapsed = 0
 
-        for ev in events:
+        for scheduled in scheduled_events:
             if self.playback_stop:
                 break
 
-            action = str(ev.get("action", ""))
-            ev_time = float(ev["time"]) / speed
-            if self.playback_limit and ev_time > self.playback_limit:
-                break
-
-            target = start + ev_time + self.playback_elapsed
+            action = scheduled.action
+            target = start + scheduled.deadline_seconds + self.playback_elapsed
             while not self.playback_stop:
                 must_wait = should_wait_for_timed_event(
                     action,
@@ -4159,9 +4160,9 @@ class RobloxPianoBot(QtCore.QObject):
             if self.playback_stop:
                 break
 
-            chord_str = ev["key"]
+            chord_str = scheduled.key
             if action == "press":
-                ctrl_event = bool(ev.get("ctrl"))
+                ctrl_event = scheduled.ctrl
                 if ctrl_event:
                     if self.keyboard:
                         try:
@@ -4190,6 +4191,8 @@ class RobloxPianoBot(QtCore.QObject):
         self.playback_limit = 0
         self._preview_active = False
         self.playback_start_index = 0
+        self._gui_update()
+dex = 0
         self._gui_update()
 
     def _record_event(self, chord, action, ctrl=False):
