@@ -153,11 +153,16 @@ object AudioTranscriber {
     private fun MediaFormat.getIntegerOrDefault(key: String, fallback: Int): Int =
         if (containsKey(key)) getInteger(key) else fallback
 
-    private fun resampleMono(input: FloatArray, sourceRate: Int, targetRate: Int): FloatArray {
+    internal fun resampleMono(input: FloatArray, sourceRate: Int, targetRate: Int): FloatArray {
         require(sourceRate > 0 && targetRate > 0) { "Некорректная частота аудио." }
+        if (input.isEmpty()) return FloatArray(0)
         if (sourceRate == targetRate) return input
-        val outputSize = (input.size.toDouble() * targetRate / sourceRate).roundToInt()
-            .coerceAtLeast(FFT_SIZE)
+
+        // Preserve the real sample count. Do not pad short audio to FFT_SIZE:
+        // the analyser must report that the file is too short, not invent silence.
+        val outputSize = (input.size.toDouble() * targetRate / sourceRate)
+            .roundToInt()
+            .coerceAtLeast(1)
         return FloatArray(outputSize) { index ->
             val sourcePosition = index.toDouble() * sourceRate / targetRate
             val left = sourcePosition.toInt().coerceIn(0, input.lastIndex)
