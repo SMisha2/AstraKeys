@@ -434,6 +434,12 @@ jobs:
           name: AstraKeys-Android
           path: release
 
+      - name: Generate Android APK checksum
+        shell: bash
+        run: |
+          cd release
+          sha256sum AstraKeys-Android.apk > AstraKeys-Android.apk.sha256
+
       - name: Generate Full edition build provenance
         uses: actions/attest@v4
         with:
@@ -443,6 +449,11 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: release/AstraKeys-lite.exe
+
+      - name: Generate Android APK build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: release/AstraKeys-Android.apk
 
       - name: Remove previous release and tag after the replacement build passed
         if: ${{ needs.prepare_release.outputs.rebuild_release == 'true' }}
@@ -465,6 +476,7 @@ jobs:
             release/AstraKeys-lite.exe.sha256
             release/AstraKeys-lite-build.json
             release/AstraKeys-Android.apk
+            release/AstraKeys-Android.apk.sha256
           generate_release_notes: true
           fail_on_unmatched_files: true
         env:
