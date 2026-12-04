@@ -85,6 +85,54 @@ def changelog_sections(changelog: str) -> list[tuple[str, str]]:
     return sections
 
 
+def prepare_changelog_for_release(changelog: str, version: str) -> str:
+    """Move all Unreleased notes into a versioned release section."""
+    version_tuple(version)
+    sections = changelog_sections(changelog)
+    if any(heading.strip().lstrip("vV") == version for heading, _ in sections):
+        raise ValueError(f"CHANGELOG.md already has a section for version {version}")
+
+    heading_pattern = re.compile(r"(?m)^##\\s+([^\\r\\n]+)\\s*$")
+    matches = list(heading_pattern.finditer(changelog))
+    unreleased = [
+        match
+        for match in matches
+        if match.group(1).strip().casefold().startswith("unreleased")
+    ]
+    if len(unreleased) > 1:
+        raise ValueError("CHANGELOG.md has more than one Unreleased section")
+
+    release_note = (
+        "- Include the native Android companion as one APK alongside the "
+        "Windows Full and Lite builds in this release."
+    )
+    if unreleased:
+        current = unreleased[0]
+        next_heading = next(
+            (match for match in matches if match.start() > current.start()),
+            None,
+        )
+        body_end = next_heading.start() if next_heading else len(changelog)
+        existing_notes = changelog[current.end():body_end].strip()
+        section_body = (
+            f"{existing_notes}\\n\\n{release_note}"
+            if existing_notes
+            else release_note
+        )
+        tail = changelog[body_end:].lstrip("\\r\\n")
+        prefix = changelog[:current.start()]
+        result = f"{prefix}## {version}\\n\\n{section_body}\\n"
+        if tail:
+            result += f"\\n{tail}"
+        return result.rstrip() + "\\n"
+
+    title = re.search(r"(?m)^# Changelog\\s*$", changelog)
+    if not title:
+        raise ValueError("CHANGELOG.md is missing its '# Changelog' heading")
+    section = f"\\n\\n## {version}\\n\\n{release_note}\\n"
+    return changelog[:title.end()] + section + changelog[title.end():].lstrip("\\r\\n")
+
+
 def render_changelog_for_readme(changelog: str, version: str) -> str:
     sections = changelog_sections(changelog)
     unreleased = next(
