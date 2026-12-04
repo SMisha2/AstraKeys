@@ -4567,6 +4567,19 @@ class RobloxPianoBot(QtCore.QObject):
 
     def listen_keys(self):
         pressed = set()
+        held_key_state = KeyboardKeyState()
+
+        def _key_identity(key):
+            virtual_key = getattr(key, "vk", None)
+            try:
+                if virtual_key is not None:
+                    return ("vk", int(virtual_key))
+            except (TypeError, ValueError, OverflowError):
+                pass
+            name = getattr(key, "name", None)
+            if name:
+                return ("name", str(name).lower())
+            return ("char", getattr(key, "char", None))
 
         def _normalized_key_char(key):
             return normalize_keyboard_char(
@@ -4600,6 +4613,7 @@ class RobloxPianoBot(QtCore.QObject):
                 base = _base_name(key)
                 if base is None:
                     return
+                held_key_state.press(_key_identity(key), key_char, base)
                 pressed.add(base)
 
                 matched_action = None
@@ -4681,8 +4695,12 @@ class RobloxPianoBot(QtCore.QObject):
                 if key == Key.shift_l or key == Key.shift_r:
                     pressed.discard('shift'); return
 
-                key_char = _normalized_key_char(key)
-                base = _base_name(key)
+                stored_key = held_key_state.release(_key_identity(key))
+                if stored_key is None:
+                    key_char = _normalized_key_char(key)
+                    base = _base_name(key)
+                else:
+                    key_char, base = stored_key
                 if base:
                     pressed.discard(base)
 
