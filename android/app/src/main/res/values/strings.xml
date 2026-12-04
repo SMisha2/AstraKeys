@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">AstraKeys</string>
-    <string name="accessibility_description">AstraKeys sends touch gestures only to piano positions you configure. It does not read screen content or notifications.</string>
+    <string name="accessibility_service_label">AstraKeys — управление пианино</string>
+    <string name="accessibility_description">Отправляет касания по настроенным тобой клавишам пианино. Не читает содержимое экрана.</string>
 </resources>
