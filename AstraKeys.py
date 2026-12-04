@@ -60,6 +60,7 @@ from astrakeys_core.notes import (
     is_timed_note_text,
     is_valid_key,
     key_to_midi,
+    KeyboardKeyState,
     normalize_keyboard_char,
     parse_timed_note_text,
     preprocess_song_text,
