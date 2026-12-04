@@ -36,8 +36,15 @@ class PianoAccessService : AccessibilityService() {
     private var mappingMarker: TextView? = null
     private var markerParams: WindowManager.LayoutParams? = null
     private var mappingPitch = 60
+    private var mappingPedal = false
     private val playing = AtomicBoolean(false)
     private var pedalMode = false
+    private var playbackSegments: List<TouchGestureSlice> = emptyList()
+    private var playbackPositions = JSONObject()
+    private var playbackEpochMs = 0L
+    private var gestureInFlight = false
+    private var stopRequested = false
+    private var carriedStrokes = emptyMap<Int, GestureDescription.StrokeDescription>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -77,7 +84,7 @@ class PianoAccessService : AccessibilityService() {
         val stop = panelText("■", 16f).apply { setOnClickListener { stopPlayback() } }
         val pedal = panelText("PEDAL", 11f).apply {
             setOnClickListener {
-                pedalMode = !pedalMode
+                setPedalMode(!pedalMode)
                 text = if (pedalMode) "PEDAL ●" else "PEDAL"
                 alpha = if (pedalMode) 1f else 0.7f
             }
@@ -114,12 +121,13 @@ class PianoAccessService : AccessibilityService() {
         runCatching { windowManager?.removeView(panel) }
     }
 
-    fun showMappingMarker(startPitch: Int = 60) {
+    fun showMappingMarker(startPitch: Int = 60, targetPedal: Boolean = false) {
         if (mappingMarker != null) return
         mappingPitch = startPitch.coerceIn(36, 96)
+        mappingPedal = targetPedal
         val manager = windowManager ?: return
         val marker = TextView(this).apply {
-            text = pitchName(mappingPitch) + "\nПЕРЕТАЩИ"
+            text = if (mappingPedal) "PEDAL\nПЕРЕТАЩИ" else pitchName(mappingPitch) + "\nПЕРЕТАЩИ"
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -129,7 +137,7 @@ class PianoAccessService : AccessibilityService() {
                 cornerRadius = dp(15).toFloat()
                 setStroke(dp(2), Color.WHITE)
             }
-            contentDescription = "Перетащите метку на клавишу " + pitchName(mappingPitch)
+            contentDescription = if (mappingPedal) "Перетащите метку на кнопку педали" else "Перетащите метку на клавишу " + pitchName(mappingPitch)
         }
         val width = resources.displayMetrics.widthPixels
         val height = resources.displayMetrics.heightPixels
@@ -165,21 +173,30 @@ class PianoAccessService : AccessibilityService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val previous = panelText("‹", 18f).apply {
-            setOnClickListener { mappingPitch = (mappingPitch - 1).coerceAtLeast(36); refreshMarker() }
-        }
-        val next = panelText("›", 18f).apply {
-            setOnClickListener { mappingPitch = (mappingPitch + 1).coerceAtMost(96); refreshMarker() }
+        if (!mappingPedal) {
+            val previous = panelText("‹", 18f).apply {
+                setOnClickListener { mappingPitch = (mappingPitch - 1).coerceAtLeast(36); refreshMarker() }
+            }
+            val next = panelText("›", 18f).apply {
+                setOnClickListener { mappingPitch = (mappingPitch + 1).coerceAtMost(96); refreshMarker() }
+            }
+            controls.addView(previous)
+            controls.addView(next)
         }
         val save = panelText("✓", 18f).apply { setOnClickListener { saveMappingPoint() } }
         val close = panelText("×", 18f).apply { setOnClickListener { removeMappingMarker() } }
-        listOf(previous, next, save, close).forEach { controls.addView(it) }
+        controls.addView(save)
+        controls.addView(close)
         root.addView(controls, root.childCount - 1)
     }
 
     private fun refreshMarker() {
-        mappingMarker?.text = pitchName(mappingPitch) + "\nПЕРЕТАЩИ"
-        mappingMarker?.contentDescription = "Перетащите метку на клавишу " + pitchName(mappingPitch)
+        mappingMarker?.text = if (mappingPedal) "PEDAL\nПЕРЕТАЩИ" else pitchName(mappingPitch) + "\nПЕРЕТАЩИ"
+        mappingMarker?.contentDescription = if (mappingPedal) {
+            "Перетащите метку на кнопку педали"
+        } else {
+            "Перетащите метку на клавишу " + pitchName(mappingPitch)
+        }
     }
 
     private fun saveMappingPoint() {
@@ -192,21 +209,31 @@ class PianoAccessService : AccessibilityService() {
             ((params.y + dp(32)) / height).coerceIn(0f, 1f)
         )
         val old = MobileStore.loadLayout(this)
-        MobileStore.saveLayout(
-            this,
+        val updatedLayout = if (mappingPedal) {
+            old.copy(pedalPosition = point)
+        } else {
             old.copy(positions = old.positions + (mappingPitch to point))
-        )
+        }
+        MobileStore.saveLayout(this, updatedLayout)
         // Keep the prepared playback snapshot in sync with newly calibrated coordinates.
         val prefs = getSharedPreferences("astrakeys_android", MODE_PRIVATE)
         val transport = runCatching {
             JSONObject(prefs.getString("current_transport", "{}") ?: "{}")
         }.getOrDefault(JSONObject())
         val transportPositions = transport.optJSONObject("positions") ?: JSONObject()
-        transportPositions.put(mappingPitch.toString(), org.json.JSONArray().put(point.x.toDouble()).put(point.y.toDouble()))
-        transport.put("positions", transportPositions)
+        if (mappingPedal) {
+            transport.put("pedalPosition", org.json.JSONArray().put(point.x.toDouble()).put(point.y.toDouble()))
+        } else {
+            transportPositions.put(mappingPitch.toString(), org.json.JSONArray().put(point.x.toDouble()).put(point.y.toDouble()))
+            transport.put("positions", transportPositions)
+        }
         prefs.edit().putString("current_transport", transport.toString()).apply()
-        Toast.makeText(this, "Сохранено: " + pitchName(mappingPitch), Toast.LENGTH_SHORT).show()
-        if (mappingPitch < 96) {
+        Toast.makeText(
+            this,
+            if (mappingPedal) "Координата педали сохранена" else "Сохранено: " + pitchName(mappingPitch),
+            Toast.LENGTH_SHORT
+        ).show()
+        if (!mappingPedal && mappingPitch < 96) {
             mappingPitch++
             refreshMarker()
         } else {
@@ -218,6 +245,7 @@ class PianoAccessService : AccessibilityService() {
         val marker = mappingMarker ?: return
         mappingMarker = null
         markerParams = null
+        mappingPedal = false
         runCatching { windowManager?.removeView(marker) }
         val root = floatingPanel as? LinearLayout
         root?.findViewWithTag<View>("mapping-controls")?.let { controls ->
@@ -238,54 +266,232 @@ class PianoAccessService : AccessibilityService() {
             Toast.makeText(this, "В плейлисте нет нот", Toast.LENGTH_SHORT).show()
             return
         }
-        val positions = transport.optJSONObject("positions") ?: JSONObject()
+
         val speed = transport.optDouble("speed", 1.0).toFloat().coerceIn(0.1f, 5f)
         pedalMode = transport.optBoolean("pedalMode", pedalMode)
-
-        data class Item(val start: Long, val duration: Long, val pitch: Int)
-        val items = buildList {
+        playbackPositions = transport.optJSONObject("positions") ?: JSONObject()
+        val pedalPoint = pedalPoint(transport)
+        val noteEvents = buildList {
             for (index in 0 until events.length()) {
                 val note = events.optJSONObject(index) ?: continue
                 add(
-                    Item(
-                        note.optLong("startMs").coerceAtLeast(0),
-                        note.optLong("durationMs", 100).coerceIn(1, 10_000),
-                        note.optInt("pitch").coerceIn(0, 127)
+                    NoteEvent(
+                        startMs = note.optLong("startMs").coerceAtLeast(0L),
+                        durationMs = note.optLong("durationMs", 100L).coerceIn(1L, Long.MAX_VALUE),
+                        pitch = note.optInt("pitch").coerceIn(0, 127),
+                        velocity = note.optInt("velocity", 90).coerceIn(1, 127)
                     )
                 )
             }
-        }.sortedBy { it.start }
-
-        val groups = items.groupBy { it.start / 8L }.toList().sortedBy { it.first }
-        val startedAt = SystemClock.elapsedRealtime()
-        groups.forEach { (bucket, chord) ->
-            val songMs = bucket * 8L
-            val delayMs = max(0L, (songMs / speed).toLong() - (SystemClock.elapsedRealtime() - startedAt))
-            handler.postDelayed({
-                if (playing.get()) {
-                    val points = chord.mapNotNull { item ->
-                        val raw = positions.optJSONArray(item.pitch.toString())
-                        if (raw != null && raw.length() >= 2) {
-                            PointF(
-                                raw.optDouble(0).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.widthPixels,
-                                raw.optDouble(1).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.heightPixels
-                            )
-                        } else {
-                            val x = 0.08f + (item.pitch - 36).coerceIn(0, 60) / 60f * 0.84f
-                            PointF(x * resources.displayMetrics.widthPixels, 0.84f * resources.displayMetrics.heightPixels)
-                        }
-                    }
-                    dispatchChordTap(points)
-                }
-            }, delayMs)
         }
-        val lastMs = items.maxOfOrNull { it.start } ?: 0L
-        handler.postDelayed({ playing.set(false) }, (lastMs / speed).toLong() + 500L)
+
+        val platformStrokeLimit = GestureDescription.getMaxStrokeCount()
+        val noteStrokeLimit = (platformStrokeLimit - if (pedalPoint != null) 1 else 0).coerceAtLeast(1)
+        val plan = PlaybackTimeline.build(
+            events = noteEvents,
+            speed = speed,
+            maxGestureDurationMs = minOf(5_000L, GestureDescription.getMaxGestureDuration()),
+            maxStrokes = noteStrokeLimit
+        )
+        if (plan.segments.isEmpty()) {
+            playing.set(false)
+            Toast.makeText(this, "В плейлисте нет проигрываемых нот", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (plan.omittedNotes > 0) {
+            Toast.makeText(
+                this,
+                "Пропущено нот из слишком больших одновременных аккордов: ${plan.omittedNotes}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        playbackSegments = plan.segments
+        playbackEpochMs = SystemClock.elapsedRealtime()
+        gestureInFlight = false
+        stopRequested = false
+        carriedStrokes = emptyMap()
+        handler.removeCallbacksAndMessages(null)
+        dispatchPlaybackSegment(0, emptyMap())
+    }
+
+    private fun dispatchPlaybackSegment(
+        index: Int,
+        previousStrokes: Map<Int, GestureDescription.StrokeDescription>
+    ) {
+        if (!playing.get()) {
+            releaseCarriedStrokes(previousStrokes)
+            carriedStrokes = emptyMap()
+            return
+        }
+        if (index !in playbackSegments.indices) {
+            playing.set(false)
+            releaseCarriedStrokes(previousStrokes)
+            carriedStrokes = emptyMap()
+            return
+        }
+
+        val segment = playbackSegments[index]
+        val targetElapsed = playbackEpochMs + segment.startMs
+        val delay = targetElapsed - SystemClock.elapsedRealtime()
+        if (delay > 0L) {
+            handler.postDelayed({ dispatchPlaybackSegment(index, previousStrokes) }, delay)
+            return
+        }
+
+        val builder = GestureDescription.Builder()
+        val nextStrokes = mutableMapOf<Int, GestureDescription.StrokeDescription>()
+        for (slice in segment.strokes) {
+            val point = pointForPitch(slice.pitch)
+            val path = Path().apply { moveTo(point.x, point.y) }
+            val stroke = if (slice.isContinuation) {
+                val previous = previousStrokes[slice.noteId]
+                if (previous == null) {
+                    playing.set(false)
+                    Toast.makeText(this, "Не удалось продолжить удержание ноты", Toast.LENGTH_SHORT).show()
+                    releaseCarriedStrokes(previousStrokes)
+                    carriedStrokes = emptyMap()
+                    return
+                }
+                previous.continueStroke(
+                    path,
+                    slice.startOffsetMs,
+                    slice.durationMs,
+                    slice.willContinue
+                )
+            } else {
+                GestureDescription.StrokeDescription(
+                    path,
+                    slice.startOffsetMs,
+                    slice.durationMs,
+                    slice.willContinue
+                )
+            }
+            builder.addStroke(stroke)
+            if (slice.willContinue) nextStrokes[slice.noteId] = stroke
+        }
+
+        val pedalPoint = pedalPoint(readTransport())
+        val pedalId = PEDAL_STROKE_ID
+        val pedalWasHeld = previousStrokes[pedalId]
+        if (pedalMode && pedalPoint != null) {
+            val pedalPath = Path().apply { moveTo(pedalPoint.x, pedalPoint.y) }
+            val willContinue = index < playbackSegments.lastIndex
+            val pedalStroke = if (pedalWasHeld != null) {
+                pedalWasHeld.continueStroke(
+                    pedalPath,
+                    0L,
+                    (segment.endMs - segment.startMs).coerceAtLeast(1L),
+                    willContinue
+                )
+            } else {
+                GestureDescription.StrokeDescription(
+                    pedalPath,
+                    0L,
+                    (segment.endMs - segment.startMs).coerceAtLeast(1L),
+                    willContinue
+                )
+            }
+            builder.addStroke(pedalStroke)
+            if (willContinue) nextStrokes[pedalId] = pedalStroke
+        } else if (pedalWasHeld != null) {
+            // Release a previously held external pedal at the next segment boundary.
+            builder.addStroke(pedalWasHeld.continueStroke(pedalWasHeld.path, 0L, 1L, false))
+        }
+
+        val gesture = builder.build()
+        gestureInFlight = true
+        val accepted = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    gestureInFlight = false
+                    carriedStrokes = nextStrokes
+                    if (!playing.get() || stopRequested) {
+                        stopRequested = false
+                        releaseCarriedStrokes(nextStrokes)
+                        carriedStrokes = emptyMap()
+                        return
+                    }
+                    val nextIndex = index + 1
+                    if (nextIndex > playbackSegments.lastIndex) {
+                        playing.set(false)
+                        releaseCarriedStrokes(nextStrokes)
+                        carriedStrokes = emptyMap()
+                        return
+                    }
+                    val nextSegment = playbackSegments[nextIndex]
+                    val nextTarget = playbackEpochMs + nextSegment.startMs
+                    val wait = (nextTarget - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                    handler.postDelayed(
+                        { dispatchPlaybackSegment(nextIndex, nextStrokes) },
+                        wait
+                    )
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    gestureInFlight = false
+                    stopRequested = false
+                    carriedStrokes = emptyMap()
+                    playing.set(false)
+                    Toast.makeText(this@PianoAccessService, "Проигрывание прервано системой или касанием", Toast.LENGTH_SHORT).show()
+                }
+            },
+            handler
+        )
+        if (!accepted) {
+            gestureInFlight = false
+            playing.set(false)
+            releaseCarriedStrokes(previousStrokes)
+            carriedStrokes = emptyMap()
+            Toast.makeText(this, "Android не принял жест проигрывания", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun pedalPoint(transport: JSONObject?): PointF? {
+        val raw = transport?.optJSONArray("pedalPosition") ?: return null
+        if (raw.length() < 2) return null
+        return PointF(
+            raw.optDouble(0).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.widthPixels,
+            raw.optDouble(1).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.heightPixels
+        )
+    }
+
+    private fun pointForPitch(pitch: Int): PointF {
+        val raw = playbackPositions.optJSONArray(pitch.toString())
+        if (raw != null && raw.length() >= 2) {
+            return PointF(
+                raw.optDouble(0).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.widthPixels,
+                raw.optDouble(1).toFloat().coerceIn(0f, 1f) * resources.displayMetrics.heightPixels
+            )
+        }
+        val x = 0.08f + (pitch - 36).coerceIn(0, 60) / 60f * 0.84f
+        return PointF(x * resources.displayMetrics.widthPixels, 0.84f * resources.displayMetrics.heightPixels)
+    }
+
+    private fun releaseCarriedStrokes(strokes: Map<Int, GestureDescription.StrokeDescription>) {
+        if (strokes.isEmpty()) return
+        val builder = GestureDescription.Builder()
+        strokes.values.forEach { stroke ->
+            runCatching {
+                builder.addStroke(stroke.continueStroke(stroke.path, 0L, 1L, false))
+            }
+        }
+        runCatching { dispatchGesture(builder.build(), null, handler) }
     }
 
     fun stopPlayback() {
         playing.set(false)
         handler.removeCallbacksAndMessages(null)
+        if (gestureInFlight) {
+            // Let the in-flight short segment finish, then explicitly release
+            // any strokes that were marked to continue into the next segment.
+            stopRequested = true
+        } else {
+            releaseCarriedStrokes(carriedStrokes)
+            carriedStrokes = emptyMap()
+            stopRequested = false
+        }
     }
 
     fun setPedalMode(enabled: Boolean) {
@@ -298,22 +504,7 @@ class PianoAccessService : AccessibilityService() {
         return runCatching { JSONObject(raw) }.getOrNull()
     }
 
-    private fun dispatchChordTap(points: List<PointF>) {
-        if (points.isEmpty()) return
-        val builder = GestureDescription.Builder()
-        points.take(10).forEach { point ->
-            val path = Path().apply {
-                moveTo(point.x, point.y)
-                lineTo(point.x + 0.5f, point.y + 0.5f)
-            }
-            builder.addStroke(
-                GestureDescription.StrokeDescription(path, 0, if (pedalMode) 75L else 45L)
-            )
-        }
-        dispatchGesture(builder.build(), null, handler)
-    }
-
-    private fun panelText(label: String, size: Float): TextView =
+        private fun panelText(label: String, size: Float): TextView =
         TextView(this).apply {
             text = label
             textSize = size
@@ -363,6 +554,8 @@ class PianoAccessService : AccessibilityService() {
     }
 
     companion object {
+        private const val PEDAL_STROKE_ID = -1
+
         @Volatile
         var instance: PianoAccessService? = null
             private set
