@@ -113,8 +113,9 @@ class PianoAccessService : AccessibilityService() {
         runCatching { windowManager?.removeView(panel) }
     }
 
-    fun showMappingMarker() {
+    fun showMappingMarker(startPitch: Int = 60) {
         if (mappingMarker != null) return
+        mappingPitch = startPitch.coerceIn(36, 96)
         val manager = windowManager ?: return
         val marker = TextView(this).apply {
             text = pitchName(mappingPitch) + "\nПЕРЕТАЩИ"
