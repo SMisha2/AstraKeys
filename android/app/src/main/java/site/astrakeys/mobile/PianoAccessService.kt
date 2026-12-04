@@ -50,6 +50,16 @@ class PianoAccessService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        // Playback only dispatches user-configured gestures. It does not need
+        // accessibility events from other apps or access to their window content.
+        runCatching {
+            serviceInfo = serviceInfo.apply {
+                eventTypes = 0
+                packageNames = arrayOf(packageName)
+            }
+        }.onFailure {
+            android.util.Log.w("AstraKeys", "Could not narrow accessibility event filters", it)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
