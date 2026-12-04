@@ -150,7 +150,10 @@ def test_log_attachment_redacts_standard_windows_and_forward_slash_user_paths(tm
 
     for username in ("alice", "bob", "carol", "dave"):
         assert username not in safe
-    assert safe.count("[REDACTED_USER]") == 4
+    assert "AppData" not in safe
+    assert ".config" not in safe
+    assert "app.log" not in safe
+    assert safe.count("[REDACTED_PATH]") == 4
 
 
 def test_log_attachment_redacts_basic_auth_cookie_headers_and_url_tokens(tmp_path):
