@@ -215,7 +215,7 @@ jobs:
           changelog_path = Path("CHANGELOG.md")
           changelog = changelog_path.read_text(encoding="utf-8")
           changelog = prepare_changelog_for_release(changelog, version)
-          changelog_path.write_text(changelog, encoding="utf-8", newline="\\n")
+          changelog_path.write_text(changelog, encoding="utf-8", newline="\n")
 
 
           python scripts/update_readme.py
