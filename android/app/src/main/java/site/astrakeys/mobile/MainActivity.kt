@@ -844,7 +844,7 @@ private fun SettingsScreen(vm: AndroidAppViewModel) {
                 }
                 OutlinedButton(
                     onClick = {
-                        openAccessibilityAppInfo(context)
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
