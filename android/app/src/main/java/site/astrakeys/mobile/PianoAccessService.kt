@@ -533,8 +533,7 @@ class PianoAccessService : AccessibilityService() {
                 "AstraKeys",
                 "Playback prepared: notes=${noteEvents.size}, segments=${plan.segments.size}, speed=$speed"
             )
-            dispatchPlaybackSegment(0, emptyMap(), session)
-            return true
+            return dispatchPlaybackSegment(0, emptyMap(), session)
         } catch (error: Exception) {
             android.util.Log.e("AstraKeys", "Playback startup failed; stopping safely", error)
             cancelScheduledSegment()
@@ -556,17 +555,17 @@ class PianoAccessService : AccessibilityService() {
         index: Int,
         previousStrokes: Map<Int, GestureDescription.StrokeDescription>,
         session: Long
-    ) {
+    ): Boolean {
         if (session != playbackGeneration || !playing.get()) {
             releaseCarriedStrokes(previousStrokes)
             carriedStrokes = emptyMap()
-            return
+            return false
         }
         if (index !in playbackSegments.indices) {
             playing.set(false)
             releaseCarriedStrokes(previousStrokes)
             carriedStrokes = emptyMap()
-            return
+            return false
         }
 
         val segment = playbackSegments[index]
@@ -578,7 +577,7 @@ class PianoAccessService : AccessibilityService() {
         val delay = targetElapsed - SystemClock.elapsedRealtime()
         if (delay > 0L) {
             scheduleSegment(delay) { dispatchPlaybackSegment(index, previousStrokes, session) }
-            return
+            return true
         }
 
         val nextStrokes = mutableMapOf<Int, GestureDescription.StrokeDescription>()
@@ -644,7 +643,7 @@ class PianoAccessService : AccessibilityService() {
             carriedStrokes = emptyMap()
             Toast.makeText(this, "Не удалось подготовить касания. Проигрывание остановлено.", Toast.LENGTH_LONG).show()
             releaseCarriedStrokes(previousStrokes) { stoppingPlayback = false }
-            return
+            return false
         }
         gestureInFlight = true
         val accepted = runCatching {
@@ -702,6 +701,7 @@ class PianoAccessService : AccessibilityService() {
             releaseCarriedStrokes(previousStrokes) { stoppingPlayback = false }
             Toast.makeText(this, "Android не принял жест проигрывания", Toast.LENGTH_SHORT).show()
         }
+        return accepted
     }
 
     private fun pedalPoint(transport: JSONObject?): PointF? {
