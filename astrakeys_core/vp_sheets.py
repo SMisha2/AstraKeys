@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -505,6 +506,26 @@ def extract_vp_sheet_candidates(snapshot: object) -> list[tuple[str, str]]:
 
 
 
+
+
+def build_vp_search_focus_script(search_field: str = "title") -> str:
+    """Build a safe focus script for one of the official site's search fields."""
+    field = search_field if search_field in {"title", "trello", "label"} else "title"
+    expected_placeholder = json.dumps(f"search by {field}")
+    return f"""
+    (() => {{
+        const expectedPlaceholder = {expected_placeholder};
+        const input = Array.from(document.querySelectorAll('input'))
+            .find((element) => String(
+                (element.placeholder || '') + ' ' +
+                (element.getAttribute('aria-label') || '')
+            ).toLowerCase().includes(expectedPlaceholder));
+        if (!input) return false;
+        input.focus();
+        if (typeof input.select === 'function') input.select();
+        return true;
+    }})()
+    """
 
 VP_SHEETS_URL = "https://vp-sheets.arijan.dev/"
 
