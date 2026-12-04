@@ -94,7 +94,7 @@ object AudioTranscriber {
                         } else {
                             codec.queueInputBuffer(
                                 inputIndex, 0, size, extractor.sampleTime,
-                                extractor.sampleFlags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG
+                                0
                             )
                             extractor.advance()
                         }
