@@ -5,7 +5,7 @@ AstraKeys batches eligible GitHub Issues in groups of three and asks GitHub Copi
 ## Which issues enter a batch
 
 - Bug and crash reports from any author.
-- Feature suggestions only when the original reporter is SMisha2 (case-insensitive).
+- Feature suggestions only when the original reporter is the current repository owner (`sqeuka`) or the legacy login `SMisha2` (case-insensitive).
 - Closed issues, pull requests, and issues already carrying the feedback:batched label are skipped.
 
 The batcher processes the oldest eligible reports first. If six or more are waiting, it creates more than one batch in the same workflow run.
@@ -15,7 +15,7 @@ The batcher processes the oldest eligible reports first. If six or more are wait
 The automation does not contain a maintainer token. The repository owner must configure it:
 
 1. Make sure GitHub Copilot cloud agent is available for the account and enabled for this repository.
-2. Create a fine-grained personal access token scoped only to SMisha2/AstraKeys.
+2. Create a fine-grained personal access token scoped only to this repository (`sqeuka/AstraKeys`).
 3. Give the token the minimum permissions required by GitHub's Copilot issue-assignment API:
    - Metadata: read
    - Actions: read and write
@@ -32,7 +32,7 @@ Do not put the token in source code, an issue, a commit, or the distributed EXE.
 When three eligible issues are waiting, the workflow creates a [Feedback batch] issue and assigns copilot-swe-agent[bot] with instructions to:
 - inspect all three original reports and the current code;
 - fix reproducible bugs;
-- implement suggestions only from SMisha2;
+- implement suggestions only from the current repository owner (`sqeuka`) or the legacy `SMisha2` login;
 - add regression tests and run the project's checks;
 - open a single PR against main.
 
