@@ -534,7 +534,7 @@ class PianoAccessService : AccessibilityService() {
                 "Playback prepared: notes=${noteEvents.size}, segments=${plan.segments.size}, speed=$speed"
             )
             dispatchPlaybackSegment(0, emptyMap(), session)
-            true
+            return true
         } catch (error: Exception) {
             android.util.Log.e("AstraKeys", "Playback startup failed; stopping safely", error)
             cancelScheduledSegment()
@@ -548,7 +548,7 @@ class PianoAccessService : AccessibilityService() {
                 "Не удалось запустить проигрывание. Проверь файл и раскладку.",
                 Toast.LENGTH_LONG
             ).show()
-            false
+            return false
         }
     }
 
