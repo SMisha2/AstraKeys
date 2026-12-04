@@ -143,6 +143,7 @@ internal class KeyboardAreaSelectorView(
                 selecting = false
                 invalidate()
                 return true
+            }
         }
         return true
     }
