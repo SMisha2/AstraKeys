@@ -382,9 +382,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 \\
-            https://services.gradle.org/distributions/gradle-8.9-bin.zip \\
-            --output "${RUNNER_TEMP}/gradle.zip"
+          curl --fail --location --retry 3 --output "${RUNNER_TEMP}/gradle.zip" "https://services.gradle.org/distributions/gradle-8.9-bin.zip"
           unzip -q "${RUNNER_TEMP}/gradle.zip" -d "${RUNNER_TEMP}"
           echo "${RUNNER_TEMP}/gradle-8.9/bin" >> "$GITHUB_PATH"
 
@@ -415,7 +413,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [gate, prepare_release, build, android-build]
-    if: ${{ needs.gate.outputs.enabled == 'true' && needs.prepare_release.result == 'success' && needs.build.result == 'success' }}
+    if: ${{ needs.gate.outputs.enabled == 'true' && needs.prepare_release.result == 'success' && needs.build.result == 'success' && needs.android-build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -458,7 +456,7 @@ jobs:
         with:
           tag_name: ${{ needs.prepare_release.outputs.release_tag }}
           target_commitish: ${{ needs.prepare_release.outputs.release_sha }}
-          name: AstraKeys ${{ needs.prepare_release.outputs.release_tag }}
+          name: AstraKeys ${{ needs.prepare_release.outputs.release_tag }} — Windows + Android
           files: |
             release/AstraKeys-full.exe
             release/AstraKeys-full.exe.sha256
