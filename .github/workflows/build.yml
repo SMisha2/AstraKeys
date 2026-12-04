@@ -176,7 +176,7 @@ jobs:
           import os
           from pathlib import Path
 
-          from scripts.release_metadata import read_app_version, version_tuple
+          from scripts.release_metadata import read_app_version, version_tuple, prepare_changelog_for_release
 
           version = os.environ["RELEASE_VERSION"]
           latest = os.environ["LATEST_VERSION"]
@@ -214,18 +214,9 @@ jobs:
 
           changelog_path = Path("CHANGELOG.md")
           changelog = changelog_path.read_text(encoding="utf-8")
-          heading = re.compile(rf"(?m)^##\s+v?{re.escape(version)}\s*$")
-          if not heading.search(changelog):
-              header = re.search(r"(?m)^# Changelog\r?\n", changelog)
-              if not header:
-                  raise SystemExit("CHANGELOG.md is missing its '# Changelog' heading.")
-              section = (
-                  f"\n## {version}\n\n"
-                  f"- Release build for AstraKeys v{version}.\n\n"
-              )
-              changelog = changelog[:header.end()] + section + changelog[header.end():]
-              changelog_path.write_text(changelog, encoding="utf-8", newline="\n")
-          PY
+          changelog = prepare_changelog_for_release(changelog, version)
+          changelog_path.write_text(changelog, encoding="utf-8", newline="\\n")
+
 
           python scripts/update_readme.py
           git diff --check
@@ -361,9 +352,69 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  android-build:
+    name: Build and test Android APK
+    needs: [gate, prepare_release]
+    if: ${{ needs.gate.outputs.enabled == 'true' && needs.prepare_release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout prepared source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare_release.outputs.release_sha }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \\
+            https://services.gradle.org/distributions/gradle-8.9-bin.zip \\
+            --output "${RUNNER_TEMP}/gradle.zip"
+          unzip -q "${RUNNER_TEMP}/gradle.zip" -d "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/gradle-8.9/bin" >> "$GITHUB_PATH"
+
+      - name: Run Android unit tests and assemble the single APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -p android clean testDebugUnitTest assembleDebug
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          APK_COUNT="$(find android/app/build/outputs/apk -type f -name '*.apk' | wc -l)"
+          if [ "$APK_COUNT" -ne 1 ]; then
+            echo "Expected exactly one Android APK, found $APK_COUNT" >&2
+            find android/app/build/outputs/apk -type f -name '*.apk' -print >&2
+            exit 1
+          fi
+          mkdir -p release-staging
+          cp "$APK_PATH" "release-staging/AstraKeys-Android.apk"
+
+      - name: Upload verified Android APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: AstraKeys-Android
+          path: release-staging/AstraKeys-Android.apk
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish GitHub Release
-    needs: [gate, prepare_release, build]
+    needs: [gate, prepare_release, build, android-build]
     if: ${{ needs.gate.outputs.enabled == 'true' && needs.prepare_release.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -377,6 +428,12 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: AstraKeys-windows-x64
+          path: release
+
+      - name: Download verified Android APK
+        uses: actions/download-artifact@v7
+        with:
+          name: AstraKeys-Android
           path: release
 
       - name: Generate Full edition build provenance
@@ -409,6 +466,7 @@ jobs:
             release/AstraKeys-lite.exe
             release/AstraKeys-lite.exe.sha256
             release/AstraKeys-lite-build.json
+            release/AstraKeys-Android.apk
           generate_release_notes: true
           fail_on_unmatched_files: true
         env:
