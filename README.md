@@ -703,7 +703,7 @@ pytest
 
 ### Automatic feedback processing
 
-Eligible reports are collected in groups of three. Bug and crash reports from all users are included; feature suggestions are automatically implemented only when reported by SMisha2. GitHub Copilot prepares a pull request for review; nothing is merged or released automatically. See [feedback automation setup](docs/FEEDBACK_AUTOMATION.md).
+Eligible reports are collected in groups of three. Bug and crash reports from all users are included; feature suggestions are automatically implemented only when reported by the repository owner (`sqeuka`) or the legacy `SMisha2` login. GitHub Copilot prepares a pull request for review; nothing is merged or released automatically. See [feedback automation setup](docs/FEEDBACK_AUTOMATION.md).
 
 <br>
 
