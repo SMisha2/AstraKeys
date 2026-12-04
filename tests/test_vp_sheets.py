@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from astrakeys_core.notes import TRANSPOSE_END, TRANSPOSE_START
 from astrakeys_core.vp_sheets import (
     VP_RESPONSE_CAPTURE_SCRIPT,
@@ -326,3 +328,23 @@ def test_browser_response_capture_has_strict_memory_and_concurrency_limits():
     assert "const measureJsonSize = (root)" in VP_RESPONSE_CAPTURE_SCRIPT
     assert "JSON.stringify(data)" not in VP_RESPONSE_CAPTURE_SCRIPT
     assert "response.clone().json()" not in VP_RESPONSE_CAPTURE_SCRIPT
+
+@pytest.mark.parametrize("search_field", ["title", "trello", "label"])
+def test_search_focus_script_targets_the_requested_official_site_field(search_field):
+    from astrakeys_core.vp_sheets import build_vp_search_focus_script
+
+    script = build_vp_search_focus_script(search_field)
+
+    assert f"search by {search_field}" in script
+    assert "input.focus()" in script
+    assert "input.select()" in script
+
+
+def test_search_focus_script_falls_back_to_title_for_unknown_fields():
+    from astrakeys_core.vp_sheets import build_vp_search_focus_script
+
+    script = build_vp_search_focus_script("unexpected")
+
+    assert "search by title" in script
+    assert "search by trello" not in script
+    assert "search by label" not in script

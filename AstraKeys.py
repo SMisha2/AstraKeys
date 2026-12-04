@@ -106,6 +106,7 @@ from astrakeys_core.vp_sheets import (
     VP_CAPTURE_PAGE_SCRIPT,
     VP_RESPONSE_CAPTURE_SCRIPT,
     VP_SHEETS_URL,
+    build_vp_search_focus_script,
     extract_vp_sheet_candidates,
     normalize_vp_sheet_notes,
     normalize_vp_sheet_title,
@@ -6670,20 +6671,9 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         self._apply_initial_search()
 
     def _focus_site_search(self):
-        script = """
-        (() => {
-            const input = Array.from(document.querySelectorAll('input'))
-                .find((element) => String(
-                    (element.placeholder || '') + ' ' +
-                    (element.getAttribute('aria-label') || '')
-                ).toLowerCase().includes('search by title'));
-            if (!input) return false;
-            input.focus();
-            if (typeof input.select === 'function') input.select();
-            return true;
-        })()
-        """
-        self.page.runJavaScript(script)
+        self.page.runJavaScript(
+            build_vp_search_focus_script(self.search_field)
+        )
 
     def _apply_initial_search(self):
         # Fill the selected field in VP Sheets' own search UI.
@@ -6756,10 +6746,15 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(preview)
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.candidate_label')))
-        candidate_combo = QtWidgets.QComboBox()
-        for index, (name, content) in enumerate(candidates):
-            candidate_combo.addItem(f"{name} · {len(content):,}", index)
-        layout.addWidget(candidate_combo)
+        candidate_list = QtWidgets.QListWidget()
+        candidate_list.setSelectionMode(
+            QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+        )
+        for index, (name, _content) in enumerate(candidates):
+            item = QtWidgets.QListWidgetItem(name)
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, index)
+            candidate_list.addItem(item)
+        layout.addWidget(candidate_list, 1)
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.song_name')))
         name_input = QtWidgets.QLineEdit(candidates[0][0])
@@ -6767,16 +6762,18 @@ class VPSheetsBrowserDialog(QtWidgets.QDialog):
 
         layout.addWidget(QtWidgets.QLabel(tr('vp_browser.notes')))
         notes_input = QtWidgets.QPlainTextEdit()
+        notes_input.setReadOnly(True)
         notes_input.setPlainText(candidates[0][1])
-        layout.addWidget(notes_input, 1)
+        layout.addWidget(notes_input, 2)
 
-        def select_candidate(index):
-            if 0 <= index < len(candidates):
-                name, content = candidates[index]
+        def select_candidate(row):
+            if 0 <= row < len(candidates):
+                name, content = candidates[row]
                 name_input.setText(name)
                 notes_input.setPlainText(content)
 
-        candidate_combo.currentIndexChanged.connect(select_candidate)
+        candidate_list.currentRowChanged.connect(select_candidate)
+        candidate_list.setCurrentRow(0)
 
         buttons = QtWidgets.QHBoxLayout()
         buttons.addStretch()
