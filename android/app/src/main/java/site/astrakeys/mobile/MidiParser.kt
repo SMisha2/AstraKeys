@@ -62,7 +62,7 @@ object MidiParser {
                         val metaType = reader.readU8(end)
                         val size = reader.readVlq(end)
                         require(reader.position.toLong() + size <= end.toLong()) { "Повреждён MIDI meta event." }
-                        if (metaType == 0x51 && size == 3) {
+                        if (metaType == 0x51 && size == 3L) {
                             val tempo = (reader.readU8(end) shl 16) or
                                 (reader.readU8(end) shl 8) or reader.readU8(end)
                             if (tempo > 0) raw += RawEvent(tick, trackIndex, order++, 3, a = tempo)
