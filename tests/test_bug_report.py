@@ -77,7 +77,7 @@ def test_log_attachment_accepts_text_and_redacts_secrets_and_user_paths(tmp_path
     assert "github_pat_" not in safe
     assert "hunter2" not in safe
     assert "private-user" not in safe
-    assert "[REDACTED_USER]" in safe
+    assert "[REDACTED_PATH]" in safe
 
 
 @pytest.mark.parametrize(
