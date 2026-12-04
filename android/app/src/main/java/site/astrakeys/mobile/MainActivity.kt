@@ -89,6 +89,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -260,6 +261,11 @@ class AndroidAppViewModel : ViewModel() {
         isPlaying = service.startPlayback()
     }
 
+    fun refreshPlaybackState() {
+        val active = PianoAccessService.instance?.isPlaybackActive() ?: false
+        if (isPlaying != active) isPlaying = active
+    }
+
     fun stopPlayback() {
         PianoAccessService.instance?.stopPlayback()
         isPlaying = false
@@ -418,6 +424,12 @@ private enum class AppTab(val title: String) {
 private fun AstraKeysAndroidApp(vm: AndroidAppViewModel, onImport: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.load(context) }
+    LaunchedEffect(vm) {
+        while (true) {
+            vm.refreshPlaybackState()
+            delay(100L)
+        }
+    }
     var tab by remember { mutableStateOf(AppTab.PLAYER) }
 
     MaterialTheme(
