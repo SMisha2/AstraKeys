@@ -276,6 +276,18 @@ class AndroidAppViewModel : ViewModel() {
         service.showFloatingControls()
     }
 
+    fun startAreaMapping(context: Context) {
+        val service = PianoAccessService.instance
+        if (service == null) {
+            Toast.makeText(context, "Сначала включи службу AstraKeys в настройках доступности", Toast.LENGTH_LONG).show()
+            openAccessibilityAppInfo(context)
+            return
+        }
+        persistEditedLayout(context)
+        service.showFloatingControls()
+        service.showKeyboardAreaSelector()
+    }
+
     fun startMapping(context: Context) {
         val service = PianoAccessService.instance
         if (service == null) {
@@ -718,7 +730,7 @@ private fun LayoutScreen(vm: AndroidAppViewModel) {
     ) {
         Text("Экранная раскладка", color = SoftWhite, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Настрой координаты клавиш. Плавающую метку можно перетащить прямо поверх пианино в другой программе и сохранить точку.",
+            "Один раз выдели прямоугольником всю клавиатуру от C2 до C7. AstraKeys автоматически рассчитает координаты белых и чёрных клавиш — по одной клавише настраивать не нужно.",
             color = Muted,
             fontSize = 13.sp
         )
@@ -744,12 +756,19 @@ private fun LayoutScreen(vm: AndroidAppViewModel) {
                 PositionBoard(point = point, onMove = vm::moveSelected)
                 Text("Для точной настройки поверх игры нажми «Калибровать на экране». Метка будет перемещаться поверх другого приложения.", color = Muted, fontSize = 11.sp)
                 Button(
-                    onClick = { vm.startMapping(context) },
+                    onClick = { vm.startAreaMapping(context) },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(15.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Violet)
                 ) {
-                    Text("Калибровать клавиши", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Выделить область пианино", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { vm.startMapping(context) },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Точная настройка вручную")
                 }
                 OutlinedButton(
                     onClick = { vm.startPedalMapping(context) },
@@ -765,7 +784,7 @@ private fun LayoutScreen(vm: AndroidAppViewModel) {
                 ) {
                     Text("Сохранить раскладку")
                 }
-                Text("Диапазон: C2–C7 · 61 клавиша. Метка калибровки перемещается поверх игры; PEDAL настраивается отдельно.", color = Muted, fontSize = 11.sp)
+                Text("Авторасчёт рассчитан на видимый диапазон C2–C7 (5 октав). Выделяй всю ширину клавиш; педаль настраивается отдельно.", color = Muted, fontSize = 11.sp)
             }
         }
     }
