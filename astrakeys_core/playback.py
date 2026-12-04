@@ -233,7 +233,7 @@ def build_timed_playback_schedule(
     prepared: list[tuple[float, int, str, str, bool]] = []
     for order, event in enumerate(source_events[first_index:]):
         if not isinstance(event, Mapping):
-            raise ValueError("Playback events must be mappings.")
+            raise TypeError("Playback events must be mappings.")
 
         try:
             event_time = float(event.get("time"))
