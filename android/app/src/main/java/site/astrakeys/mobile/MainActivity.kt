@@ -261,6 +261,19 @@ class AndroidAppViewModel : ViewModel() {
         service.showMappingMarker(selectedPitch)
     }
 
+    fun startPedalMapping(context: Context) {
+        val service = PianoAccessService.instance
+        if (service == null) {
+            Toast.makeText(context, "Сначала включи службу AstraKeys в настройках доступности", Toast.LENGTH_LONG).show()
+            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        }
+        MobileStore.saveLayout(context, layout)
+        persistTransport(context)
+        service.showFloatingControls()
+        service.showMappingMarker(selectedPitch, targetPedal = true)
+    }
+
     fun importUris(context: Context, uris: List<Uri>) {
         viewModelScope.launch {
             isImporting = true
@@ -552,7 +565,7 @@ private fun PlayerScreen(vm: AndroidAppViewModel, onImport: () -> Unit) {
                     }
                 } else {
                     Text(
-                        "Педаль можно переключать на плавающей панели поверх игры. Нажатия клавиш отправляются по сохранённой раскладке.",
+                        "Сначала откалибруй клавишу педали во вкладке «Клавиши». Затем кнопка PEDAL на плавающей панели будет удерживать её в игре.",
                         color = Muted,
                         fontSize = 12.sp
                     )
@@ -695,7 +708,14 @@ private fun LayoutScreen(vm: AndroidAppViewModel) {
                     shape = RoundedCornerShape(15.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Violet)
                 ) {
-                    Text("Калибровать на экране", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Калибровать клавиши", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { vm.startPedalMapping(context) },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(15.dp)
+                ) {
+                    Text(if (vm.layout.pedalPosition == null) "Настроить координату педали" else "Изменить координату педали")
                 }
                 OutlinedButton(
                     onClick = { vm.saveLayout(context) },
@@ -704,7 +724,7 @@ private fun LayoutScreen(vm: AndroidAppViewModel) {
                 ) {
                     Text("Сохранить раскладку")
                 }
-                Text("Диапазон: C2–C7 · 61 клавиша. В плавающей калибровке используются кнопки ‹ и › для перехода по нотам и ✓ для сохранения.", color = Muted, fontSize = 11.sp)
+                Text("Диапазон: C2–C7 · 61 клавиша. Метка калибровки перемещается поверх игры; PEDAL настраивается отдельно.", color = Muted, fontSize = 11.sp)
             }
         }
     }
