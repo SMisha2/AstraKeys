@@ -72,7 +72,7 @@ from astrakeys_core.recordings import (
     atomic_write_json,
     write_recordings_archive,
 )
-from astrakeys_core.bug_report import build_bug_report_url
+from astrakeys_core.bug_report import build_bug_report_url, read_safe_log_attachment
 from astrakeys_core.recording_editor import (
     delete_recording_note,
     edit_recording_note,
@@ -936,9 +936,16 @@ LANGUAGES = {
         'bug.details': 'Что произошло и как повторить?',
         'bug.details_placeholder': 'Шаги, чтобы повторить проблему. Что ожидалось и что произошло?',
         'bug.include_diagnostics': 'Добавить версию приложения и сведения о системе',
-        'bug.privacy': 'Откроется публичная форма GitHub. Проверьте текст перед отправкой. Песни, пути к файлам и логи не прикладываются.',
+        'bug.privacy': 'Обращение будет публичным. Проверьте текст перед отправкой. Выбранный журнал будет приложен как текст после проверки и скрытия возможных секретов.',
         'bug.open_github': 'Открыть форму GitHub',
         'bug.link_copied': 'Не удалось открыть браузер. Ссылка скопирована в буфер обмена.',
+        'bug.attach_log': 'Прикрепить журнал (.log / .txt)',
+        'bug.remove_log': 'Убрать журнал',
+        'bug.no_log': 'Журнал не выбран',
+        'bug.log_selected': 'Выбран безопасный текстовый журнал: {name}',
+        'bug.log_filter': 'Текстовые журналы (*.log *.txt)',
+        'bug.log_invalid': 'Файл не прошёл проверку безопасности: {reason}',
+        'bug.log_preview': 'Предпросмотр журнала после скрытия секретов',
         'bug.summary_required': 'Добавьте заголовок и описание проблемы (не менее 10 символов).',
         'bug.type_bug_title': '[Ошибка] {summary}',
         'bug.type_crash_title': '[Вылет] {summary}',
@@ -1209,9 +1216,16 @@ LANGUAGES = {
         'bug.details': 'What happened and how can it be reproduced?',
         'bug.details_placeholder': 'Steps to reproduce. What did you expect, and what happened?',
         'bug.include_diagnostics': 'Include app version and basic system information',
-        'bug.privacy': 'This opens a public GitHub form. Review the text before submitting. Songs, file paths and logs are not attached.',
+        'bug.privacy': 'Your report will be public. Review it before submitting. A selected log is included as text only after content validation and secret redaction.',
         'bug.open_github': 'Open GitHub form',
         'bug.link_copied': 'Could not open the browser. The link was copied to the clipboard.',
+        'bug.attach_log': 'Attach log (.log / .txt)',
+        'bug.remove_log': 'Remove log',
+        'bug.no_log': 'No log selected',
+        'bug.log_selected': 'Safe text log selected: {name}',
+        'bug.log_filter': 'Text logs (*.log *.txt)',
+        'bug.log_invalid': 'The file did not pass the safety check: {reason}',
+        'bug.log_preview': 'Preview of the log after secret redaction',
         'bug.summary_required': 'Add a title and a description of at least 10 characters.',
         'bug.type_bug_title': '[Bug] {summary}',
         'bug.type_crash_title': '[Crash] {summary}',
@@ -6028,8 +6042,10 @@ class BugReportDialog(QtWidgets.QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("bug.title"))
-        self.setMinimumSize(560, 500)
-        self.resize(640, 560)
+        self.setMinimumSize(560, 620)
+        self.resize(680, 700)
+        self.log_attachment_name = None
+        self.log_attachment_text = None
 
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -6055,6 +6071,29 @@ class BugReportDialog(QtWidgets.QDialog):
         self.details_edit.setTabChangesFocus(True)
         root.addWidget(self.details_edit, 1)
 
+        log_row = QtWidgets.QHBoxLayout()
+        self.log_attach_btn = QtWidgets.QPushButton(tr("bug.attach_log"))
+        self.log_attach_btn.clicked.connect(self._select_log_attachment)
+        log_row.addWidget(self.log_attach_btn)
+        self.log_remove_btn = QtWidgets.QPushButton(tr("bug.remove_log"))
+        self.log_remove_btn.clicked.connect(self._remove_log_attachment)
+        self.log_remove_btn.hide()
+        log_row.addWidget(self.log_remove_btn)
+        log_row.addStretch()
+        root.addLayout(log_row)
+
+        self.log_status_label = QtWidgets.QLabel(tr("bug.no_log"))
+        self.log_status_label.setWordWrap(True)
+        self.log_status_label.setObjectName("status_normal")
+        root.addWidget(self.log_status_label)
+
+        self.log_preview = QtWidgets.QPlainTextEdit()
+        self.log_preview.setReadOnly(True)
+        self.log_preview.setPlaceholderText(tr("bug.log_preview"))
+        self.log_preview.setMaximumHeight(130)
+        self.log_preview.hide()
+        root.addWidget(self.log_preview)
+
         self.diagnostics_check = QtWidgets.QCheckBox(
             tr("bug.include_diagnostics")
         )
@@ -6078,6 +6117,41 @@ class BugReportDialog(QtWidgets.QDialog):
         submit.clicked.connect(self._open_github_draft)
         root.addWidget(buttons)
 
+    def _select_log_attachment(self):
+        path, _filter = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            tr("bug.attach_log"),
+            "",
+            tr("bug.log_filter"),
+        )
+        if not path:
+            return
+
+        try:
+            name, safe_content = read_safe_log_attachment(path)
+        except (OSError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(
+                self,
+                tr("ui.warning"),
+                tr("bug.log_invalid", reason=str(exc)),
+            )
+            return
+
+        self.log_attachment_name = name
+        self.log_attachment_text = safe_content
+        self.log_status_label.setText(tr("bug.log_selected", name=name))
+        self.log_preview.setPlainText(safe_content)
+        self.log_preview.show()
+        self.log_remove_btn.show()
+
+    def _remove_log_attachment(self):
+        self.log_attachment_name = None
+        self.log_attachment_text = None
+        self.log_status_label.setText(tr("bug.no_log"))
+        self.log_preview.clear()
+        self.log_preview.hide()
+        self.log_remove_btn.hide()
+
     def _open_github_draft(self):
         summary = self.summary_edit.text().strip()
         details = self.details_edit.toPlainText().strip()
@@ -6098,6 +6172,8 @@ class BugReportDialog(QtWidgets.QDialog):
                 report_type=self.type_combo.currentData(),
                 include_diagnostics=self.diagnostics_check.isChecked(),
                 diagnostics=diagnostics,
+                log_filename=self.log_attachment_name,
+                log_attachment=self.log_attachment_text,
             )
         except ValueError:
             QtWidgets.QMessageBox.warning(
