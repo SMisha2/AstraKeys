@@ -459,6 +459,9 @@ class PianoAccessService : AccessibilityService() {
         }
     }
 
+    fun isPlaybackActive(): Boolean =
+        playing.get() || gestureInFlight || scheduledSegment != null
+
     fun startPlayback(): Boolean {
         if (stoppingPlayback || gestureInFlight) {
             Toast.makeText(this, "Завершаю предыдущие касания. Повтори запуск через мгновение.", Toast.LENGTH_SHORT).show()
