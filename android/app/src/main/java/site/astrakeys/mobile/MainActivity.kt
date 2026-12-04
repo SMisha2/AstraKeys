@@ -181,7 +181,7 @@ class AndroidAppViewModel : ViewModel() {
         persistTransport(context)
     }
 
-    fun setPedalPressed(value: Boolean) {
+    fun togglePedalPressed(value: Boolean) {
         pedalPressed = value
         PianoAccessService.instance?.setPedalMode(value)
     }
@@ -557,7 +557,7 @@ private fun PlayerScreen(vm: AndroidAppViewModel, onImport: () -> Unit) {
                         fontSize = 12.sp
                     )
                     Button(
-                        onClick = { vm.setPedalPressed(!vm.pedalPressed) },
+                        onClick = { vm.togglePedalPressed(!vm.pedalPressed) },
                         modifier = Modifier.fillMaxWidth().height(46.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
