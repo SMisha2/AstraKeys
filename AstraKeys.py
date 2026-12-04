@@ -7437,8 +7437,6 @@ class BotGUI(QtWidgets.QWidget):
         left_row_b.addWidget(self.hotkeys_btn)
         left.addLayout(left_row_b)
 
-        self.profile_btn = self._tr_btn('playlist.profile', left)
-        self.profile_btn.clicked.connect(self.open_song_profile)
         self.converter_btn = self._tr_btn('converter.open', left)
         self.converter_btn.clicked.connect(self.open_converter)
 
@@ -7995,13 +7993,6 @@ class BotGUI(QtWidgets.QWidget):
 
     def open_hotkeys(self):
         HotkeySettingsDialog(self.bot, self).exec()
-
-    def open_song_profile(self):
-        idx = self.song_list.currentRow()
-        if 0 <= idx < len(self.bot.playlist):
-            name = self.bot.playlist[idx][0]
-            SongProfileDialog(self.bot, name, self).exec()
-            self._apply_profile_to_ui()
 
     def open_converter(self):
         dialog = ConverterDialog(self)
