@@ -38,3 +38,13 @@ def test_windows_unknown_vk_falls_back_to_listener_character():
 def test_windows_vk_preserves_caps_lock_case_for_black_keys():
     assert normalize_keyboard_char("Й", 0x51, shift_pressed=False, windows=True) == "Q"
     assert normalize_keyboard_char("й", 0x51, shift_pressed=True, windows=True) == "q"
+
+def test_key_release_uses_the_character_captured_when_shifted_key_was_pressed():
+    from astrakeys_core.notes import KeyboardKeyState
+
+    held = KeyboardKeyState()
+    held.press(("vk", 0x31), "!", "!")
+    # Shift is released before the physical 1 key. Key-up's newly normalized
+    # value would now be "1", but the original press was the black key "!".
+    assert held.release(("vk", 0x31)) == ("!", "!")
+    assert held.release(("vk", 0x31)) is None
