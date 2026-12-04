@@ -114,6 +114,7 @@ def test_next_release_version_rejects_invalid_input():
 
 
 
+
 def test_prepare_release_moves_unreleased_notes_into_versioned_section():
     result = prepare_changelog_for_release(CHANGELOG, "1.5.2")
     sections = changelog_sections(result)
@@ -125,14 +126,45 @@ def test_prepare_release_moves_unreleased_notes_into_versioned_section():
     assert "## 1.3.2" in result
 
 
+def test_prepare_release_promotes_notes_above_existing_releases():
+    existing = """# Changelog
+
+## 1.5.1
+
+- Previous stable release.
+
+## Unreleased
+
+- A new Windows improvement.
+
+## 1.4.9
+
+- Older release.
+"""
+    result = prepare_changelog_for_release(existing, "1.5.2")
+    names = [name for name, _ in changelog_sections(result)]
+    assert names == ["1.5.2", "1.5.1", "1.4.9"]
+    assert "A new Windows improvement." in result
+
+
 def test_prepare_release_rejects_duplicate_version_section():
-    existing = "# Changelog\\n\\n## 1.5.2\\n\\n- Already released.\\n"
+    existing = """# Changelog
+
+## 1.5.2
+
+- Already released.
+"""
     with pytest.raises(ValueError, match="already has a section"):
         prepare_changelog_for_release(existing, "1.5.2")
 
 
 def test_prepare_release_creates_section_when_unreleased_is_missing():
-    existing = "# Changelog\\n\\n## 1.5.1\\n\\n- Previous release.\\n"
+    existing = """# Changelog
+
+## 1.5.1
+
+- Previous release.
+"""
     result = prepare_changelog_for_release(existing, "1.5.2")
     sections = changelog_sections(result)
     assert sections[0][0] == "1.5.2"
