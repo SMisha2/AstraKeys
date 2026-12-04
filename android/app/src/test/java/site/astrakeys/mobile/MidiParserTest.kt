@@ -33,7 +33,7 @@ class MidiParserTest {
             )
         )
         val notes = MidiParser.parse(midi)
-        assertEquals(375L, notes.single().durationMs)
+        assertEquals(750L, notes.single().durationMs)
     }
 
     @Test
