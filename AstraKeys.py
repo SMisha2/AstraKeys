@@ -7597,7 +7597,6 @@ class BotGUI(QtWidgets.QWidget):
             self.manage_btn,
             self.history_btn,
             self.hotkeys_btn,
-            self.profile_btn,
             self.converter_btn,
             self.rec_btn,
             self.playback_btn,
