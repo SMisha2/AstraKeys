@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+
+## 1.5.3
 
 - Add a shared event timeline for timed playback and expand regression coverage for note scheduling.
 - Make Windows piano input follow physical keyboard keys across Russian and English layouts; keep press/release pairs matched when modifier state changes.
@@ -10,6 +11,7 @@
 - Update repository, catalogue, issue and release links to the canonical `sqeuka/AstraKeys` location.
 - Add feedback automation that groups incoming issues and suggestions into batches of three.
 
+- Include the native Android companion as one APK alongside the Windows Full and Lite builds in this release.
 ## 1.5.2
 
 - Paginate the recording editor in 500-note pages and cache note-pair indexes between page changes, so large recordings do not create a huge widget list or repeatedly rebuild event pairs.

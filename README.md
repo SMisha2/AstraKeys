@@ -30,7 +30,7 @@
 
 <sub>
 <!-- ASTRAKEYS:VERSION:START -->
-<img src="https://img.shields.io/badge/version-v1.5.2-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.5.2">
+<img src="https://img.shields.io/badge/version-v1.5.3-d4af37?style=flat-square&labelColor=0a0a0a" alt="Version v1.5.3">
 <!-- ASTRAKEYS:VERSION:END -->
 <img src="https://img.shields.io/badge/Windows_10/11-0078D6?style=flat-square&logo=windows11&logoColor=white&labelColor=0a0a0a" alt="Windows 10/11">
 <img src="https://img.shields.io/badge/Python_3.10+-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0a0a0a" alt="Python 3.10+">
@@ -72,55 +72,17 @@
 ## 🆕 What's new
 
 <!-- ASTRAKEYS:CHANGELOG:START -->
-<p><strong>Current version: <code>v1.5.2</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
+<p><strong>Current version: <code>v1.5.3</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
-### v1.5.2
+### v1.5.3
 
-- Paginate the recording editor in 500-note pages and cache note-pair indexes between page changes, so large recordings do not create a huge widget list or repeatedly rebuild event pairs.
-- Preserve legacy recording note durations up to the supported 24-hour limit instead of truncating long notes at one minute.
-
-- Rework recording capture to be thread-safe and finalize real press/release pairs at stop time, including repeated and still-held notes.
-- Add a pair-aware recording editor: edit the note key and start time, preserve note duration, delete both press/release events together, quantize without changing note lengths, undo/redo, preview, save changes in place, or save a separate copy.
-- Save recording JSON and its index atomically, roll back failed edits, normalize damaged legacy index entries, and use unique case-insensitive recording names.
-- Fix recording ZIP export so its archive layout round-trips through the built-in importer; skip unsafe paths and unrelated temporary files.
-- Add a one-click in-app bug report shortcut (Ctrl+Shift+B) that opens a prefilled public GitHub issue; diagnostics are optional and limited to app/system versions and feature availability.
-- Keep only Russian and English UI translations, align translation keys and placeholders, and localize bulk-import progress.
-- Skip oversized application icons during packaging; the icon must not exceed 20 MB.
-- Improve recording management with case-insensitive search, shown/total count, batched rendering, responsive selection, and rollback when index updates fail.
-
-- Normalize blank or missing legacy playlist titles so search, rename and duplicate-name handling remain safe.
-
-- Keep local search results synchronized after manual add, VP Sheets import, delete and rename; preserve the selected song when deleting or reordering, stop playback when deleting the active song, and persist drag order.
-
-- Add debounced, case-insensitive local playlist title search with a live shown/total count; pause drag reordering while the list is filtered.
-
-- Speed up large playlist imports by allocating duplicate titles incrementally and batching the playlist widget refresh.
-
-- Handle MIDI All Notes Off, All Sound Off and Reset All Controllers so sustained notes close at the correct event time.
-
-- Harden EXE updates: validate the release asset size, cap downloads, and remove partial files after failed or cancelled transfers.
-
-- Add an optional exact-time MIDI conversion mode that preserves individual note starts and releases without running grid quantization.
-- Add optional MIDI sustain-pedal (CC64) handling; keep legacy note-off behavior as the default and respect pedal events in audio-transcription MIDI output.
-- Verify the ByteDance piano checkpoint against its pinned SHA-256 digest and exact file size before use; cache successful verification for the current process.
-- Fix timed-note editor navigation so the note list excludes release events and playback can start directly at the selected note.
-- Use monotonic clocks for recording and playback timing, and scope Ctrl to the note-on event during timed playback.
-- Add regression tests for exact MIDI timing, overlapping repeated notes, sustain-pedal behavior, checkpoint integrity and timed-note seeking.
-
-- Repair VP Sheets imports when song titles contain transpose prefixes or partial Markdown emphasis; clean the playlist title and move transpose into the note stream.
-- Prefer actual sheet/editor/API data over selected page text so a song heading is not imported as a sequence of playable keys.
-- Add a direct search bar and focused title search to the embedded VP Sheets browser, while keeping an external-browser fallback.
-- Add a note editor with a clickable note list for choosing the playback start position.
-- Add a themed, pausable and cancellable update progress window with checksum verification.
-- Match the native Windows title bar to the selected application theme.
-- Show F6 freeze and play-with-mistakes controls in Lite; streamline pedal/BPM controls, remove Initial Transpose and remove the Check Updates option.
-- Add separate AstraKeys Full and Lite Windows executables. Lite excludes Qt WebEngine and uses a simpler game-focused interface.
-- Keep local playlists, playback, speed and transpose controls, pedal/auto-play settings, the app-following notes overlay, external VP Sheets import and automatic updates in Lite.
-- Keep advanced recording, recording history, MIDI tools, the converter and the shared community catalogue in Full.
-- Improve VP Sheets import: strip song and artist labels, recognize `trans:`, `trans`, `transpose`, and other words containing `trans`, and apply early transpose instructions before the first note.
-- Let the floating notes overlay follow a selected open Windows application and dock to one of its four corners.
-- Add edition- and version-aware update selection, automatic same-edition updates, and mandatory SHA-256 verification before replacing the running executable.
-- Publish both editions, checksums and per-edition build manifests in one release.
+- Add a shared event timeline for timed playback and expand regression coverage for note scheduling.
+- Make Windows piano input follow physical keyboard keys across Russian and English layouts; keep press/release pairs matched when modifier state changes.
+- Improve Android permission onboarding and make first playback startup safer.
+- Present VP Sheets imports as a clean title list and focus searches on the selected title field.
+- Add bounded, sanitized `.log` / `.txt` attachments to bug reports, with credential and local-path redaction.
+- Update repository, catalogue, issue and release links to the canonical `sqeuka/AstraKeys` location.
+- Add feedback automation that groups incoming issues and suggestions into batches of three.
 
 - Include the native Android companion as one APK alongside the Windows Full and Lite builds in this release.
 <!-- ASTRAKEYS:CHANGELOG:END -->
