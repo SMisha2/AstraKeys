@@ -61,19 +61,20 @@ object MidiParser {
                     0xFF -> {
                         val metaType = reader.readU8(end)
                         val size = reader.readVlq(end)
-                        require(reader.position + size <= end) { "Повреждён MIDI meta event." }
+                        require(reader.position.toLong() + size <= end.toLong()) { "Повреждён MIDI meta event." }
                         if (metaType == 0x51 && size == 3) {
                             val tempo = (reader.readU8(end) shl 16) or
                                 (reader.readU8(end) shl 8) or reader.readU8(end)
                             if (tempo > 0) raw += RawEvent(tick, trackIndex, order++, 3, a = tempo)
                         } else {
-                            reader.skip(size)
+                            reader.skip(size.toInt())
                         }
                         if (metaType == 0x2F) reader.position = end
                     }
                     0xF0, 0xF7 -> {
                         val size = reader.readVlq(end)
-                        reader.skip(size)
+                        require(reader.position.toLong() + size <= end.toLong()) { "Повреждён MIDI SysEx event." }
+                        reader.skip(size.toInt())
                     }
                     else -> {
                         require(status in 0x80..0xEF) { "Неподдерживаемый MIDI status." }
