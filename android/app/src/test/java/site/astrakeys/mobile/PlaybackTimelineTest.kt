@@ -85,4 +85,41 @@ class PlaybackTimelineTest {
         assertTrue(plan.segments.all { it.strokes.size <= 20 })
         assertEquals(30L, plan.segments.first().strokes.first { !it.isContinuation && it.pitch == 49 }.startOffsetMs)
     }
+
+    @Test
+    fun usesNormalSpeedWhenTheRequestedSpeedIsNotFinite() {
+        val plan = PlaybackTimeline.build(
+            listOf(NoteEvent(startMs = 25, durationMs = 125, pitch = 60)),
+            speed = Float.NaN
+        )
+
+        val stroke = plan.segments.single().strokes.single()
+        assertEquals(25L, stroke.startOffsetMs)
+        assertEquals(125L, stroke.durationMs)
+    }
+
+    @Test
+    fun discardsNotesStartingBeyondTheSupportedPlaybackWindow() {
+        val plan = PlaybackTimeline.build(
+            listOf(NoteEvent(startMs = Long.MAX_VALUE, durationMs = 100, pitch = 60)),
+            speed = 1f
+        )
+
+        assertTrue(plan.segments.isEmpty())
+        assertEquals(0, plan.omittedNotes)
+    }
+
+    @Test
+    fun capsExtremeNoteDurationsWithoutOverflowingTheTimeline() {
+        val plan = PlaybackTimeline.build(
+            listOf(NoteEvent(startMs = 0, durationMs = Long.MAX_VALUE, pitch = 60)),
+            speed = 1f,
+            maxGestureDurationMs = Long.MAX_VALUE
+        )
+
+        val stroke = plan.segments.single().strokes.single()
+        assertEquals(MAX_PLAYBACK_DURATION_MS, stroke.durationMs)
+        assertEquals(MAX_PLAYBACK_DURATION_MS, plan.segments.single().endMs)
+    }
+
 }
