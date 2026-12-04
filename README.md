@@ -45,6 +45,7 @@
 
 > [!IMPORTANT]
 > **Before you download — read this:**
+> - This is roblox piano autoplayer, NOT script!
 > - 🔒 **No telemetry.** Your local songs, settings and recordings stay on your PC unless you explicitly submit one. Opening the shared catalogue downloads its public song list from this repository. A submitted song appears in a public GitHub issue immediately; a maintainer reviews it before it is added to the catalogue. VP Sheets is loaded from its official website only when you open its browser.
 > - 🛡 **Security checks.** Windows may warn about a new or unsigned EXE. Download only from the official Releases page and verify its SHA-256 checksum; see [FAQ](#-faq).
 > - ⚠️ **Use at your own risk.** Автоматизация может нарушать ToS Roblox. Используй в соло-режимах и личных проектах. Подробнее — в [Disclaimer](#-disclaimer).
