@@ -80,23 +80,28 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Refuse to overwrite an existing release
+      - name: Check whether Android v0.1.0 already exists
+        id: release-check
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: android-v0.1.0
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; refusing to overwrite it."
-            exit 1
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Android v0.1.0 already exists; this run will not publish it again."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Download the single APK
+        if: steps.release-check.outputs.exists == 'false'
         uses: actions/download-artifact@v4
         with:
           name: AstraKeys-Android
           path: release-assets
 
       - name: Verify the release contains exactly one APK
+        if: steps.release-check.outputs.exists == 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -105,6 +110,7 @@ jobs:
           test "$COUNT" -eq 1
 
       - name: Publish Android v0.1.0
+        if: steps.release-check.outputs.exists == 'false'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: android-v0.1.0
