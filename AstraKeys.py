@@ -122,6 +122,7 @@ from astrakeys_core.shared_catalog import (
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.paths import user_data_dir
 from astrakeys_platform.keyboard import KeyboardBackend, PynputKeyboardBackend
+from astrakeys_platform.midi import MidiOutputService
 from astrakeys_platform.windows import WindowsKeyStateBackend, WindowsWindowBackend
 
 WINDOWS_BACKEND = WindowsWindowBackend()
@@ -2431,6 +2432,7 @@ class RobloxPianoBot(QtCore.QObject):
         *,
         keyboard_backend: KeyboardBackend | None = None,
         audio_player: AudioNotePlayer | None = None,
+        midi_service: MidiOutputService | None = None,
     ):
         super().__init__()
         self.keyboard_backend = keyboard_backend or PynputKeyboardBackend()
@@ -2490,11 +2492,11 @@ class RobloxPianoBot(QtCore.QObject):
         self.overlay_window = None
         self.progress = 0
         self.check_updates_on_start = False
+        self.midi_service = (
+            midi_service if midi_service is not None else MidiOutputService()
+        )
         self.midi_out_enabled = False
-        self.midi_port = None
         self.midi_port_name = ""
-        self._midi_lock = threading.Lock()
-        self._midi_note_counts = {}
         self.audio_player = audio_player if audio_player is not None else (
             AudioNotePlayer() if HAS_AUDIO else None
         )
@@ -2536,6 +2538,19 @@ class RobloxPianoBot(QtCore.QObject):
         self.key_state_backend = WindowsKeyStateBackend()
         if self.key_state_backend.available:
             threading.Thread(target=self._pedal_watchdog, daemon=True).start()
+
+    @property
+    def midi_port(self):
+        """Compatibility view of the currently open MIDI output port."""
+        return self.midi_service.port
+
+    @property
+    def midi_port_name(self):
+        return self.midi_service.port_name
+
+    @midi_port_name.setter
+    def midi_port_name(self, value):
+        self.midi_service.port_name = str(value or "").strip()
 
     def load_app_settings(self):
         try:
@@ -2700,65 +2715,37 @@ class RobloxPianoBot(QtCore.QObject):
             suffix += 1
         return f"{desired_name} ({suffix})"
 
+    @property
+    def midi_port(self):
+        """Compatibility view of the currently open MIDI output port."""
+        return self.midi_service.port
+
+    @property
+    def midi_port_name(self):
+        """The saved/selected output port name."""
+        return self.midi_service.port_name
+
+    @midi_port_name.setter
+    def midi_port_name(self, value):
+        self.midi_service.port_name = str(value or "").strip()
+
     def list_midi_ports(self):
-        if not HAS_MIDI_OUT:
-            return []
-        try:
-            return list(mido.get_output_names())
-        except Exception:
-            return []
+        return self.midi_service.list_ports()
 
     def open_midi_port(self, port_name):
-        if not HAS_MIDI_OUT:
-            return False, "mido not installed"
-        try:
-            with self._midi_lock:
-                self.close_midi_port_locked()
-                self.midi_port = mido.open_output(port_name)
-                self.midi_port_name = port_name
-                return True, None
-        except Exception as e:
-            return False, str(e)
+        return self.midi_service.open_port(port_name)
 
     def close_midi_port_locked(self):
-        if self.midi_port:
-            try:
-                for note in list(self._midi_note_counts.keys()):
-                    try:
-                        self.midi_port.send(mido.Message('note_off', note=note, velocity=0))
-                    except Exception:
-                        pass
-            except Exception:
-                pass
-            try:
-                self.midi_port.close()
-            except Exception:
-                pass
-            self.midi_port = None
-            self.midi_port_name = ""
-            self._midi_note_counts.clear()
+        self.midi_service.close_port()
 
     def close_midi_port(self):
-        with self._midi_lock:
-            self.close_midi_port_locked()
+        self.midi_service.close_port()
 
     def _midi_note_on(self, note):
-        if note is None or not self.midi_port:
-            return
-        count = self._midi_note_counts.get(note, 0)
-        if count == 0:
-            self.midi_port.send(mido.Message("note_on", note=note, velocity=100))
-        self._midi_note_counts[note] = count + 1
+        self.midi_service.note_on(note)
 
     def _midi_note_off(self, note):
-        if note is None or not self.midi_port:
-            return
-        count = self._midi_note_counts.get(note, 0)
-        if count <= 1:
-            self.midi_port.send(mido.Message("note_off", note=note, velocity=0))
-            self._midi_note_counts.pop(note, None)
-        else:
-            self._midi_note_counts[note] = count - 1
+        self.midi_service.note_off(note)
 
     def set_overlay_window(self, win):
         self.overlay_window = win
@@ -2893,11 +2880,10 @@ class RobloxPianoBot(QtCore.QObject):
                 self._active_midi_notes[key] = midi_note
             if self.audio_enabled and self.audio_player and midi_note is not None:
                 self.audio_player.note_on(midi_note)
-            if (self.midi_out_enabled and HAS_MIDI_OUT and self.midi_port
+            if (self.midi_out_enabled and self.midi_service.available and self.midi_port
                     and midi_note is not None):
                 try:
-                    with self._midi_lock:
-                        self._midi_note_on(midi_note)
+                    self._midi_note_on(midi_note)
                     self.active_keys[key] = True
                 except Exception as e:
                     logger.error(f"MIDI press error: {e}")
@@ -3184,8 +3170,7 @@ class RobloxPianoBot(QtCore.QObject):
             if (self.midi_out_enabled and HAS_MIDI_OUT and self.midi_port
                     and midi_note is not None):
                 try:
-                    with self._midi_lock:
-                        self._midi_note_off(midi_note)
+                    self._midi_note_off(midi_note)
                     self.active_keys[key] = False
                 except Exception as e:
                     logger.error(f"MIDI release error: {e}")
@@ -3220,15 +3205,9 @@ class RobloxPianoBot(QtCore.QObject):
                 self.audio_player.all_notes_off()
             except Exception:
                 pass
-        if self.midi_out_enabled and HAS_MIDI_OUT and self.midi_port:
+        if self.midi_out_enabled and self.midi_port:
             try:
-                with self._midi_lock:
-                    for note in list(self._midi_note_counts.keys()):
-                        try:
-                            self.midi_port.send(mido.Message("note_off", note=note, velocity=0))
-                        except Exception:
-                            pass
-                    self._midi_note_counts.clear()
+                self.midi_service.all_notes_off()
             except Exception:
                 pass
         with self._mistake_lock:
@@ -3383,15 +3362,9 @@ class RobloxPianoBot(QtCore.QObject):
                 self.audio_player.all_notes_off()
             except Exception:
                 pass
-        if self.midi_out_enabled and HAS_MIDI_OUT and self.midi_port:
+        if self.midi_out_enabled and self.midi_port:
             try:
-                with self._midi_lock:
-                    for note in list(self._midi_note_counts.keys()):
-                        try:
-                            self.midi_port.send(mido.Message("note_off", note=note, velocity=0))
-                        except Exception:
-                            pass
-                    self._midi_note_counts.clear()
+                self.midi_service.all_notes_off()
             except Exception:
                 pass
 
