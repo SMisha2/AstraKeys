@@ -44,6 +44,7 @@ def test_linux_command_creates_appimage_without_windows_imports(tmp_path):
     assert f"--linux-installer-output={installer}" in command
     assert "--enable-plugin=pyqt6" in command
     assert "--include-package=pynput" in command
+    assert "--noinclude-dlls=*.dll" in command
     assert "--include-module=pynput.keyboard._win32" not in joined
     assert "--include-module=win32gui" not in joined
     assert "--windows-console-mode=disable" not in joined
