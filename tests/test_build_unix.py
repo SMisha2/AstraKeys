@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS_DIR))
+_SPEC = importlib.util.spec_from_file_location(
+    "astrakeys_build_unix", SCRIPTS_DIR / "build_unix.py"
+)
+assert _SPEC is not None and _SPEC.loader is not None
+build_unix = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(build_unix)
+
+
+def test_architecture_names_are_normalized():
+    assert build_unix.normalize_architecture("AMD64") == "x86_64"
+    assert build_unix.normalize_architecture("x86_64") == "x86_64"
+    assert build_unix.normalize_architecture("arm64") == "aarch64"
+    assert build_unix.normalize_architecture("aarch64") == "aarch64"
+
+
+def test_unsupported_architecture_is_rejected():
+    try:
+        build_unix.normalize_architecture("mips")
+    except ValueError as exc:
+        assert "Unsupported desktop architecture" in str(exc)
+    else:
+        raise AssertionError("Unsupported architecture must be rejected")
+
+
+def test_target_names_cover_linux_and_both_macos_architectures():
+    assert build_unix.detect_target("linux", "x86_64") == "linux-x86_64"
+    assert build_unix.detect_target("linux", "aarch64") == "linux-aarch64"
+    assert build_unix.detect_target("darwin", "arm64") == "macos-arm64"
+    assert build_unix.detect_target("darwin", "x86_64") == "macos-x86_64"
+
+
+def test_windows_is_not_accepted_by_the_unix_builder():
+    try:
+        build_unix.detect_target("win32", "AMD64")
+    except ValueError as exc:
+        assert "not supported" in str(exc)
+    else:
+        raise AssertionError("Windows must use the existing Windows build script")
+
+
+def test_linux_command_uses_native_appimage_and_xorg_backends(tmp_path):
+    command = build_unix.build_command(
+        "full", "1.6.0", target="linux-x86_64",
+        output_dir=tmp_path, build_dir=tmp_path / "build",
+    )
+    assert "--mode=app" in command
+    assert "--linux-create-installer" in command
+    assert any(arg.startswith("--linux-installer-output=") for arg in command)
+    assert "--include-module=pynput.keyboard._xorg" in command
+    assert "--include-module=pynput.mouse._xorg" in command
+    assert not any("win32" in arg.lower() or "msvc" in arg.lower() for arg in command)
+    assert "--output-filename=AstraKeys-full.bin" in command
+
+
+def test_macos_command_uses_darwin_backends_without_windows_options(tmp_path):
+    command = build_unix.build_command(
+        "full", "1.6.0", target="macos-arm64",
+        output_dir=tmp_path, build_dir=tmp_path / "build",
+    )
+    assert "--mode=app" in command
+    assert "--include-module=pynput.keyboard._darwin" in command
+    assert "--include-module=pynput.mouse._darwin" in command
+    assert "--linux-create-installer" not in command
+    assert not any("win32" in arg.lower() or "msvc" in arg.lower() for arg in command)
+    assert "--output-filename=AstraKeys-full" in command
+
+
+def test_lite_build_excludes_qt_webengine_for_each_unix_target(tmp_path):
+    for target in ("linux-x86_64", "macos-arm64"):
+        command = build_unix.build_command(
+            "lite", "1.6.0", target=target,
+            output_dir=tmp_path, build_dir=tmp_path / "build",
+        )
+        assert "--nofollow-import-to=PyQt6.QtWebEngine" in command
+        assert "--nofollow-import-to=PyQt6.QtWebEngineCore" in command
+        assert "--nofollow-import-to=PyQt6.QtWebEngineWidgets" in command
+
+
+def test_unknown_flavor_is_rejected(tmp_path):
+    try:
+        build_unix.build_command(
+            "standard", "1.6.0", target="linux-x86_64",
+            output_dir=tmp_path, build_dir=tmp_path / "build",
+        )
+    except ValueError as exc:
+        assert "Unknown build edition" in str(exc)
+    else:
+        raise AssertionError("Unknown edition must be rejected")
