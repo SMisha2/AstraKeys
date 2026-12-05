@@ -14,13 +14,13 @@ from astrakeys_core.converter import (
     convert_notes,
     read_midi,
 )
+from astrakeys_core.platform_support import app_data_directory
 from astrakeys_core.transcription import (
     AUDIO_EXTENSIONS,
     VIDEO_EXTENSIONS,
     available_transcription_backends,
     transcribe_audio,
 )
-from astrakeys_core.platform_support import app_data_directory
 
 MIDI_EXTENSIONS = {".mid", ".midi", ".kar"}
 SUPPORTED_EXTENSIONS = MIDI_EXTENSIONS | AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
