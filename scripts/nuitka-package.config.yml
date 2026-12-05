@@ -20,7 +20,7 @@
                       continue
                   try:
                       with open(resolved, "rb") as library_file:
-                          if library_file.read(4) != b"\\x7fELF":
+                          if library_file.read(4) != b"\x7fELF":
                               continue
                   except OSError:
                       continue
