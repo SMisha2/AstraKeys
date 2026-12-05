@@ -119,6 +119,7 @@ from astrakeys_core.shared_catalog import (
     load_shared_catalog,
 )
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
+from astrakeys_core.paths import user_data_dir
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
     MAX_UPDATE_ASSET_BYTES,
@@ -203,10 +204,10 @@ def _get_application_path():
 
 APP_EXECUTABLE_PATH = _get_application_path()
 APP_DIR = os.path.dirname(APP_EXECUTABLE_PATH)
-APP_DATA_DIR = os.path.join(
-    os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
-    "AstraKeys",
-)
+# One path policy is shared by the desktop app and integrated converter.
+# Windows keeps the historical %APPDATA%/AstraKeys location; macOS and Linux
+# use their native per-user data directories.
+APP_DATA_DIR = str(user_data_dir())
 try:
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 except OSError:

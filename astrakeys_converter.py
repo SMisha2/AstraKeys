@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PyQt6 import QtCore, QtWidgets
 
+from astrakeys_core.paths import user_data_dir
+
 from astrakeys_core.converter import (
     ConversionOptions,
     ConversionResult,
@@ -26,11 +28,8 @@ SUPPORTED_EXTENSIONS = MIDI_EXTENSIONS | AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
 
 
 def _settings_path() -> Path:
-    base = Path(
-        os.environ.get("APPDATA")
-        or (Path.home() / "AppData" / "Roaming")
-    )
-    return base / "AstraKeys" / "converter_settings.json"
+    """Return the shared per-user settings location on every desktop OS."""
+    return user_data_dir() / "converter_settings.json"
 
 
 def _load_settings() -> dict:
