@@ -109,7 +109,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install audio build dependencies
-        run: brew install portaudio
+        run: brew install portaudio create-dmg
 
       - name: Set up Python
         uses: actions/setup-python@v7
