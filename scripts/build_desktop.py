@@ -177,7 +177,8 @@ def _build_variant(flavor: str, system: str, version: str, nuitka_version: str) 
     )
     subprocess.run(command, cwd=ROOT, check=True)
 
-    self_test = _smoke_test(executable, flavor, build_dir)
+    smoke_target = installer if system == "Linux" else executable
+    self_test = _smoke_test(smoke_target, flavor, build_dir)
     if not installer.is_file():
         raise SystemExit(f"Packaged installer was not created: {installer}")
 
