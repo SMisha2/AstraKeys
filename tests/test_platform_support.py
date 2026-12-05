@@ -84,3 +84,13 @@ def test_linux_wayland_with_xwayland_explains_limited_scope():
 
 def test_windows_does_not_show_unix_keyboard_guidance():
     assert keyboard_input_guidance(system="win32") is None
+
+
+def test_linux_x11_with_display_needs_no_keyboard_guidance():
+    assert keyboard_input_guidance(system="linux", display=":0") is None
+
+
+def test_linux_without_display_explains_keyboard_requirement():
+    guidance = keyboard_input_guidance(system="linux", display=None)
+    assert guidance is not None
+    assert "DISPLAY" in guidance
