@@ -124,6 +124,7 @@ from astrakeys_core.paths import user_data_dir
 from astrakeys_core.recording_session import RecordingSession
 from astrakeys_platform.keyboard import KeyboardBackend, PynputKeyboardBackend
 from astrakeys_platform.midi import MidiOutputService
+from astrakeys_platform.recordings import RecordingIndexStore
 from astrakeys_platform.windows import WindowsKeyStateBackend, WindowsWindowBackend
 
 WINDOWS_BACKEND = WindowsWindowBackend()
@@ -2524,7 +2525,7 @@ class RobloxPianoBot(QtCore.QObject):
         self._micro_desync_ms = 12
 
         self.load_pedal_settings()
-        self.recordings_index = []
+        self.recording_index_store = RecordingIndexStore(RECORDINGS_INDEX)
         self.load_recordings_index()
         self.load_app_settings()
         self.current_transpose = self.initial_transpose
@@ -2623,94 +2624,22 @@ class RobloxPianoBot(QtCore.QObject):
         except Exception as e:
             logger.error(f"Load pedal settings error: {e}")
 
+    @property
+    def recordings_index(self):
+        return self.recording_index_store.entries
+
+    @recordings_index.setter
+    def recordings_index(self, entries):
+        self.recording_index_store.entries = list(entries or [])
+
     def load_recordings_index(self):
-        """Load a defensive, normalized index while retaining missing-file entries for repair."""
-        try:
-            if not os.path.exists(RECORDINGS_INDEX):
-                self.recordings_index = []
-                return
-            with open(RECORDINGS_INDEX, "r", encoding="utf-8") as source:
-                loaded = json.load(source)
-            if not isinstance(loaded, list):
-                raise ValueError("Recording index must be a list.")
-            normalized = []
-            seen_files = set()
-            for item in loaded[:10000]:
-                if not isinstance(item, dict):
-                    continue
-                try:
-                    json_file = _safe_archive_filename(
-                        str(item.get("json_file") or ""), ".json"
-                    )
-                except ValueError:
-                    logger.warning("Ignoring recording index entry with unsafe JSON filename.")
-                    continue
-                if json_file.casefold() in seen_files:
-                    continue
-                seen_files.add(json_file.casefold())
-                midi_file = item.get("midi_file")
-                if midi_file:
-                    try:
-                        midi_file = _safe_archive_filename(str(midi_file), ".mid")
-                    except ValueError:
-                        midi_file = None
-                duration = item.get("duration", 0.0)
-                try:
-                    duration = float(duration)
-                except (TypeError, ValueError, OverflowError):
-                    duration = 0.0
-                if not math.isfinite(duration) or duration < 0:
-                    duration = 0.0
-                normalized.append({
-                    **item,
-                    "name": str(item.get("name") or "Untitled").strip()[:120] or "Untitled",
-                    "json_file": json_file,
-                    "midi_file": midi_file,
-                    "date": str(item.get("date") or "")[:64],
-                    "favorite": bool(item.get("favorite", False)),
-                    "duration": duration,
-                })
-            self.recordings_index = normalized
-        except Exception as e:
-            logger.error("Load recordings index error: %s", e)
-            self.recordings_index = []
-            if os.path.isfile(RECORDINGS_INDEX):
-                backup = (
-                    RECORDINGS_INDEX
-                    + ".corrupt-"
-                    + datetime.now().strftime("%Y%m%d_%H%M%S")
-                    + ".bak"
-                )
-                try:
-                    shutil.copy2(RECORDINGS_INDEX, backup)
-                    logger.warning(
-                        "Backed up the unreadable recording index to %s",
-                        backup,
-                    )
-                except OSError:
-                    logger.exception("Could not back up the unreadable recordings index.")
+        self.recording_index_store.load()
 
     def save_recordings_index(self):
-        try:
-            atomic_write_json(RECORDINGS_INDEX, self.recordings_index)
-            return True
-        except Exception as e:
-            logger.error("Save recordings index error: %s", e)
-            return False
+        return self.recording_index_store.save()
 
     def _unique_recording_name(self, desired_name):
-        existing = {
-            str(entry.get("name", "")).casefold()
-            for entry in self.recordings_index
-            if isinstance(entry, dict)
-        }
-        desired_name = str(desired_name or "Untitled").strip() or "Untitled"
-        if desired_name.casefold() not in existing:
-            return desired_name
-        suffix = 2
-        while f"{desired_name} ({suffix})".casefold() in existing:
-            suffix += 1
-        return f"{desired_name} ({suffix})"
+        return self.recording_index_store.unique_name(desired_name)
 
     def list_midi_ports(self):
         return self.midi_service.list_ports()
