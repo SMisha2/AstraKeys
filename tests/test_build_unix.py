@@ -51,7 +51,8 @@ def test_linux_command_uses_native_appimage_and_xorg_backends(tmp_path):
         "full", "1.6.0", target="linux-x86_64",
         output_dir=tmp_path, build_dir=tmp_path / "build",
     )
-    assert "--mode=app" in command
+    assert "--mode=standalone" in command
+    assert "--output-folder-name=AstraKeys-full.dist" in command
     assert "--linux-create-installer" in command
     assert any(arg.startswith("--linux-installer-output=") for arg in command)
     assert "--include-module=pynput.keyboard._xorg" in command
@@ -66,6 +67,7 @@ def test_macos_command_uses_darwin_backends_without_windows_options(tmp_path):
         output_dir=tmp_path, build_dir=tmp_path / "build",
     )
     assert "--mode=app" in command
+    assert "--output-folder-name=AstraKeys-full.app" in command
     assert "--include-module=pynput.keyboard._darwin" in command
     assert "--include-module=pynput.mouse._darwin" in command
     assert "--linux-create-installer" not in command
@@ -103,3 +105,9 @@ def test_unix_commands_exclude_foreign_windows_dlls(tmp_path):
             output_dir=tmp_path, build_dir=tmp_path / "build",
         )
         assert "--noinclude-dlls=*.dll" in command
+
+
+def test_linux_executable_is_resolved_inside_distribution_folder():
+    executable, app_bundle = build_unix._find_executable("full", "linux-x86_64")
+    assert executable == build_unix.DIST_DIR / "AstraKeys-full.dist" / "AstraKeys-full.bin"
+    assert app_bundle is None
