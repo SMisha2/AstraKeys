@@ -65,6 +65,8 @@ def test_linux_falls_back_to_xdotool_when_wmctrl_cannot_activate():
             return subprocess.CompletedProcess(
                 arguments, 0, stdout="123\n456\n", stderr=""
             )
+        if arguments[1:2] == ["-a"]:
+            return subprocess.CompletedProcess(arguments, 1, stdout="", stderr="no match")
         return subprocess.CompletedProcess(arguments, 0, stdout="", stderr="")
 
     assert activate_roblox_application(
