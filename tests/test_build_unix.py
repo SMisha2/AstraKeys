@@ -72,3 +72,17 @@ def test_full_build_keeps_qt_webengine(tmp_path):
         item.startswith("--nofollow-import-to=PyQt6.QtWebEngine")
         for item in command
     )
+
+
+
+def test_macos_bundle_discovery_uses_nuitka_product_name(tmp_path):
+    app_bundle = tmp_path / "AstraKeys.app"
+    app_bundle.mkdir()
+
+    assert build_unix.find_mac_app_bundle(tmp_path, "full") == app_bundle
+    assert build_unix.find_mac_app_bundle(tmp_path, "lite") == app_bundle
+
+
+def test_build_metadata_mode_matches_platform():
+    assert build_unix.build_mode("linux") == "standalone"
+    assert build_unix.build_mode("macos") == "app"
