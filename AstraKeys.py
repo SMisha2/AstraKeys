@@ -198,7 +198,12 @@ IS_PACKAGED_EXECUTABLE = _is_packaged_executable()
 def _get_application_path():
     """Resolve the actual executable path for PyInstaller and Nuitka builds."""
     if IS_PACKAGED_EXECUTABLE:
-        for candidate in (sys.argv[0] if sys.argv else "", sys.executable):
+        candidates = (
+            os.environ.get("APPIMAGE", ""),
+            sys.argv[0] if sys.argv else "",
+            sys.executable,
+        )
+        for candidate in candidates:
             if candidate:
                 absolute = os.path.abspath(candidate)
                 if os.path.isfile(absolute):
@@ -9568,7 +9573,9 @@ def _run_packaged_self_test(report_path=None):
         "pyqt6": QtWidgets is not None,
         "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
         "executable_name_matches_flavor": (
-            os.path.basename(APP_EXECUTABLE_PATH).casefold().removesuffix(".bin")
+            os.path.basename(APP_EXECUTABLE_PATH).casefold()
+            .removesuffix(".bin")
+            .removesuffix(".appimage")
             == (
                 f"AstraKeys-{BUILD_FLAVOR}.exe" if os.name == "nt"
                 else f"AstraKeys-{BUILD_FLAVOR}"
