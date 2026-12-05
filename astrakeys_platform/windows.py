@@ -7,9 +7,14 @@ capabilities instead of leaking Win32 imports into the GUI or playback logic.
 
 from __future__ import annotations
 
+import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, ClassVar
+
+
+logger = logging.getLogger("AstraKeys.windows")
 
 
 @dataclass(frozen=True)
@@ -75,16 +80,17 @@ class WindowsWindowBackend:
                     class_name = self._win32gui.GetClassName(handle)
                     if class_name in {"Shell_TrayWnd", "Progman", "WorkerW"}:
                         return True
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001 - class names are not required
+                    logger.debug("Could not inspect native window class: %s", exc)
                 windows.append((title, int(handle)))
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - windows may disappear during enumeration
+                logger.debug("Skipped native window %s: %s", handle, exc)
             return True
 
         try:
             self._win32gui.EnumWindows(collect, None)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - EnumWindows reports driver/system failures
+            logger.warning("Could not enumerate native windows: %s", exc)
             return []
         return sorted(windows, key=lambda item: (item[0].casefold(), item[1]))
 
@@ -102,7 +108,8 @@ class WindowsWindowBackend:
             self._win32gui.ShowWindow(handle, self._win32con.SW_RESTORE)
             self._win32gui.SetForegroundWindow(handle)
             return True
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - native window may disappear
+            logger.debug("Could not activate native window %s: %s", handle, exc)
             return False
 
     def is_window(self, handle: int | None) -> bool:
@@ -110,7 +117,8 @@ class WindowsWindowBackend:
             return False
         try:
             return bool(self._win32gui.IsWindow(handle))
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - native handle may become invalid
+            logger.debug("Could not validate native window %s: %s", handle, exc)
             return False
 
     def resolve_window(
@@ -128,8 +136,8 @@ class WindowsWindowBackend:
                     and self._win32gui.GetWindowText(preferred_handle).strip() == title
                 ):
                     return preferred_handle
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - preferred window can close during lookup
+                logger.debug("Could not reuse native window %s: %s", preferred_handle, exc)
 
         for window_title, handle in self.list_visible_windows():
             if window_title == title:
@@ -150,7 +158,8 @@ class WindowsWindowBackend:
                 minimized=minimized,
                 bounds=(int(left), int(top), int(right), int(bottom)),
             )
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - native window may disappear during query
+            logger.debug("Could not read native window %s: %s", handle, exc)
             return None
 
     def set_caption_colors(
@@ -191,14 +200,15 @@ class WindowsWindowBackend:
                     ctypes.sizeof(value),
                 )
             return True
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - DWM may be unavailable or reject this window
+            logger.debug("Could not set native caption colors: %s", exc)
             return False
 
 
 class WindowsKeyStateBackend:
     """Poll physical key state through GetAsyncKeyState on Windows."""
 
-    _KNOWN_VK = {
+    _KNOWN_VK: ClassVar[dict[str, int]] = {
         "-": 0xBD,
         "=": 0xBB,
         "[": 0xDB,
@@ -252,7 +262,8 @@ class WindowsKeyStateBackend:
                 return None
             virtual_key = value & 0xFF
             return virtual_key or None
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - key may not map in the active layout
+            logger.debug("Could not resolve virtual key for %r: %s", key, exc)
             return None
 
     def any_pressed(self, keys: Iterable[str]) -> bool:
@@ -272,6 +283,7 @@ class WindowsKeyStateBackend:
             try:
                 if int(self._user32.GetAsyncKeyState(virtual_key)) & 0x8000:
                     return True
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - polling can fail for a single key
+                logger.debug("Could not poll virtual key %s: %s", virtual_key, exc)
                 continue
         return False

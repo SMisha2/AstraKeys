@@ -3,15 +3,15 @@
 from .audio import AUDIO_AVAILABLE, AudioNotePlayer
 from .keyboard import KeyboardBackend, PynputKeyboardBackend
 from .midi import MidiOutputService
-from .windows import WindowsKeyStateBackend, WindowsWindowBackend, WindowState
+from .windows import WindowsKeyStateBackend, WindowState, WindowsWindowBackend
 
 __all__ = [
     "AUDIO_AVAILABLE",
     "AudioNotePlayer",
     "KeyboardBackend",
-    "PynputKeyboardBackend",
     "MidiOutputService",
+    "PynputKeyboardBackend",
+    "WindowState",
     "WindowsKeyStateBackend",
     "WindowsWindowBackend",
-    "WindowState",
 ]

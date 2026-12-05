@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
 
 _DEFAULT = object()
+logger = logging.getLogger("AstraKeys.midi")
 
 
 class MidiOutputService:
@@ -46,7 +48,8 @@ class MidiOutputService:
             return []
         try:
             return list(self._mido.get_output_names())
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - backend errors differ by MIDI driver
+            logger.debug("Could not enumerate MIDI output devices: %s", exc)
             return []
 
     def open_port(self, port_name: str) -> tuple[bool, str | None]:
@@ -62,7 +65,8 @@ class MidiOutputService:
                 self._port = self._mido.open_output(normalized_name)
                 self._port_name = normalized_name
             return True, None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - backend errors differ by MIDI driver
+            logger.warning("Could not open MIDI output %r: %s", normalized_name, exc)
             with self._lock:
                 self._port = None
                 self._port_name = ""
@@ -76,8 +80,8 @@ class MidiOutputService:
             self._port.send(
                 self._mido.Message("note_off", note=int(note), velocity=0)
             )
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - device can disappear during release
+            logger.debug("Could not release MIDI note %s: %s", note, exc)
 
     def _close_locked(self) -> None:
         if self._port is not None:
@@ -85,8 +89,8 @@ class MidiOutputService:
                 self._send_note_off_locked(note)
             try:
                 self._port.close()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - device can disappear during close
+                logger.debug("Could not close MIDI output port: %s", exc)
         self._port = None
         self._port_name = ""
         self._note_counts.clear()
