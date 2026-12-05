@@ -172,13 +172,18 @@ def _smoke_test(executable: Path, flavor: str, build_dir: Path) -> dict:
     report_file = build_dir / "packaged-self-test.json"
     report_file.unlink(missing_ok=True)
     print(f"Running the packaged {flavor} executable self-test...")
+    command = [
+        str(executable),
+        "--self-test",
+        "--self-test-report",
+        str(report_file),
+    ]
+    # pynput selects its X11 backend while importing. CI runners are headless,
+    # so provide a temporary X server for the packaged-runtime smoke test.
+    if sys.platform.startswith("linux") and shutil.which("xvfb-run"):
+        command = [shutil.which("xvfb-run"), "-a", *command]
     result = subprocess.run(
-        [
-            str(executable),
-            "--self-test",
-            "--self-test-report",
-            str(report_file),
-        ],
+        command,
         cwd=ROOT,
         timeout=300,
         check=False,
