@@ -180,6 +180,21 @@ def packaged_self_test_command(
     return command
 
 
+def _verify_linux_full_webengine_dependency(
+    executable: Path, flavor: str, target: str
+) -> None:
+    """Ensure Qt WebEngine's minizip runtime dependency ships inside Linux Full."""
+    if flavor != "full" or not target.startswith("linux-"):
+        return
+    bundled_libraries = list(executable.parent.rglob("libminizip.so.1*"))
+    if not bundled_libraries:
+        raise SystemExit(
+            "Linux Full bundle is missing libminizip.so.1, required by Qt WebEngine. "
+            "Install the matching Ubuntu libminizip runtime package before compiling "
+            "so Nuitka can include it in the standalone bundle."
+        )
+
+
 def _smoke_test(executable: Path, flavor: str, build_dir: Path) -> dict:
     if not executable.is_file():
         raise SystemExit(f"Packaged executable not found: {executable}")
@@ -266,6 +281,7 @@ def _build_variant(flavor: str, version: str, nuitka_version: str, target: str) 
     subprocess.run(command, cwd=ROOT, check=True)
 
     executable, app_bundle = _find_executable(flavor, target)
+    _verify_linux_full_webengine_dependency(executable, flavor, target)
     self_test = _smoke_test(executable, flavor, build_dir)
 
     if target.startswith("linux-"):
@@ -294,7 +310,7 @@ def _build_variant(flavor: str, version: str, nuitka_version: str, target: str) 
         "python_build_runtime": platform.python_version(),
         "compiler": "Nuitka",
         "nuitka_version": nuitka_version,
-        "build_mode": "app",
+        "build_mode": "standalone" if target.startswith("linux-") else "app",
         "file": package_file.name,
         "size_bytes": package_file.stat().st_size,
         "sha256": digest,
