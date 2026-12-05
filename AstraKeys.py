@@ -121,6 +121,7 @@ from astrakeys_core.shared_catalog import (
 )
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.paths import user_data_dir
+from astrakeys_core.recording_session import RecordingSession
 from astrakeys_platform.keyboard import KeyboardBackend, PynputKeyboardBackend
 from astrakeys_platform.midi import MidiOutputService
 from astrakeys_platform.windows import WindowsKeyStateBackend, WindowsWindowBackend
@@ -2473,11 +2474,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.max_note_delay = 10
         self.pending_timers = []
         self._timers_lock = threading.Lock()
-        self.is_recording = False
-        self._recording_lock = threading.RLock()
-        self.recording_events = []
-        self.recording_start_time = None
-        self.recording_song_name = ""
+        self.recording_session = RecordingSession()
         self.is_playback = False
         self.playback_events = []
         self.playback_start_index = 0
@@ -3466,50 +3463,39 @@ class RobloxPianoBot(QtCore.QObject):
         if self.load_recording(json_path):
             self.start_playback()
 
+    @property
+    def is_recording(self):
+        return self.recording_session.is_recording
+
+    @property
+    def recording_events(self):
+        return self.recording_session.events
+
+    @property
+    def recording_start_time(self):
+        return self.recording_session.start_time
+
+    @property
+    def recording_song_name(self):
+        return self.recording_session.song_name
+
     def start_recording(self):
-        with self._recording_lock:
-            if self.is_recording:
-                return
-            self.is_recording = True
-            self.recording_events = []
-            self.recording_start_time = time.perf_counter()
-            self.recording_song_name = self.song_name
+        if not self.recording_session.start(self.song_name):
+            return
         self._gui_update()
 
     def _append_recording_event(self, key, action, ctrl=False):
-        if not isinstance(key, str) or not key or action not in {"press", "release"}:
-            return False
-        with self._recording_lock:
-            if not self.is_recording or self.recording_start_time is None:
-                return False
-            elapsed = max(0.0, time.perf_counter() - self.recording_start_time)
-            self.recording_events.append({
-                "time": round(elapsed, 3),
-                "key": key,
-                "action": action,
-                "ctrl": bool(ctrl),
-            })
-            return True
+        return self.recording_session.append(key, action, ctrl=ctrl)
 
     def stop_recording(self, custom_name=None):
-        with self._recording_lock:
-            if not self.is_recording:
-                return
-            end_time = (
-                max(0.0, time.perf_counter() - self.recording_start_time)
-                if self.recording_start_time is not None
-                else 0.0
-            )
-            captured = list(self.recording_events)
-            recording_name = self.recording_song_name
-            self.is_recording = False
-            self.recording_events = []
-            self.recording_start_time = None
+        capture = self.recording_session.stop()
+        if capture is None:
+            return
 
-        events = finalize_recording_events(captured, end_time)
+        events = finalize_recording_events(capture.events, capture.end_time)
         if events:
             saved_name = self._save_recording(
-                custom_name or recording_name, events
+                custom_name or capture.song_name, events
             )
             if saved_name is None:
                 logger.error("Recording was captured but could not be saved.")
