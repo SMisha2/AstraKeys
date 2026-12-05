@@ -11,7 +11,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-
 logger = logging.getLogger("AstraKeys.windows")
 
 

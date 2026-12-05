@@ -38,7 +38,7 @@ class RecordingIndexStore:
             with self.path.open("r", encoding="utf-8") as source:
                 loaded = json.load(source)
             if not isinstance(loaded, list):
-                raise ValueError("Recording index must be a list.")
+                raise TypeError("Recording index must be a list.")
 
             normalized: list[dict[str, Any]] = []
             seen_files: set[str] = set()

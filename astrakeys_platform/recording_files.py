@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -100,6 +101,8 @@ class RecordingFileStore:
         old_midi_bytes: bytes | None = None
         entry: dict[str, Any] | None = None
         old_entry: dict[str, Any] | None = None
+        midi_touched = False
+        json_touched = False
 
         try:
             safe_json = _safe_archive_filename(str(json_filename), ".json")
@@ -122,7 +125,6 @@ class RecordingFileStore:
                 return False
 
             with json_path.open("r", encoding="utf-8") as source:
-                import json
                 old_data = json.load(source)
             if not isinstance(old_data, dict):
                 return False
@@ -158,7 +160,9 @@ class RecordingFileStore:
             atomic_write_json(json_temp, updated_data)
             if midi_temp is not None and midi_path is not None:
                 os.replace(midi_temp, midi_path)
+                midi_touched = True
             os.replace(json_temp, json_path)
+            json_touched = True
 
             if midi_path is not None:
                 entry["midi_file"] = midi_path.name if can_update_midi else None
@@ -183,13 +187,13 @@ class RecordingFileStore:
                         entry.pop(field, None)
                 entry.update(old_entry)
 
-            if json_path is not None and old_data is not None:
+            if json_touched and json_path is not None and old_data is not None:
                 try:
                     atomic_write_json(json_path, old_data)
                 except Exception:  # noqa: BLE001 - report rollback failure and continue
                     logger.exception("Could not roll back recording JSON.")
 
-            if midi_path is not None:
+            if midi_touched and midi_path is not None:
                 try:
                     if old_midi_bytes is None:
                         midi_path.unlink(missing_ok=True)

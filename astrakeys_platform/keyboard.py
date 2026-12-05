@@ -8,7 +8,6 @@ this adapter without changing note scheduling or recording logic.
 from collections.abc import Callable
 from typing import Any, Protocol
 
-
 _DEFAULT_KEYBOARD_MODULE = object()
 
 

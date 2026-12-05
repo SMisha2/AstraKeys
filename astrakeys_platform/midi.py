@@ -4,9 +4,7 @@ import logging
 import threading
 from typing import Any
 
-
 _DEFAULT = object()
-logger = logging.getLogger("AstraKeys.midi")
 logger = logging.getLogger("AstraKeys.midi")
 
 
