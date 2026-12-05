@@ -1,8 +1,5 @@
 """MIDI output device service for AstraKeys desktop editions."""
 
-from __future__ import annotations
-
-import logging
 import logging
 import threading
 from typing import Any

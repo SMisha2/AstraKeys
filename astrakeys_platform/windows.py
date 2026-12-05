@@ -5,8 +5,6 @@ Windows-only libraries are loaded lazily and the backend reports unavailable
 capabilities instead of leaking Win32 imports into the GUI or playback logic.
 """
 
-from __future__ import annotations
-
 import logging
 import os
 from collections.abc import Iterable

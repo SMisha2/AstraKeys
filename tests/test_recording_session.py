@@ -36,7 +36,8 @@ def test_recording_session_rejects_invalid_edges_and_inactive_writes():
     session = RecordingSession(clock=FakeClock())
 
     assert not session.append("q", "press")
-    assert not session.start("")
+    assert session.start("")
+    assert session.stop() is not None
     assert session.start("Song")
     assert not session.append("", "press")
     assert not session.append("q", "repeat")

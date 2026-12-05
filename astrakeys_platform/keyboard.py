@@ -5,8 +5,6 @@ throughout the playback engine. Platform-specific implementations can replace
 this adapter without changing note scheduling or recording logic.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from typing import Any, Protocol
 
