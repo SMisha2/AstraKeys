@@ -88,12 +88,20 @@ def _build_command(
     if system == "Linux":
         command.extend(
             [
+                "--include-module=pynput.keyboard._xorg",
+                "--include-module=pynput.mouse._xorg",
                 "--linux-create-installer",
                 f"--linux-installer-output={_installer_path(flavor, system)}",
             ]
         )
     else:
-        command.append("--macos-create-installer")
+        command.extend(
+            [
+                "--include-module=pynput.keyboard._darwin",
+                "--include-module=pynput.mouse._darwin",
+                "--macos-create-installer",
+            ]
+        )
 
     if flavor == "lite":
         command.extend(
