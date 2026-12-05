@@ -213,7 +213,8 @@ APP_DATA_DIR = os.fspath(user_data_directory("AstraKeys"))
 try:
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 except OSError:
-    APP_DATA_DIR = os.path.join(APP_DIR, "data")
+    # Packaged app directories can be read-only on Linux and macOS.
+    APP_DATA_DIR = os.path.join(os.path.expanduser("~"), ".AstraKeys", "data")
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 
