@@ -145,9 +145,12 @@ class RecordingFileStore:
             if midi_path is not None and midi_path.is_file():
                 old_midi_bytes = midi_path.read_bytes()
 
-            if midi_temp is not None and midi_path is not None:
-                if not midi_exporter(normalized, str(midi_temp)):
-                    return False
+            if (
+                midi_temp is not None
+                and midi_path is not None
+                and not midi_exporter(normalized, str(midi_temp))
+            ):
+                return False
 
             updated_data = dict(old_data)
             updated_data["events"] = normalized
@@ -177,10 +180,8 @@ class RecordingFileStore:
 
             raise OSError("Could not save the recordings index.")
 
-        except Exception as exc:  # noqa: BLE001 - file transaction must attempt rollback
-            logger.exception(
-                "Could not update recording %s: %s", json_filename, exc
-            )
+        except Exception:  # file transaction must attempt rollback
+            logger.exception("Could not update recording %s", json_filename)
             if entry is not None and old_entry is not None:
                 for field in list(entry):
                     if field not in old_entry:
@@ -190,7 +191,7 @@ class RecordingFileStore:
             if json_touched and json_path is not None and old_data is not None:
                 try:
                     atomic_write_json(json_path, old_data)
-                except Exception:  # noqa: BLE001 - report rollback failure and continue
+                except Exception
                     logger.exception("Could not roll back recording JSON.")
 
             if midi_touched and midi_path is not None:
@@ -204,7 +205,7 @@ class RecordingFileStore:
                             target.flush()
                             os.fsync(target.fileno())
                         os.replace(restore_temp, midi_path)
-                except Exception:  # noqa: BLE001 - report rollback failure and continue
+                except Exception
                     logger.exception("Could not roll back recording MIDI.")
             return False
 
