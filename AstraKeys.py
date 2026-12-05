@@ -2625,7 +2625,12 @@ class RobloxPianoBot(QtCore.QObject):
 
     def __init__(self, playlist_with_names):
         super().__init__()
-        self.keyboard = Controller() if Controller else None
+        self.keyboard = None
+        if Controller:
+            try:
+                self.keyboard = Controller()
+            except Exception as exc:
+                logger.warning("Global keyboard controller unavailable: %s", exc)
         self.lock = threading.Lock()
         self.playlist = []
         for name, song in playlist_with_names:
