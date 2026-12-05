@@ -68,6 +68,9 @@ def _build_command(
         "nuitka",
         compilation_mode,
         "--enable-plugin=pyqt6",
+        # sounddevice wheels may ship Windows-only PortAudio DLLs alongside
+        # the native .so/.dylib. They must never enter a Linux/macOS bundle.
+        "--noinclude-dlls=*.dll",
         f"--output-dir={DIST_DIR}",
         f"--output-filename={app_name}",
         f"--report={build_dir / 'compilation-report.xml'}",
@@ -206,7 +209,7 @@ def _build_variant(flavor: str, system: str, version: str, nuitka_version: str) 
         "python_build_runtime": platform.python_version(),
         "compiler": "Nuitka",
         "nuitka_version": nuitka_version,
-        "build_mode": "standalone",
+        "build_mode": "app" if system == "Darwin" else "standalone",
         "size_bytes": size_bytes,
         "sha256": digest,
         "self_test": self_test,
