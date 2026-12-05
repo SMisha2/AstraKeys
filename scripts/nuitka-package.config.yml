@@ -1,0 +1,13 @@
+---
+- module-name: 'PyQt6.QtWebEngineCore'
+  dlls:
+    - by_code:
+        setup_code: 'import glob'
+        filename_code: |
+          glob.glob("/usr/lib/*-linux-gnu/libminizip.so.1") + glob.glob(
+              "/lib/*-linux-gnu/libminizip.so.1"
+          ) + glob.glob("/usr/lib/libminizip.so.1") + glob.glob(
+              "/lib/libminizip.so.1"
+          )
+      dest_path: 'PyQt6/Qt6/lib'
+      when: 'linux'
