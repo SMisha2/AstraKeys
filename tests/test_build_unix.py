@@ -174,6 +174,32 @@ def test_minizip_runtime_is_optional_for_lite_and_macos(tmp_path):
     )
 
 
+def test_appimage_self_test_uses_extract_and_run_before_self_test(tmp_path):
+    package = tmp_path / "AstraKeys-full-linux-x86_64.AppImage"
+    report = tmp_path / "appimage-self-test.json"
+    command = build_unix.packaged_self_test_command(
+        package,
+        report,
+        system="linux",
+        xvfb_runner="/usr/bin/xvfb-run",
+        appimage=True,
+    )
+    assert command[:2] == ["/usr/bin/xvfb-run", "-a"]
+    assert str(package) in command
+    assert "--appimage-extract-and-run" in command
+    assert "--self-test" in command
+    assert str(report) in command
+
+
+def test_standard_executable_self_test_does_not_use_appimage_runtime(tmp_path):
+    executable = tmp_path / "AstraKeys-full.bin"
+    report = tmp_path / "self-test.json"
+    command = build_unix.packaged_self_test_command(
+        executable, report, system="linux", xvfb_runner="/usr/bin/xvfb-run"
+    )
+    assert "--appimage-extract-and-run" not in command
+
+
 def test_packaged_self_test_uses_xvfb_only_on_linux(tmp_path):
     executable = tmp_path / "AstraKeys-full.bin"
     report = tmp_path / "self-test.json"

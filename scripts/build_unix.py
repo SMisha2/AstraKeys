@@ -168,14 +168,19 @@ def packaged_self_test_command(
     *,
     system: str | None = None,
     xvfb_runner: str | None = None,
+    appimage: bool = False,
 ) -> list[str]:
     """Build the packaged self-test command, using Xvfb on headless Linux CI."""
-    command = [
-        str(executable),
-        "--self-test",
-        "--self-test-report",
-        str(report_file),
-    ]
+    command = [str(executable)]
+    if appimage:
+        command.append("--appimage-extract-and-run")
+    command.extend(
+        [
+            "--self-test",
+            "--self-test-report",
+            str(report_file),
+        ]
+    )
     system_name = (system or sys.platform).casefold()
     runner = xvfb_runner or shutil.which("xvfb-run")
     if system_name.startswith("linux") and runner:
@@ -202,7 +207,13 @@ def _verify_linux_full_webengine_dependency(
         )
 
 
-def _smoke_test(executable: Path, flavor: str, build_dir: Path) -> dict:
+def _smoke_test(
+    executable: Path,
+    flavor: str,
+    build_dir: Path,
+    *,
+    appimage: bool = False,
+) -> dict:
     if not executable.is_file():
         raise SystemExit(f"Packaged executable not found: {executable}")
     if not os.access(executable, os.X_OK):
@@ -212,10 +223,14 @@ def _smoke_test(executable: Path, flavor: str, build_dir: Path) -> dict:
             f"The {flavor} binary is suspiciously small ({executable.stat().st_size} bytes)."
         )
 
-    report_file = build_dir / "packaged-self-test.json"
+    report_name = (
+        "appimage-self-test.json" if appimage else "packaged-self-test.json"
+    )
+    report_file = build_dir / report_name
     report_file.unlink(missing_ok=True)
-    print(f"Running the packaged {flavor} executable self-test...")
-    command = packaged_self_test_command(executable, report_file)
+    package_label = "AppImage" if appimage else "executable"
+    print(f"Running the packaged {flavor} {package_label} self-test...")
+    command = packaged_self_test_command(executable, report_file, appimage=appimage)
     result = subprocess.run(
         command,
         cwd=ROOT,
@@ -261,6 +276,7 @@ def _create_macos_dmg(app_bundle: Path, output_file: Path, flavor: str) -> None:
     )
     if not output_file.is_file() or output_file.stat().st_size < 1024 * 1024:
         raise SystemExit(f"macOS disk image was not created correctly: {output_file}")
+    subprocess.run(["hdiutil", "verify", str(output_file)], cwd=ROOT, check=True)
 
 
 def _sha256_file(path: Path) -> str:
@@ -291,6 +307,7 @@ def _build_variant(flavor: str, version: str, nuitka_version: str, target: str) 
     _verify_linux_full_webengine_dependency(executable, flavor, target)
     self_test = _smoke_test(executable, flavor, build_dir)
 
+    package_self_test = None
     if target.startswith("linux-"):
         package_file = DIST_DIR / f"AstraKeys-{flavor}-{target}.AppImage"
     else:
@@ -299,6 +316,11 @@ def _build_variant(flavor: str, version: str, nuitka_version: str, target: str) 
 
     if not package_file.is_file() or package_file.stat().st_size < 1024 * 1024:
         raise SystemExit(f"Release package was not created correctly: {package_file}")
+
+    if target.startswith("linux-"):
+        package_self_test = _smoke_test(
+            package_file, flavor, build_dir, appimage=True
+        )
 
     digest = _sha256_file(package_file)
     checksum_file = DIST_DIR / f"{package_file.name}.sha256"
@@ -321,7 +343,13 @@ def _build_variant(flavor: str, version: str, nuitka_version: str, target: str) 
         "file": package_file.name,
         "size_bytes": package_file.stat().st_size,
         "sha256": digest,
-        "self_test": self_test,
+        "self_test": {
+            "standalone_executable": self_test,
+            "release_package": package_self_test or {
+                "verified": True,
+                "verification": "hdiutil verify",
+            },
+        },
     }
     manifest_file = DIST_DIR / f"AstraKeys-{flavor}-{target}-build.json"
     manifest_file.write_text(
