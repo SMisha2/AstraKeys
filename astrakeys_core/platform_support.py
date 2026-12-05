@@ -90,8 +90,9 @@ def keyboard_input_guidance(
                 "On Wayland, keyboard input is limited to applications exposed "
                 "through XWayland; use an X11 session for full compatibility."
             )
-        return (
-            "Linux global keyboard input requires a running X11 display and a "
-            "valid DISPLAY environment variable."
-        )
+        if not display:
+            return (
+                "Linux global keyboard input requires a running X11 display and a "
+                "valid DISPLAY environment variable."
+            )
     return None
