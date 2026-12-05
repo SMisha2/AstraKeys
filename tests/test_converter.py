@@ -17,6 +17,7 @@ from astrakeys_core.converter import (
     render_tokens,
     trim_chord,
 )
+from astrakeys_converter import _settings_path
 from astrakeys_core.notes import (
     is_timed_note_text,
     parse_timed_note_text,
@@ -584,3 +585,13 @@ def test_timed_note_parser_decodes_grid_indices_and_legacy_milliseconds():
     assert grid_events[1]["time"] == pytest.approx(0.25)
     assert ms_events[0]["time"] == pytest.approx(0.125)
     assert ms_events[1]["time"] == pytest.approx(0.25)
+
+
+def test_converter_settings_use_shared_platform_data_directory(tmp_path, monkeypatch):
+    target_dir = tmp_path / "Application Support" / "AstraKeys"
+    monkeypatch.setattr(
+        "astrakeys_converter.user_data_directory",
+        lambda app_name: target_dir if app_name == "AstraKeys" else tmp_path / app_name,
+    )
+
+    assert _settings_path() == target_dir / "converter_settings.json"
