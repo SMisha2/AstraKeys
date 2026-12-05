@@ -9527,13 +9527,33 @@ def _run_packaged_self_test(report_path=None):
         ),
         "midi_converter": callable(convert_notes),
     }
+    required_checks = (
+        "frozen_runtime",
+        "bundle_directory",
+        "pyqt6",
+        "build_flavor_valid",
+        "executable_name_matches_flavor",
+        "webengine_matches_edition",
+        "midi_export",
+        "midi_output",
+        "keyboard_input",
+        "platform_native_adapter",
+        "modular_core",
+        "midi_converter",
+    )
     report = {
         "application": "AstraKeys",
         "version": CURRENT_VERSION,
         "flavor": BUILD_FLAVOR,
         "platform": sys.platform,
-        "ok": all(checks.values()),
+        "ok": all(checks.get(name, False) for name in required_checks),
         "checks": checks,
+        "optional_features": {
+            "audio_stack": HAS_AUDIO,
+            "native_window_tracking": (
+                win32gui is not None and win32con is not None
+            ),
+        },
     }
 
     if report_path:
