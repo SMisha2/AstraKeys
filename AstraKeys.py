@@ -9579,9 +9579,14 @@ def _run_packaged_self_test(report_path=None):
             logger.exception("Could not write packaged self-test report: %s", exc)
             return 1
 
+    required_check_names = set(required_checks)
     for check_name, passed in checks.items():
-        if not passed:
+        if passed:
+            continue
+        if check_name in required_check_names:
             logger.error("Packaged self-test failed: %s", check_name)
+        else:
+            logger.info("Optional packaged feature unavailable: %s", check_name)
     if report["ok"]:
         logger.info("Packaged self-test passed for AstraKeys v%s", CURRENT_VERSION)
         return 0
