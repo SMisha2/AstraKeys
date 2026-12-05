@@ -220,7 +220,17 @@ APP_DATA_DIR = str(application_data_dir("AstraKeys"))
 try:
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 except OSError:
-    APP_DATA_DIR = os.path.join(APP_DIR, "data")
+    # Bundled .app and AppImage locations may be read-only. Fall back to a
+    # writable user directory instead of trying to write beside the binary.
+    if os.name == "nt":
+        fallback_root = os.environ.get("APPDATA") or os.path.join(
+            os.path.expanduser("~"), "AppData", "Roaming"
+        )
+    else:
+        fallback_root = os.path.join(
+            os.path.expanduser("~"), ".local", "share"
+        )
+    APP_DATA_DIR = os.path.join(fallback_root, "AstraKeys")
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 
@@ -9696,7 +9706,14 @@ if __name__ == "__main__":
 
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setFont(QtGui.QFont("Segoe UI", 9))
+    if os.name == "nt":
+        app.setFont(QtGui.QFont("Segoe UI", 9))
+    else:
+        app.setFont(
+            QtGui.QFontDatabase.systemFont(
+                QtGui.QFontDatabase.SystemFont.GeneralFont
+            )
+        )
     apply_theme(app)
 
     gui = BotGUI(bot)
