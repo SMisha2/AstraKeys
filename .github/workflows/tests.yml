@@ -1,9 +1,11 @@
 name: Tests
 
 on:
+  # Pull requests run the full cross-platform matrix. Direct pushes are
+  # checked on main only, avoiding duplicate jobs for every PR-branch commit.
   push:
     branches:
-      - "**"
+      - main
   pull_request:
 
 jobs:
