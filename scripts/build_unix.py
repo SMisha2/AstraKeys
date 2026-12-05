@@ -343,12 +343,10 @@ def _build_variant(flavor: str, version: str, nuitka_version: str, target: str) 
         "file": package_file.name,
         "size_bytes": package_file.stat().st_size,
         "sha256": digest,
-        "self_test": {
-            "standalone_executable": self_test,
-            "release_package": package_self_test or {
-                "verified": True,
-                "verification": "hdiutil verify",
-            },
+        "self_test": self_test,
+        "release_package_verification": package_self_test or {
+            "verified": True,
+            "verification": "hdiutil verify",
         },
     }
     manifest_file = DIST_DIR / f"AstraKeys-{flavor}-{target}-build.json"
