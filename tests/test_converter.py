@@ -3,7 +3,6 @@ from pathlib import Path
 import mido
 import pytest
 
-from astrakeys_converter import _settings_path
 
 from astrakeys_core.converter import (
     TOK_FULL,
@@ -589,6 +588,8 @@ def test_timed_note_parser_decodes_grid_indices_and_legacy_milliseconds():
 
 
 def test_converter_settings_use_shared_platform_data_directory(tmp_path, monkeypatch):
+    from astrakeys_converter import _settings_path
+
     target_dir = tmp_path / "Application Support" / "AstraKeys"
     monkeypatch.setattr(
         "astrakeys_converter.user_data_directory",
