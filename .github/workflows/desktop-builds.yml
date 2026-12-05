@@ -60,6 +60,9 @@ jobs:
             libasound2-dev \
             libportaudio2 \
             portaudio19-dev \
+            libegl1 \
+            libgl1 \
+            libxcb-cursor0 \
             libxkbcommon-x11-0
 
       - name: Install macOS native dependencies
