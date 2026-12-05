@@ -3,7 +3,6 @@ from pathlib import Path
 import mido
 import pytest
 
-
 from astrakeys_core.converter import (
     TOK_FULL,
     TOK_MAIN,
