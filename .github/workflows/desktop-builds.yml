@@ -6,6 +6,7 @@ on:
       - "AstraKeys.py"
       - "astrakeys_core/**"
       - "scripts/build_unix.py"
+      - "scripts/nuitka-package.config.yml"
       - "tests/**"
       - "requirements*.txt"
       - ".github/workflows/desktop-builds.yml"
