@@ -31,6 +31,7 @@ from datetime import datetime
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
 
+_WEBENGINE_IMPORT_ERROR = None
 try:
     from PyQt6.QtWebEngineCore import (
         QWebEnginePage,
@@ -40,9 +41,10 @@ try:
     )
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     HAS_WEBENGINE = True
-except ImportError:
+except ImportError as exc:
     QWebEnginePage = QWebEngineProfile = QWebEngineScript = QWebEngineSettings = QWebEngineView = None
     HAS_WEBENGINE = False
+    _WEBENGINE_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
 
 from astrakeys_core.notes import (
     MIXED_TOKEN_RE,
@@ -9553,6 +9555,9 @@ def _run_packaged_self_test(report_path=None):
         "platform": sys.platform,
         "ok": all(checks.get(name, False) for name in required_checks),
         "checks": checks,
+        "diagnostics": {
+            "webengine_import_error": _WEBENGINE_IMPORT_ERROR,
+        },
         "optional_features": {
             "audio_stack": HAS_AUDIO,
             "native_window_tracking": (
