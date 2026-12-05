@@ -9496,6 +9496,67 @@ class BotGUI(QtWidgets.QWidget):
 
 
 
+def _platform_input_warning_message(bot):
+    """Explain desktop input permissions and compositor limitations to the user."""
+    if Controller is None or Key is None or Listener is None or bot.keyboard is None:
+        detail = bot.keyboard_error or PYNPUT_IMPORT_ERROR
+        if tr_obj.lang == "ru":
+            message = (
+                "Не удалось подключить управление клавиатурой. Проверьте разрешения "
+                "системы и доступность графической сессии."
+            )
+        else:
+            message = (
+                "AstraKeys could not initialize keyboard control. Check system "
+                "permissions and that a supported graphical session is available."
+            )
+        if detail:
+            message += f"\n\n{detail}"
+        return message
+
+    trusted = getattr(Listener, "IS_TRUSTED", None)
+    notice = keyboard_input_notice(
+        system=platform.system(),
+        env=os.environ,
+        is_macos_trusted=trusted,
+    )
+    if notice == "macos_permissions":
+        if tr_obj.lang == "ru":
+            return (
+                "macOS не разрешила AstraKeys отслеживать нажатия клавиш. "
+                "Откройте System Settings → Privacy & Security → Accessibility, "
+                "разрешите AstraKeys и перезапустите приложение."
+            )
+        return (
+            "macOS has not granted AstraKeys permission to monitor keyboard input. "
+            "Open System Settings → Privacy & Security → Accessibility, allow "
+            "AstraKeys, then restart the app."
+        )
+    if notice == "wayland_limited":
+        if tr_obj.lang == "ru":
+            return (
+                "В Wayland глобальный ввод через pynput ограничен: приложение может "
+                "не видеть клавиши в окнах, работающих напрямую через Wayland. "
+                "Для надёжного управления используйте сеанс X11."
+            )
+        return (
+            "Global keyboard input through pynput is limited under Wayland. "
+            "AstraKeys may not receive events from native Wayland windows. "
+            "Use an X11 session for reliable input."
+        )
+    if notice == "x_server_missing":
+        if tr_obj.lang == "ru":
+            return (
+                "Не найден X-сервер. Для глобального ввода клавиатуры запустите "
+                "AstraKeys внутри графической сессии X11 или XWayland."
+            )
+        return (
+            "No X server was found. Run AstraKeys inside an X11 or XWayland "
+            "graphical session to enable global keyboard input."
+        )
+    return None
+
+
 def _run_packaged_self_test(report_path=None):
     """Check that the frozen application contains the runtime modules it needs."""
     checks = {
@@ -9506,9 +9567,12 @@ def _run_packaged_self_test(report_path=None):
         ),
         "pyqt6": QtWidgets is not None,
         "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
-        "exe_filename_matches_flavor": (
-            os.path.basename(APP_EXECUTABLE_PATH).casefold()
-            == f"AstraKeys-{BUILD_FLAVOR}.exe".casefold()
+        "executable_name_matches_flavor": (
+            os.path.basename(APP_EXECUTABLE_PATH).casefold().removesuffix(".bin")
+            == (
+                f"AstraKeys-{BUILD_FLAVOR}.exe" if os.name == "nt"
+                else f"AstraKeys-{BUILD_FLAVOR}"
+            ).casefold()
         ),
         "webengine_matches_edition": (
             HAS_WEBENGINE if BUILD_FLAVOR == "full" else not HAS_WEBENGINE
@@ -9516,7 +9580,9 @@ def _run_packaged_self_test(report_path=None):
         "audio_stack": HAS_AUDIO,
         "midi_export": HAS_MIDI,
         "midi_output": HAS_MIDI_OUT,
-        "windows_api": win32gui is not None and win32con is not None,
+        "windows_api": (
+            os.name != "nt" or (win32gui is not None and win32con is not None)
+        ),
         "keyboard_input": Controller is not None and Key is not None and Listener is not None,
         "modular_core": (
             callable(parse_timed_note_text)
@@ -9592,6 +9658,14 @@ if __name__ == "__main__":
 
     gui = BotGUI(bot)
     gui.show()
+    input_warning = _platform_input_warning_message(bot)
+    if input_warning:
+        QtCore.QTimer.singleShot(
+            700,
+            lambda: QtWidgets.QMessageBox.information(
+                gui, tr("app.about_title"), input_warning
+            ),
+        )
     logger.info("Application started")
     sys.exit(app.exec())
 
