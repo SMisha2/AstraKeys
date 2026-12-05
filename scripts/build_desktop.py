@@ -61,11 +61,12 @@ def _build_command(
     build_dir: Path,
 ) -> list[str]:
     app_name = f"AstraKeys-{flavor}"
+    compilation_mode = "--mode=app" if system == "Darwin" else "--mode=standalone"
     command = [
         sys.executable,
         "-m",
         "nuitka",
-        "--mode=standalone",
+        compilation_mode,
         "--enable-plugin=pyqt6",
         f"--output-dir={DIST_DIR}",
         f"--output-filename={app_name}",
