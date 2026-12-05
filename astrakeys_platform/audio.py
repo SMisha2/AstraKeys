@@ -168,5 +168,5 @@ class AudioNotePlayer:
             logger.exception("Audio callback failed")
             try:
                 outdata.fill(0.0)
-            except Exception
+            except Exception:
                 logger.debug("Could not clear audio output buffer", exc_info=True)

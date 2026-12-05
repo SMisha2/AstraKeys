@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import shutil
@@ -35,7 +36,7 @@ class RecordingIndexStore:
 
         try:
             with self.path.open("r", encoding="utf-8") as source:
-                loaded = __import__("json").load(source)
+                loaded = json.load(source)
             if not isinstance(loaded, list):
                 raise ValueError("Recording index must be a list.")
 
