@@ -113,6 +113,37 @@ def test_linux_executable_is_resolved_inside_distribution_folder():
     assert app_bundle is None
 
 
+def test_linux_full_build_requires_bundled_minizip_runtime(tmp_path):
+    executable = tmp_path / "AstraKeys-full.dist" / "AstraKeys-full.bin"
+    executable.parent.mkdir()
+    executable.touch()
+
+    try:
+        build_unix._verify_linux_full_webengine_dependency(
+            executable, "full", "linux-aarch64"
+        )
+    except SystemExit as exc:
+        assert "libminizip.so.1" in str(exc)
+    else:
+        raise AssertionError("Linux Full must bundle Qt WebEngine's minizip dependency")
+
+    (executable.parent / "libminizip.so.1").touch()
+    build_unix._verify_linux_full_webengine_dependency(
+        executable, "full", "linux-aarch64"
+    )
+
+
+def test_minizip_runtime_is_optional_for_lite_and_macos(tmp_path):
+    executable = tmp_path / "AstraKeys.bin"
+    executable.touch()
+    build_unix._verify_linux_full_webengine_dependency(
+        executable, "lite", "linux-x86_64"
+    )
+    build_unix._verify_linux_full_webengine_dependency(
+        executable, "full", "macos-arm64"
+    )
+
+
 def test_packaged_self_test_uses_xvfb_only_on_linux(tmp_path):
     executable = tmp_path / "AstraKeys-full.bin"
     report = tmp_path / "self-test.json"
