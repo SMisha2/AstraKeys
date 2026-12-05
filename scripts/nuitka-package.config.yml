@@ -1,5 +1,5 @@
 ---
-- module-name: 'PyQt6.QtWebEngineCore' # checksum: 947d6ce4
+- module-name: 'PyQt6.QtWebEngineCore' # checksum: b86c752f
   dlls:
     - by_code:
         setup_code: |
@@ -24,7 +24,7 @@
                               continue
                   except OSError:
                       continue
-                  library_by_name.setdefault(os.path.basename(candidate), resolved)
+                  library_by_name.setdefault(os.path.basename(candidate), candidate)
         filename_code: |
           sorted(library_by_name.values())
       dest_path: 'PyQt6/Qt6/lib'
