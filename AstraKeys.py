@@ -98,6 +98,7 @@ from astrakeys_core.playback import (
     should_wait_for_timed_event,
 )
 from astrakeys_core.audio import synthesize_audio_block
+from astrakeys_platform.audio import AUDIO_AVAILABLE as HAS_AUDIO, AudioNotePlayer
 from astrakeys_core.converter import convert_notes
 from astrakeys_core.playlist_library import (
     allocate_unique_song_name,
@@ -148,14 +149,6 @@ except ImportError:
 
 
 
-try:
-    import numpy as np
-    import sounddevice as sd
-    HAS_AUDIO = True
-except Exception:
-    np = None
-    sd = None
-    HAS_AUDIO = False
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1624,124 +1617,6 @@ class HoverButton(QtWidgets.QPushButton):
         super().leaveEvent(event)
 # ═══════════════════════════════════════════════════════════════════
 #                         AUDIO PLAYER
-# ═══════════════════════════════════════════════════════════════════
-
-class AudioNotePlayer:
-    SAMPLE_RATE = 44100
-    BLOCK_SIZE = 256
-    MAX_VOICES = 32
-
-    def __init__(self, volume=0.7):
-        self.ok = HAS_AUDIO
-        self.sample_rate = self.SAMPLE_RATE
-        self.volume = max(0.0, min(1.0, volume))
-        self._voices_lock = threading.Lock()
-        self._voices = {}
-        self._frame = 0
-        self._stream = None
-        self._stream_lock = threading.Lock()
-
-    def _ensure_stream(self):
-        if not self.ok:
-            return False
-        if self._stream is not None:
-            return True
-        with self._stream_lock:
-            if self._stream is not None:
-                return True
-            try:
-                self._stream = sd.OutputStream(
-                    samplerate=self.sample_rate, channels=2, dtype="float32",
-                    blocksize=self.BLOCK_SIZE, callback=self._callback)
-                self._stream.start()
-                return True
-            except Exception as e:
-                logger.error(f"Audio stream init failed: {e}")
-                self.ok = False
-                return False
-
-    def set_volume(self, volume):
-        self.volume = max(0.0, min(1.0, float(volume)))
-
-    def note_on(self, note, velocity=100):
-        if not self.ok or note is None:
-            return
-        try:
-            note = int(note)
-        except Exception:
-            return
-        if not self._ensure_stream():
-            return
-        freq = 440.0 * (2.0 ** ((note - 69) / 12.0))
-        vel = max(0.0, min(127.0, float(velocity))) / 127.0
-        with self._voices_lock:
-            if len(self._voices) >= self.MAX_VOICES and note not in self._voices:
-                oldest = min(self._voices.items(),
-                                key=lambda kv: kv[1]["start_frame"])[0]
-                self._voices.pop(oldest, None)
-            self._voices[note] = {"freq": freq, "start_frame": self._frame,
-                                    "release_frame": None, "velocity": vel}
-
-    def note_off(self, note):
-        if not self.ok or note is None:
-            return
-        try:
-            note = int(note)
-        except Exception:
-            return
-        with self._voices_lock:
-            v = self._voices.get(note)
-            if v and v["release_frame"] is None:
-                v["release_frame"] = self._frame
-
-    def all_notes_off(self):
-        if not self.ok:
-            return
-        with self._voices_lock:
-            for v in self._voices.values():
-                if v["release_frame"] is None:
-                    v["release_frame"] = self._frame
-
-    def close(self):
-        try:
-            if self._stream:
-                self._stream.stop()
-                self._stream.close()
-                self._stream = None
-        except Exception:
-            pass
-
-    def _callback(self, outdata, frames, time_info, status):
-        try:
-            if not self.ok or np is None:
-                outdata.fill(0.0)
-                return
-            with self._voices_lock:
-                current_frame = self._frame
-                voices_snapshot = dict(self._voices)
-            stereo, remove_notes = synthesize_audio_block(
-                voices_snapshot, current_frame, frames, self.sample_rate, self.volume, np
-            )
-            with self._voices_lock:
-                for note in remove_notes:
-                    self._voices.pop(note, None)
-                self._frame += frames
-            if stereo is None:
-                outdata.fill(0.0)
-            else:
-                outdata[:, :] = stereo
-        except Exception as e:
-            logger.error(f"Audio callback error: {e}")
-            try:
-                outdata.fill(0.0)
-            except Exception:
-                pass
-
-
-# ═══════════════════════════════════════════════════════════════════
-#                          OVERLAY WINDOW
-# ═══════════════════════════════════════════════════════════════════
-
 class NoteOverlayWindow(QtWidgets.QWidget):
     def __init__(self, bot=None, parent_gui=None):
         # Keep the overlay as an independent top-level window so it remains
@@ -2550,7 +2425,13 @@ class SongProfileDialog(QtWidgets.QDialog):
 class RobloxPianoBot(QtCore.QObject):
     state_changed = QtCore.pyqtSignal()
 
-    def __init__(self, playlist_with_names, *, keyboard_backend: KeyboardBackend | None = None):
+    def __init__(
+        self,
+        playlist_with_names,
+        *,
+        keyboard_backend: KeyboardBackend | None = None,
+        audio_player: AudioNotePlayer | None = None,
+    ):
         super().__init__()
         self.keyboard_backend = keyboard_backend or PynputKeyboardBackend()
         self.keyboard = self.keyboard_backend.controller
@@ -2614,7 +2495,9 @@ class RobloxPianoBot(QtCore.QObject):
         self.midi_port_name = ""
         self._midi_lock = threading.Lock()
         self._midi_note_counts = {}
-        self.audio_player = AudioNotePlayer() if HAS_AUDIO else None
+        self.audio_player = audio_player if audio_player is not None else (
+            AudioNotePlayer() if HAS_AUDIO else None
+        )
         self.audio_enabled = False
         self.audio_volume = 0.7
         self.auto_play_no_pedal = True
