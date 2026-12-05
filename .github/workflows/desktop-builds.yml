@@ -68,7 +68,8 @@ jobs:
             libegl1 \
             libgl1 \
             libxcb-cursor0 \
-            libxkbcommon-x11-0
+            libxkbcommon-x11-0 \
+            xvfb
 
       - name: Install macOS native dependencies
         if: runner.os == 'macOS'
