@@ -122,6 +122,9 @@ def build_command(
         )
 
     if target.startswith("linux-") and flavor == "full":
+        # Preserve the system Qt WebEngine dependency as copied. GNU strip can
+        # reject distro-provided minizip binaries on ARM Linux runners.
+        command.append("--unstripped")
         command.append(
             f"--user-package-configuration-file={ROOT / 'scripts' / 'nuitka-package.config.yml'}"
         )

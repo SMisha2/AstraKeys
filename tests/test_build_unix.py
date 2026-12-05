@@ -57,12 +57,34 @@ def test_linux_command_uses_native_appimage_and_xorg_backends(tmp_path):
     assert any(arg.startswith("--linux-installer-output=") for arg in command)
     assert "--include-module=pynput.keyboard._xorg" in command
     assert "--include-module=pynput.mouse._xorg" in command
+    assert "--unstripped" in command
     assert any(
         arg.replace("\\", "/").endswith("scripts/nuitka-package.config.yml")
         for arg in command
     )
     assert not any("win32" in arg.lower() or "msvc" in arg.lower() for arg in command)
     assert "--output-filename=AstraKeys-full.bin" in command
+
+
+
+
+def test_only_linux_full_build_keeps_system_webengine_library_unstripped(tmp_path):
+    linux_full = build_unix.build_command(
+        "full", "1.6.0", target="linux-x86_64",
+        output_dir=tmp_path, build_dir=tmp_path / "linux-full",
+    )
+    linux_lite = build_unix.build_command(
+        "lite", "1.6.0", target="linux-x86_64",
+        output_dir=tmp_path, build_dir=tmp_path / "linux-lite",
+    )
+    macos_full = build_unix.build_command(
+        "full", "1.6.0", target="macos-arm64",
+        output_dir=tmp_path, build_dir=tmp_path / "macos-full",
+    )
+
+    assert "--unstripped" in linux_full
+    assert "--unstripped" not in linux_lite
+    assert "--unstripped" not in macos_full
 
 
 def test_linux_lite_does_not_load_full_webengine_dll_config(tmp_path):
