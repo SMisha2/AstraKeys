@@ -85,6 +85,9 @@ def build_command(
         "--include-module=sounddevice",
         "--include-module=rtmidi",
         "--include-package-data=certifi",
+        # sounddevice wheels also ship Windows-only PortAudio DLLs; Unix uses
+        # the native PortAudio library supplied by the operating system.
+        "--noinclude-dlls=*.dll",
     ]
 
     if BUNDLED_CATALOG_FILE.is_file():
