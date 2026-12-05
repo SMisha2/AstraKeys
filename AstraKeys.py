@@ -125,6 +125,7 @@ from astrakeys_core.recording_session import RecordingSession
 from astrakeys_platform.keyboard import KeyboardBackend, PynputKeyboardBackend
 from astrakeys_platform.midi import MidiOutputService
 from astrakeys_platform.recordings import RecordingIndexStore
+from astrakeys_platform.recording_files import RecordingFileStore
 from astrakeys_platform.windows import WindowsKeyStateBackend, WindowsWindowBackend
 
 WINDOWS_BACKEND = WindowsWindowBackend()
@@ -2526,6 +2527,7 @@ class RobloxPianoBot(QtCore.QObject):
 
         self.load_pedal_settings()
         self.recording_index_store = RecordingIndexStore(RECORDINGS_INDEX)
+        self.recording_file_store = RecordingFileStore(RECORDINGS_DIR, self.recording_index_store)
         self.load_recordings_index()
         self.load_app_settings()
         self.current_transpose = self.initial_transpose
@@ -3431,212 +3433,29 @@ class RobloxPianoBot(QtCore.QObject):
         self._gui_update()
 
     def _save_recording(self, name, events):
-        try:
-            events = normalize_recording_events(events)
-        except (TypeError, ValueError) as exc:
-            logger.error("Invalid recording events: %s", exc)
-            return None
-        if not events:
-            return None
-
-        final_name = self._unique_recording_name(name)
-        os.makedirs(RECORDINGS_DIR, exist_ok=True)
-        timestamp = datetime.now()
-        stamp = timestamp.strftime("%Y%m%d_%H%M%S_%f")
-        safe = re.sub(r"[^\w\-]", "_", final_name).strip("_")[:100] or "Recording"
-        json_path = os.path.join(RECORDINGS_DIR, f"{safe}_{stamp}.json")
-        midi_path = os.path.join(RECORDINGS_DIR, f"{safe}_{stamp}.mid")
-        data = {
-            "song_name": final_name,
-            "start_time": timestamp.isoformat(),
+        metadata = {
             "mode": self.mode,
             "min_delay": self.min_note_delay,
             "max_delay": self.max_note_delay,
-            "events": events,
         }
-
-        try:
-            atomic_write_json(json_path, data)
-        except Exception as exc:
-            logger.error("Save recording error: %s", exc)
-            return None
-
-        midi_name = None
-        midi_temp = midi_path + ".tmp"
-        if HAS_MIDI and self.export_recording_to_midi(events, midi_temp):
-            try:
-                os.replace(midi_temp, midi_path)
-                midi_name = os.path.basename(midi_path)
-            except OSError as exc:
-                logger.warning("Could not finalize MIDI sidecar: %s", exc)
-        try:
-            os.remove(midi_temp)
-        except OSError:
-            pass
-
-        entry = {
-            "name": final_name,
-            "json_file": os.path.basename(json_path),
-            "midi_file": midi_name,
-            "date": timestamp.isoformat(),
-            "favorite": False,
-            "duration": round(max(event["time"] for event in events), 2),
-        }
-        self.recordings_index.append(entry)
-        if not self.save_recordings_index():
-            self.recordings_index.pop()
-            for path in (json_path, midi_path):
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
-            return None
-        return final_name
+        midi_exporter = self.export_recording_to_midi if HAS_MIDI else None
+        return self.recording_file_store.save(
+            name,
+            events,
+            metadata=metadata,
+            midi_exporter=midi_exporter,
+        )
 
     def save_recording_events(self, name, events):
         return self._save_recording(name, events)
 
     def update_recording_events(self, json_filename, events):
-        """Replace an existing recording safely, rolling back all files on failure."""
-        json_path = None
-        json_temp = None
-        midi_path = None
-        midi_temp = None
-        old_data = None
-        old_midi_bytes = None
-        entry = None
-        old_entry = None
-        try:
-            safe_json = _safe_archive_filename(str(json_filename), ".json")
-            normalized = normalize_recording_events(events)
-            if not normalized:
-                return False
-            json_path = os.path.join(RECORDINGS_DIR, safe_json)
-            if not os.path.isfile(json_path):
-                return False
-
-            entry = next(
-                (
-                    item for item in self.recordings_index
-                    if item.get("json_file") == safe_json
-                ),
-                None,
-            )
-            if entry is None:
-                return False
-
-            with open(json_path, "r", encoding="utf-8") as source:
-                old_data = json.load(source)
-            if not isinstance(old_data, dict):
-                return False
-
-            midi_filename = entry.get("midi_file")
-            if midi_filename:
-                midi_filename = _safe_archive_filename(
-                    str(midi_filename), ".mid"
-                )
-            elif HAS_MIDI:
-                midi_filename = os.path.splitext(safe_json)[0] + ".mid"
-
-            midi_path = (
-                os.path.join(RECORDINGS_DIR, midi_filename)
-                if midi_filename
-                else None
-            )
-            # Without a MIDI encoder, an existing sidecar cannot be kept in
-            # sync with edited notes. Preserve it until the index commits, then
-            # detach and remove it. If saving fails, the original sidecar stays.
-            can_update_midi = bool(HAS_MIDI and midi_path)
-            midi_temp = (
-                midi_path + ".editing.tmp" if can_update_midi else None
-            )
-            json_temp = json_path + ".editing.tmp"
-
-            if midi_path and os.path.isfile(midi_path):
-                with open(midi_path, "rb") as source:
-                    old_midi_bytes = source.read()
-
-            if midi_temp and not self.export_recording_to_midi(
-                normalized, midi_temp
-            ):
-                return False
-
-            updated_data = dict(old_data)
-            updated_data["events"] = normalized
-            updated_data["edited_at"] = datetime.now().isoformat()
-            updated_data["song_name"] = str(
-                entry.get("name") or old_data.get("song_name") or "Recording"
-            )
-            old_entry = dict(entry)
-
-            # Prepare the new JSON before replacing either live file.
-            atomic_write_json(json_temp, updated_data)
-            if midi_temp and midi_path:
-                os.replace(midi_temp, midi_path)
-            os.replace(json_temp, json_path)
-
-            if midi_path:
-                entry["midi_file"] = (
-                    os.path.basename(midi_path) if can_update_midi else None
-                )
-            entry["duration"] = round(
-                max(event["time"] for event in normalized), 2
-            )
-            entry["date"] = datetime.now().isoformat()
-            if self.save_recordings_index():
-                if midi_path and not can_update_midi:
-                    try:
-                        os.remove(midi_path)
-                    except FileNotFoundError:
-                        pass
-                    except OSError as cleanup_error:
-                        logger.warning(
-                            "Could not remove stale MIDI sidecar %s: %s",
-                            midi_path,
-                            cleanup_error,
-                        )
-                return True
-
-            raise OSError("Could not save the recordings index.")
-
-        except Exception as exc:
-            logger.exception(
-                "Could not update recording %s: %s", json_filename, exc
-            )
-            if entry is not None and old_entry is not None:
-                for field in list(entry):
-                    if field not in old_entry:
-                        entry.pop(field, None)
-                entry.update(old_entry)
-            # Restore the original recording and sidecar whenever a replacement
-            # has started. A rollback failure is logged and never hidden.
-            if json_path and old_data is not None:
-                try:
-                    atomic_write_json(json_path, old_data)
-                except Exception:
-                    logger.exception("Could not roll back recording JSON.")
-            if midi_path:
-                try:
-                    if old_midi_bytes is None:
-                        if os.path.exists(midi_path):
-                            os.remove(midi_path)
-                    else:
-                        restore_temp = midi_path + ".rollback.tmp"
-                        with open(restore_temp, "wb") as target:
-                            target.write(old_midi_bytes)
-                            target.flush()
-                            os.fsync(target.fileno())
-                        os.replace(restore_temp, midi_path)
-                except Exception:
-                    logger.exception("Could not roll back recording MIDI.")
-            return False
-        finally:
-            for temporary in (json_temp, midi_temp):
-                if temporary:
-                    try:
-                        os.remove(temporary)
-                    except OSError:
-                        pass
+        midi_exporter = self.export_recording_to_midi if HAS_MIDI else None
+        return self.recording_file_store.update(
+            json_filename,
+            events,
+            midi_exporter=midi_exporter,
+        )
 
     def export_recording_to_midi(self, events, filename):
         if not HAS_MIDI or not events:
