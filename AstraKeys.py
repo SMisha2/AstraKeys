@@ -28,6 +28,9 @@ import math
 import platform
 from datetime import datetime
 
+from astrakeys_core.platform_input import keyboard_input_notice
+from astrakeys_core.platform_paths import application_data_dir
+
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
 
@@ -148,8 +151,10 @@ except Exception:
 
 try:
     from pynput.keyboard import Controller, Key, Listener
-except Exception:
+    PYNPUT_IMPORT_ERROR = ""
+except Exception as exc:
     Controller = Key = Listener = None
+    PYNPUT_IMPORT_ERROR = str(exc)
 
 try:
     import numpy as np
@@ -169,7 +174,7 @@ CURRENT_VERSION = "1.5.3"
 GITHUB_OWNER = "sqeuka"
 GITHUB_REPO = "AstraKeys"
 BUILD_FLAVOR = _BUILD_FLAVOR if _BUILD_FLAVOR in {"full", "lite"} else "full"
-ASSET_NAME = f"AstraKeys-{BUILD_FLAVOR}.exe"
+ASSET_NAME = f"AstraKeys-{BUILD_FLAVOR}.exe" if os.name == "nt" else ""
 
 # Keep user data outside the installation directory. This makes shortcuts and
 # launches from arbitrary working directories behave consistently.
@@ -196,17 +201,14 @@ def _get_application_path():
         for candidate in (sys.argv[0] if sys.argv else "", sys.executable):
             if candidate:
                 absolute = os.path.abspath(candidate)
-                if absolute.lower().endswith(".exe") and os.path.isfile(absolute):
+                if os.path.isfile(absolute):
                     return absolute
     return os.path.abspath(__file__)
 
 
 APP_EXECUTABLE_PATH = _get_application_path()
 APP_DIR = os.path.dirname(APP_EXECUTABLE_PATH)
-APP_DATA_DIR = os.path.join(
-    os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
-    "AstraKeys",
-)
+APP_DATA_DIR = str(application_data_dir("AstraKeys"))
 try:
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 except OSError:
@@ -2622,7 +2624,13 @@ class RobloxPianoBot(QtCore.QObject):
 
     def __init__(self, playlist_with_names):
         super().__init__()
-        self.keyboard = Controller() if Controller else None
+        self.keyboard_error = ""
+        try:
+            self.keyboard = Controller() if Controller else None
+        except Exception as exc:
+            self.keyboard = None
+            self.keyboard_error = str(exc)
+            logger.warning("Keyboard controller is unavailable: %s", exc)
         self.lock = threading.Lock()
         self.playlist = []
         for name, song in playlist_with_names:
@@ -3580,10 +3588,14 @@ class RobloxPianoBot(QtCore.QObject):
                 pass
 
     def _pedal_watchdog(self):
+        """Poll physical pedal state through WinAPI on Windows only.
+
+        On Linux and macOS the existing pynput listener receives both pedal
+        key-down and key-up events and updates the same pedal state directly.
         """
-        Проверяет РЕАЛЬНОЕ состояние педали через WinAPI каждые 10 мс.
-        Поддерживает любые pedal_keys (VK-коды вычисляются через VkKeyScanA).
-        """
+        if os.name != "nt":
+            logger.info("Pedal state is tracked by the pynput listener on this platform.")
+            return
         try:
             import ctypes
             user32 = ctypes.windll.user32
@@ -9223,6 +9235,12 @@ class BotGUI(QtWidgets.QWidget):
         threading.Thread(target=go, daemon=True).start()
 
     def gui_update_client(self, automatic=False):
+        if os.name != "nt":
+            if not automatic:
+                QtGui.QDesktopServices.openUrl(
+                    QtCore.QUrl(f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest")
+                )
+            return
         if getattr(self, "_update_in_progress", False):
             return
         if not IS_PACKAGED_EXECUTABLE:
