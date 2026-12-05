@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import logging
 import threading
 from typing import Any
 
 
 _DEFAULT = object()
+logger = logging.getLogger("AstraKeys.midi")
 logger = logging.getLogger("AstraKeys.midi")
 
 
