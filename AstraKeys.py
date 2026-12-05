@@ -4757,15 +4757,7 @@ class RobloxPianoBot(QtCore.QObject):
             except Exception as e:
                 logger.error(f"on_release error: {e}")
 
-        if sys.platform == "darwin":
-            mac_accessibility_trusted = (
-                getattr(Listener, "IS_TRUSTED", False)
-                if Listener is not None
-                else False
-            )
-            if not mac_accessibility_trusted:
-                logger.warning(keyboard_input_guidance(system="darwin"))
-        else:
+        if sys.platform != "darwin":
             guidance = keyboard_input_guidance(
                 display=os.environ.get("DISPLAY"),
                 wayland_display=os.environ.get("WAYLAND_DISPLAY"),
@@ -4774,7 +4766,17 @@ class RobloxPianoBot(QtCore.QObject):
                 logger.warning(guidance)
 
         try:
+            if Listener is None:
+                logger.error("Global keyboard listener is unavailable.")
+                return
+
             with Listener(on_press=on_press, on_release=on_release) as listener:
+                # pynput updates IS_TRUSTED on the listener instance only after
+                # its macOS event-monitoring thread has started.
+                if sys.platform == "darwin" and not getattr(
+                    listener, "IS_TRUSTED", True
+                ):
+                    logger.warning(keyboard_input_guidance(system="darwin"))
                 listener.join()
         except Exception as e:
             logger.error(f"Listener failed: {e}")
