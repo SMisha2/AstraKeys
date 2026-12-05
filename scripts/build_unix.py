@@ -67,7 +67,7 @@ def build_command(
     """Create the native Nuitka command for the current desktop target."""
     if flavor not in FLAVORS:
         raise ValueError(f"Unknown build edition: {flavor}")
-    if not (target.startswith("linux-") or target.startswith("macos-")):
+    if not (target.startswith(("linux-", "macos-"))):
         raise ValueError(f"Unsupported target: {target}")
 
     name = f"AstraKeys-{flavor}"
