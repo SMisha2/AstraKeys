@@ -58,7 +58,7 @@ def test_linux_command_uses_native_appimage_and_xorg_backends(tmp_path):
     assert "--include-module=pynput.keyboard._xorg" in command
     assert "--include-module=pynput.mouse._xorg" in command
     assert any(
-        arg.endswith("scripts/nuitka-package.config.yml")
+        arg.replace("\\", "/").endswith("scripts/nuitka-package.config.yml")
         for arg in command
     )
     assert not any("win32" in arg.lower() or "msvc" in arg.lower() for arg in command)
