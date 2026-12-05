@@ -121,6 +121,9 @@ from astrakeys_core.shared_catalog import (
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.paths import user_data_dir
 from astrakeys_platform.keyboard import KeyboardBackend, PynputKeyboardBackend
+from astrakeys_platform.windows import WindowsKeyStateBackend, WindowsWindowBackend
+
+WINDOWS_BACKEND = WindowsWindowBackend()
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
     MAX_UPDATE_ASSET_BYTES,
@@ -143,10 +146,6 @@ except ImportError:
     mido = None
     HAS_MIDI_OUT = False
 
-try:
-    import win32gui, win32con
-except Exception:
-    win32gui = win32con = None
 
 
 try:
@@ -1309,35 +1308,13 @@ def _to_bool(v, default=False):
 
 
 def find_roblox_window():
-    if not win32gui:
-        return None
-    try:
-        found = None
-        def cb(hwnd, _):
-            nonlocal found
-            try:
-                if not win32gui.IsWindowVisible(hwnd):
-                    return
-                title = win32gui.GetWindowText(hwnd).lower()
-                if "roblox" in title and "studio" not in title and found is None:
-                    found = hwnd
-            except Exception:
-                pass
-        win32gui.EnumWindows(cb, None)
-        return found
-    except Exception:
-        return None
+    """Return the Roblox player window when the native backend supports it."""
+    return WINDOWS_BACKEND.find_roblox_window()
+
 
 def activate_roblox_window():
-    hwnd = find_roblox_window()
-    if hwnd:
-        try:
-            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-            win32gui.SetForegroundWindow(hwnd)
-            return True
-        except Exception:
-            pass
-    return False
+    """Restore and focus the Roblox player window when supported."""
+    return WINDOWS_BACKEND.activate_window(WINDOWS_BACKEND.find_roblox_window())
 
 
 def _wait_for_update_resume(pause_event=None, cancel_event=None):
@@ -2042,9 +2019,7 @@ class NoteOverlayWindow(QtWidgets.QWidget):
         super().mouseReleaseEvent(e)
 
     def _visible_windows(self):
-        """Return titled, visible top-level windows, excluding AstraKeys itself."""
-        if win32gui is None:
-            return []
+        """Return titled, visible top-level windows excluding AstraKeys itself."""
         own_handles = set()
         try:
             own_handles.add(int(self.winId()))
@@ -2055,37 +2030,11 @@ class NoteOverlayWindow(QtWidgets.QWidget):
                 own_handles.add(int(self.parent_gui.winId()))
             except Exception:
                 pass
-
-        windows = []
-
-        def collect(hwnd, _extra):
-            try:
-                if hwnd in own_handles or not win32gui.IsWindowVisible(hwnd):
-                    return True
-                title = win32gui.GetWindowText(hwnd).strip()
-                if not title:
-                    return True
-                # Ignore tool windows and unnamed shell surfaces where possible.
-                try:
-                    class_name = win32gui.GetClassName(hwnd)
-                    if class_name in {"Shell_TrayWnd", "Progman", "WorkerW"}:
-                        return True
-                except Exception:
-                    pass
-                windows.append((title, int(hwnd)))
-            except Exception:
-                pass
-            return True
-
-        try:
-            win32gui.EnumWindows(collect, None)
-        except Exception as exc:
-            logger.warning("Could not enumerate application windows: %s", exc)
-        return sorted(windows, key=lambda item: (item[0].casefold(), item[1]))
+        return WINDOWS_BACKEND.list_visible_windows(exclude_handles=own_handles)
 
     def select_target_window(self):
         """Choose the application window the floating notes should follow."""
-        if win32gui is None:
+        if not WINDOWS_BACKEND.available:
             QtWidgets.QMessageBox.information(
                 self,
                 tr("overlay.select_title"),
@@ -2165,37 +2114,16 @@ class NoteOverlayWindow(QtWidgets.QWidget):
             self.show()
 
     def _resolve_target_hwnd(self):
-        if win32gui is None or not self.target_title:
-            return None
-        try:
-            if self.target_hwnd and win32gui.IsWindow(self.target_hwnd):
-                return self.target_hwnd
-        except Exception:
-            pass
-
-        matches = []
-
-        def collect(hwnd, _extra):
-            try:
-                if (
-                    win32gui.IsWindowVisible(hwnd)
-                    and win32gui.GetWindowText(hwnd).strip() == self.target_title
-                ):
-                    matches.append(int(hwnd))
-            except Exception:
-                pass
-            return True
-
-        try:
-            win32gui.EnumWindows(collect, None)
-        except Exception:
-            pass
-        self.target_hwnd = matches[0] if matches else None
+        """Resolve the selected target by its saved native handle or title."""
+        self.target_hwnd = WINDOWS_BACKEND.resolve_window(
+            self.target_title,
+            preferred_handle=self.target_hwnd,
+        )
         return self.target_hwnd
 
     def _track_target_window(self):
         """Keep the overlay attached to the selected app without stealing focus."""
-        if not self.target_title or self.user_hidden or win32gui is None:
+        if not self.target_title or self.user_hidden or not WINDOWS_BACKEND.available:
             return
         hwnd = self._resolve_target_hwnd()
         if hwnd is None:
@@ -2203,18 +2131,22 @@ class NoteOverlayWindow(QtWidgets.QWidget):
                 self.hide()
             return
 
+        state = WINDOWS_BACKEND.get_window_state(hwnd)
+        if state is None:
+            if self._target_was_available:
+                self.hide()
+            return
+
         self._target_was_available = True
         try:
-            current_title = win32gui.GetWindowText(hwnd).strip()
-            if current_title and current_title != self.target_title:
-                self.target_title = current_title
+            if state.title and state.title != self.target_title:
+                self.target_title = state.title
                 self.save_settings()
-            if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+            if not state.visible or state.minimized:
                 self.hide()
                 return
-            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
-            width = max(1, int(right - left))
-            height = max(1, int(bottom - top))
+
+            left, top, right, bottom = state.bounds
             margin = 14
             own_width = self.width()
             own_height = self.height()
@@ -2718,7 +2650,9 @@ class RobloxPianoBot(QtCore.QObject):
         logger.info(f"Bot initialized. auto_play_no_pedal={self.auto_play_no_pedal}")
         if self.keyboard_backend.listener_available:
             threading.Thread(target=self.listen_keys, daemon=True).start()
-        threading.Thread(target=self._pedal_watchdog, daemon=True).start()
+        self.key_state_backend = WindowsKeyStateBackend()
+        if self.key_state_backend.available:
+            threading.Thread(target=self._pedal_watchdog, daemon=True).start()
 
     def load_app_settings(self):
         try:
@@ -3579,40 +3513,11 @@ class RobloxPianoBot(QtCore.QObject):
                 pass
 
     def _pedal_watchdog(self):
-        """
-        Проверяет РЕАЛЬНОЕ состояние педали через WinAPI каждые 10 мс.
-        Поддерживает любые pedal_keys (VK-коды вычисляются через VkKeyScanA).
-        """
-        try:
-            import ctypes
-            user32 = ctypes.windll.user32
-        except Exception as e:
-            logger.error(f"pedal watchdog: no ctypes: {e}")
+        """Watch for a missed physical pedal release on Windows."""
+        monitor = self.key_state_backend
+        if not monitor.available:
             return
 
-        KNOWN_VK = {
-            '-': 0xBD, '=': 0xBB, '[': 0xDB, ']': 0xDD,
-            ';': 0xBA, "'": 0xDE, ',': 0xBC, '.': 0xBE, '/': 0xBF,
-            '\\': 0xDC, '`': 0xC0,
-        }
-
-        def _vk_for(pk):
-            if pk in KNOWN_VK:
-                return KNOWN_VK[pk]
-            if len(pk) != 1:
-                return None
-            if 'a' <= pk.lower() <= 'z':
-                return ord(pk.upper())
-            if '0' <= pk <= '9':
-                return ord(pk)
-            try:
-                vk = user32.VkKeyScanA(ord(pk)) & 0xFF
-                return vk if vk > 0 else None
-            except Exception:
-                return None
-
-        _cached_keys = frozenset()
-        _cached_vk = {}
         logger.info("pedal watchdog started")
         while True:
             try:
@@ -3620,21 +3525,7 @@ class RobloxPianoBot(QtCore.QObject):
                     time.sleep(0.05)
                     continue
 
-                current_keys = frozenset(self.pedal_keys)
-                if current_keys != _cached_keys:
-                    _cached_vk = {}
-                    for pk in current_keys:
-                        vk = _vk_for(pk)
-                        if vk:
-                            _cached_vk[pk] = vk
-                    _cached_keys = current_keys
-
-                any_down = False
-                for vk in _cached_vk.values():
-                    if user32.GetAsyncKeyState(vk) & 0x8000:
-                        any_down = True
-                        break
-
+                any_down = monitor.any_pressed(self.pedal_keys)
                 if not any_down and self.hold_star:
                     logger.info("pedal watchdog: physical release detected")
                     self._set_pedal_state(False)
@@ -3642,8 +3533,8 @@ class RobloxPianoBot(QtCore.QObject):
                     self._set_pedal_state(True)
 
                 time.sleep(0.01)
-            except Exception as e:
-                logger.error(f"pedal watchdog loop error: {e}")
+            except Exception as exc:
+                logger.error("pedal watchdog loop error: %s", exc)
                 time.sleep(0.1)
 
 
@@ -7282,35 +7173,22 @@ class BotGUI(QtWidgets.QWidget):
         anim.start()
 
     def apply_native_titlebar_theme(self):
-        """Tint the native Windows caption to match the currently selected theme."""
-        if os.name != "nt":
+        """Apply Windows-only native caption colors when DWM is available."""
+        if not WINDOWS_BACKEND.available:
             return
         try:
-            import ctypes
-
             theme = get_theme()
-            window_handle = int(self.winId())
-            dwmapi = ctypes.WinDLL("dwmapi")
-            dwmapi.DwmSetWindowAttribute.argtypes = [
-                ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint
-            ]
-            dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
-            for attribute, key in (
-                (35, "bg"),       # DWMWA_CAPTION_COLOR
-                (36, "text"),     # DWMWA_TEXT_COLOR
-                (34, "border"),   # DWMWA_BORDER_COLOR
-            ):
+
+            def rgb(key):
                 color = QtGui.QColor(theme[key])
-                colorref = (
-                    color.red() | (color.green() << 8) | (color.blue() << 16)
-                )
-                value = ctypes.c_uint(colorref)
-                dwmapi.DwmSetWindowAttribute(
-                    ctypes.c_void_p(window_handle),
-                    attribute,
-                    ctypes.byref(value),
-                    ctypes.sizeof(value),
-                )
+                return color.red(), color.green(), color.blue()
+
+            WINDOWS_BACKEND.set_caption_colors(
+                int(self.winId()),
+                background=rgb("bg"),
+                text=rgb("text"),
+                border=rgb("border"),
+            )
         except Exception as exc:
             logger.debug("Native title-bar tint is unavailable: %s", exc)
 
@@ -9497,7 +9375,7 @@ def _run_packaged_self_test(report_path=None):
         "audio_stack": HAS_AUDIO,
         "midi_export": HAS_MIDI,
         "midi_output": HAS_MIDI_OUT,
-        "windows_api": win32gui is not None and win32con is not None,
+        "windows_api": WINDOWS_BACKEND.available,
         "keyboard_input": (
             keyboard_backend.controller_available
             and keyboard_backend.listener_available
