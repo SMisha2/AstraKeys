@@ -119,6 +119,11 @@ from astrakeys_core.shared_catalog import (
     load_shared_catalog,
 )
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
+from astrakeys_core.platforms import (
+    current_platform,
+    keyboard_permission_hint,
+    user_data_directory,
+)
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
     MAX_UPDATE_ASSET_BYTES,
@@ -169,7 +174,8 @@ CURRENT_VERSION = "1.5.3"
 GITHUB_OWNER = "sqeuka"
 GITHUB_REPO = "AstraKeys"
 BUILD_FLAVOR = _BUILD_FLAVOR if _BUILD_FLAVOR in {"full", "lite"} else "full"
-ASSET_NAME = f"AstraKeys-{BUILD_FLAVOR}.exe"
+PLATFORM = current_platform()
+ASSET_NAME = f"AstraKeys-{BUILD_FLAVOR}{'.exe' if PLATFORM == 'windows' else ''}"
 
 # Keep user data outside the installation directory. This makes shortcuts and
 # launches from arbitrary working directories behave consistently.
@@ -196,21 +202,19 @@ def _get_application_path():
         for candidate in (sys.argv[0] if sys.argv else "", sys.executable):
             if candidate:
                 absolute = os.path.abspath(candidate)
-                if absolute.lower().endswith(".exe") and os.path.isfile(absolute):
+                if os.path.isfile(absolute):
                     return absolute
     return os.path.abspath(__file__)
 
 
 APP_EXECUTABLE_PATH = _get_application_path()
 APP_DIR = os.path.dirname(APP_EXECUTABLE_PATH)
-APP_DATA_DIR = os.path.join(
-    os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
-    "AstraKeys",
-)
+APP_DATA_DIR = os.fspath(user_data_directory("AstraKeys"))
 try:
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 except OSError:
-    APP_DATA_DIR = os.path.join(APP_DIR, "data")
+    # Packaged app directories can be read-only on Linux and macOS.
+    APP_DATA_DIR = os.path.join(os.path.expanduser("~"), ".AstraKeys", "data")
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 
@@ -1473,6 +1477,8 @@ def sha256_file(path, pause_event=None, cancel_event=None):
 
 
 def perform_replacement_and_restart(new_file, target_name, is_frozen):
+    if os.name != "nt":
+        raise RuntimeError("In-app replacement is currently supported only on Windows.")
     if not (is_frozen or sys.argv[0].lower().endswith(".exe")):
         raise RuntimeError("Self-update is supported only in packaged EXE builds")
 
@@ -2719,6 +2725,11 @@ class RobloxPianoBot(QtCore.QObject):
         logger.info(f"Bot initialized. auto_play_no_pedal={self.auto_play_no_pedal}")
         if Listener:
             threading.Thread(target=self.listen_keys, daemon=True).start()
+        else:
+            logger.error(
+                "Global keyboard input is unavailable. %s",
+                keyboard_permission_hint(PLATFORM),
+            )
         threading.Thread(target=self._pedal_watchdog, daemon=True).start()
 
     def load_app_settings(self):
@@ -3581,9 +3592,18 @@ class RobloxPianoBot(QtCore.QObject):
 
     def _pedal_watchdog(self):
         """
-        Проверяет РЕАЛЬНОЕ состояние педали через WinAPI каждые 10 мс.
-        Поддерживает любые pedal_keys (VK-коды вычисляются через VkKeyScanA).
+        Recover missed pedal key-up events with WinAPI on Windows.
+
+        Linux and macOS use the existing pynput listener's on_press/on_release
+        callbacks instead, so no second global keyboard hook is installed.
         """
+        if PLATFORM != "windows":
+            logger.info(
+                "Pedal state is tracked by pynput events on %s; WinAPI polling is Windows-only.",
+                PLATFORM,
+            )
+            return
+
         try:
             import ctypes
             user32 = ctypes.windll.user32
@@ -4748,7 +4768,11 @@ class RobloxPianoBot(QtCore.QObject):
             with Listener(on_press=on_press, on_release=on_release) as listener:
                 listener.join()
         except Exception as e:
-            logger.error(f"Listener failed: {e}")
+            logger.error(
+                "Keyboard listener failed: %s. %s",
+                e,
+                keyboard_permission_hint(PLATFORM),
+            )
 
 
 
@@ -9225,6 +9249,15 @@ class BotGUI(QtWidgets.QWidget):
     def gui_update_client(self, automatic=False):
         if getattr(self, "_update_in_progress", False):
             return
+        if PLATFORM != "windows":
+            if not automatic:
+                self.show_message_box(
+                    tr("settings.update_btn"),
+                    "Для Linux и macOS скачивайте совместимый пакет из раздела "
+                    "GitHub Releases. Автообновление с безопасной заменой файлов "
+                    "пока доступно только в Windows.",
+                )
+            return
         if not IS_PACKAGED_EXECUTABLE:
             if not automatic:
                 self.show_message_box(
@@ -9488,9 +9521,14 @@ def _run_packaged_self_test(report_path=None):
         ),
         "pyqt6": QtWidgets is not None,
         "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
-        "exe_filename_matches_flavor": (
-            os.path.basename(APP_EXECUTABLE_PATH).casefold()
-            == f"AstraKeys-{BUILD_FLAVOR}.exe".casefold()
+        "binary_filename_matches_flavor": (
+            (
+                os.path.basename(APP_EXECUTABLE_PATH).casefold()
+                == f"AstraKeys-{BUILD_FLAVOR}.exe".casefold()
+            )
+            if PLATFORM == "windows"
+            else BUILD_FLAVOR in UPDATE_FLAVORS
+            and os.path.isfile(APP_EXECUTABLE_PATH)
         ),
         "webengine_matches_edition": (
             HAS_WEBENGINE if BUILD_FLAVOR == "full" else not HAS_WEBENGINE
@@ -9498,7 +9536,9 @@ def _run_packaged_self_test(report_path=None):
         "audio_stack": HAS_AUDIO,
         "midi_export": HAS_MIDI,
         "midi_output": HAS_MIDI_OUT,
-        "windows_api": win32gui is not None and win32con is not None,
+        "windows_api_optional": (
+            PLATFORM != "windows" or (win32gui is not None and win32con is not None)
+        ),
         "keyboard_input": Controller is not None and Key is not None and Listener is not None,
         "modular_core": (
             callable(parse_timed_note_text)
