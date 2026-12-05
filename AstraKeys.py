@@ -4604,11 +4604,10 @@ class RobloxPianoBot(QtCore.QObject):
                 self._release_ctrl()
                 time.sleep(0.05)
 
-    def _prepare_playback_target(self, from_hotkey=False):
-        """Keep GUI-started notes from being typed into AstraKeys itself."""
-        if os.name == "nt" or from_hotkey:
-            if os.name == "nt":
-                activate_roblox_window()
+    def _prepare_playback_target(self):
+        """Keep notes from being typed into AstraKeys or another active app."""
+        if os.name == "nt":
+            activate_roblox_window()
             return True
         if activate_roblox_window():
             return True
@@ -4625,7 +4624,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.input_warning.emit(message)
         return False
 
-    def toggle_play_smart(self, from_hotkey=False):
+    def toggle_play_smart(self):
         if self.song.startswith(TIMED_MARKER):
             if self.is_playback:
                 # F1 is a pause/resume control for timed notes, not a restart.
@@ -4635,7 +4634,7 @@ class RobloxPianoBot(QtCore.QObject):
             content = self.song[len(TIMED_MARKER):]
             events = parse_timed_note_text(content)
             if events:
-                if not self._prepare_playback_target(from_hotkey=from_hotkey):
+                if not self._prepare_playback_target():
                     return
                 self.playback_events = events
                 self._preview_active = False
@@ -4643,7 +4642,7 @@ class RobloxPianoBot(QtCore.QObject):
                 return
             logger.warning("Timed song but no events parsed — fallback to text engine")
         if not self.playing:
-            if not self._prepare_playback_target(from_hotkey=from_hotkey):
+            if not self._prepare_playback_target():
                 return
             self._log_play_start()
             self.current_transpose = self.initial_transpose
@@ -4725,7 +4724,7 @@ class RobloxPianoBot(QtCore.QObject):
                     break
 
                 if matched_action == "toggle_play":
-                    self.toggle_play_smart(from_hotkey=True)
+                    self.toggle_play_smart()
                     self._gui_update()
                 elif matched_action == "restart":
                     self.restart = True
