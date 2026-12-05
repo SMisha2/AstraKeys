@@ -28,7 +28,10 @@ import math
 import platform
 from datetime import datetime
 
-from astrakeys_core.platform_input import keyboard_input_notice
+from astrakeys_core.platform_input import (
+    activate_roblox_application,
+    keyboard_input_notice,
+)
 from astrakeys_core.platform_paths import application_data_dir
 
 import requests
@@ -1338,6 +1341,8 @@ def find_roblox_window():
         return None
 
 def activate_roblox_window():
+    if os.name != "nt":
+        return activate_roblox_application()
     hwnd = find_roblox_window()
     if hwnd:
         try:
@@ -2626,6 +2631,7 @@ class SongProfileDialog(QtWidgets.QDialog):
 
 class RobloxPianoBot(QtCore.QObject):
     state_changed = QtCore.pyqtSignal()
+    input_warning = QtCore.pyqtSignal(str)
 
     def __init__(self, playlist_with_names):
         super().__init__()
@@ -4588,7 +4594,28 @@ class RobloxPianoBot(QtCore.QObject):
                 self._release_ctrl()
                 time.sleep(0.05)
 
-    def toggle_play_smart(self):
+    def _prepare_playback_target(self, from_hotkey=False):
+        """Keep GUI-started notes from being typed into AstraKeys itself."""
+        if os.name == "nt" or from_hotkey:
+            if os.name == "nt":
+                activate_roblox_window()
+            return True
+        if activate_roblox_window():
+            return True
+        message = (
+            "Не удалось переключить фокус на окно Roblox. Установите wmctrl или "
+            "xdotool (Linux) либо разрешите управление приложениями для AstraKeys "
+            "в настройках macOS. Запуск остановлен, чтобы ноты не попали в окно AstraKeys."
+            if tr_obj.lang == "ru"
+            else "AstraKeys could not focus the Roblox window. Install wmctrl or "
+            "xdotool (Linux), or allow application control for AstraKeys in macOS "
+            "Privacy settings. Playback was not started, so notes cannot be typed "
+            "into the AstraKeys window."
+        )
+        self.input_warning.emit(message)
+        return False
+
+    def toggle_play_smart(self, from_hotkey=False):
         if self.song.startswith(TIMED_MARKER):
             if self.is_playback:
                 # F1 is a pause/resume control for timed notes, not a restart.
@@ -4598,12 +4625,16 @@ class RobloxPianoBot(QtCore.QObject):
             content = self.song[len(TIMED_MARKER):]
             events = parse_timed_note_text(content)
             if events:
+                if not self._prepare_playback_target(from_hotkey=from_hotkey):
+                    return
                 self.playback_events = events
                 self._preview_active = False
                 self.start_playback(start_index=self.playback_start_index)
                 return
             logger.warning("Timed song but no events parsed — fallback to text engine")
         if not self.playing:
+            if not self._prepare_playback_target(from_hotkey=from_hotkey):
+                return
             self._log_play_start()
             self.current_transpose = self.initial_transpose
             self._reset_ctrl_state()
@@ -4611,8 +4642,6 @@ class RobloxPianoBot(QtCore.QObject):
                 self.note_index = 0
                 self.progress = 0
         self.playing = not self.playing
-        if self.playing and not self.is_playback:
-            activate_roblox_window()
 
     def listen_keys(self):
         pressed = set()
@@ -4686,7 +4715,7 @@ class RobloxPianoBot(QtCore.QObject):
                     break
 
                 if matched_action == "toggle_play":
-                    self.toggle_play_smart()
+                    self.toggle_play_smart(from_hotkey=True)
                     self._gui_update()
                 elif matched_action == "restart":
                     self.restart = True
@@ -7130,6 +7159,10 @@ class BotGUI(QtWidgets.QWidget):
         )
 
         self._update_requested.connect(self.on_state_changed, QtCore.Qt.ConnectionType.QueuedConnection)
+        self.bot.input_warning.connect(
+            self._show_input_warning,
+            QtCore.Qt.ConnectionType.QueuedConnection,
+        )
         self.bot.set_gui_update_callback(self._update_requested.emit)
         self._bug_report_shortcut = QtGui.QShortcut(
             QtGui.QKeySequence("Ctrl+Shift+B"), self
@@ -9105,6 +9138,9 @@ class BotGUI(QtWidgets.QWidget):
             self.rec_btn.setGraphicsEffect(None)
         except Exception: pass
         self._rec_pulse_effect = None
+
+    def _show_input_warning(self, message):
+        QtWidgets.QMessageBox.warning(self, tr("ui.error"), str(message))
 
     def on_state_changed(self):
         self.refresh()
