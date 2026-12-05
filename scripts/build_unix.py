@@ -98,6 +98,7 @@ def build_command(
         "--include-module=sounddevice",
         "--include-module=rtmidi",
         "--include-package-data=certifi",
+        "--noinclude-dlls=*.dll",
     ]
 
     if target.startswith("linux-"):
