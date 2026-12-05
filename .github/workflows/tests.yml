@@ -29,11 +29,11 @@ jobs:
         shell: cmd
 
       - name: Compile Python sources
-        run: python -m compileall -q AstraKeys.py astrakeys_converter.py astrakeys_core scripts tests
+        run: python -m compileall -q AstraKeys.py astrakeys_converter.py astrakeys_core astrakeys_platform scripts tests
         shell: cmd
 
       - name: Lint reusable core and release tools
-        run: ruff check astrakeys_core astrakeys_converter.py scripts tests
+        run: ruff check astrakeys_core astrakeys_platform astrakeys_converter.py scripts tests
         shell: cmd
 
       - name: Run tests
