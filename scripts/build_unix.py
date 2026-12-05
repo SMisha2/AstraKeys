@@ -142,12 +142,28 @@ def write_build_flavor(flavor: str) -> None:
 
 
 def find_mac_app_bundle(build_dir: Path, flavor: str) -> Path:
-    matches = list(build_dir.rglob(f"AstraKeys-{flavor}.app"))
+    if flavor not in FLAVORS:
+        raise ValueError(f"Unknown AstraKeys edition: {flavor}")
+    # Nuitka names the .app bundle after --product-name (AstraKeys), while
+    # the executable inside it uses --output-filename (AstraKeys-full/lite).
+    accepted_names = {"AstraKeys.app", f"AstraKeys-{flavor}.app"}
+    matches = [
+        path
+        for path in build_dir.rglob("*.app")
+        if path.is_dir() and path.name in accepted_names
+    ]
     if len(matches) != 1:
+        expected = " or ".join(sorted(accepted_names))
         raise SystemExit(
-            f"Expected one AstraKeys-{flavor}.app bundle, found {len(matches)}."
+            f"Expected one {expected} bundle for {flavor}, found {len(matches)}."
         )
     return matches[0]
+
+
+def build_mode(target: str) -> str:
+    if target not in TARGETS:
+        raise ValueError(f"Unsupported desktop target: {target}")
+    return "app" if target == "macos" else "standalone"
 
 
 def mac_app_executable(app_bundle: Path, flavor: str) -> Path:
@@ -290,7 +306,7 @@ def build_variant(
         "python_build_runtime": platform.python_version(),
         "compiler": "Nuitka",
         "nuitka_version": nuitka_version,
-        "build_mode": "standalone",
+        "build_mode": build_mode(target),
         "package": package.name,
         "size_bytes": size_bytes,
         "sha256": digest,
