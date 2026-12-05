@@ -31,7 +31,7 @@ concurrency:
 jobs:
   linux:
     name: Linux x64 — AppImage
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
       QT_QPA_PLATFORM: offscreen
@@ -44,7 +44,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libasound2-dev libportaudio2 portaudio19-dev \
-            libfuse2t64 xvfb xauth \
+            libfuse2 xvfb xauth \
             libegl1 libgl1 libxkbcommon-x11-0 \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 \
