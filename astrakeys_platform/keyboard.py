@@ -8,7 +8,27 @@ this adapter without changing note scheduling or recording logic.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
+
+
+_DEFAULT_KEYBOARD_MODULE = object()
+
+
+class KeyboardBackend(Protocol):
+    """Contract consumed by the playback/input controller."""
+
+    controller: Any | None
+    key: Any | None
+
+    @property
+    def listener_available(self) -> bool: ...
+
+    def listen(
+        self,
+        *,
+        on_press: Callable[[Any], Any],
+        on_release: Callable[[Any], Any],
+    ) -> bool: ...
 
 
 class PynputKeyboardBackend:
@@ -21,8 +41,12 @@ class PynputKeyboardBackend:
 
     name = "pynput"
 
-    def __init__(self, *, keyboard_module: Any = ...):
-        if keyboard_module is ...:
+    def __init__(
+        self,
+        *,
+        keyboard_module: Any = _DEFAULT_KEYBOARD_MODULE,
+    ):
+        if keyboard_module is _DEFAULT_KEYBOARD_MODULE:
             try:
                 from pynput import keyboard as keyboard_module
             except Exception as exc:  # noqa: BLE001 - platform/display/permission failures vary

@@ -51,18 +51,20 @@ def test_backend_listener_receives_both_callbacks():
     backend = PynputKeyboardBackend(keyboard_module=FakeKeyboardModule)
     pressed = []
     released = []
+    on_press = pressed.append
+    on_release = released.append
 
     result = backend.listen(
-        on_press=pressed.append,
-        on_release=released.append,
+        on_press=on_press,
+        on_release=on_release,
     )
 
     assert result is True
     assert len(FakeListener.instances) == 1
     listener = FakeListener.instances[0]
     assert listener.joined
-    assert listener.on_press is pressed.append
-    assert listener.on_release is released.append
+    assert listener.on_press is on_press
+    assert listener.on_release is on_release
 
 
 def test_backend_can_report_listener_without_controller():

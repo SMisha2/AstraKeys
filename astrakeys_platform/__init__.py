@@ -1,5 +1,5 @@
 """Platform integration adapters for AstraKeys desktop builds."""
 
-from .keyboard import PynputKeyboardBackend
+from .keyboard import KeyboardBackend, PynputKeyboardBackend
 
-__all__ = ["PynputKeyboardBackend"]
+__all__ = ["KeyboardBackend", "PynputKeyboardBackend"]

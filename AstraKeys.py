@@ -120,7 +120,7 @@ from astrakeys_core.shared_catalog import (
 )
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.paths import user_data_dir
-from astrakeys_platform.keyboard import PynputKeyboardBackend
+from astrakeys_platform.keyboard import KeyboardBackend, PynputKeyboardBackend
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
     MAX_UPDATE_ASSET_BYTES,
@@ -2618,9 +2618,9 @@ class SongProfileDialog(QtWidgets.QDialog):
 class RobloxPianoBot(QtCore.QObject):
     state_changed = QtCore.pyqtSignal()
 
-    def __init__(self, playlist_with_names):
+    def __init__(self, playlist_with_names, *, keyboard_backend: KeyboardBackend | None = None):
         super().__init__()
-        self.keyboard_backend = PynputKeyboardBackend()
+        self.keyboard_backend = keyboard_backend or PynputKeyboardBackend()
         self.keyboard = self.keyboard_backend.controller
         self.lock = threading.Lock()
         self.playlist = []
