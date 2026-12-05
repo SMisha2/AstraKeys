@@ -2715,20 +2715,6 @@ class RobloxPianoBot(QtCore.QObject):
             suffix += 1
         return f"{desired_name} ({suffix})"
 
-    @property
-    def midi_port(self):
-        """Compatibility view of the currently open MIDI output port."""
-        return self.midi_service.port
-
-    @property
-    def midi_port_name(self):
-        """The saved/selected output port name."""
-        return self.midi_service.port_name
-
-    @midi_port_name.setter
-    def midi_port_name(self, value):
-        self.midi_service.port_name = str(value or "").strip()
-
     def list_midi_ports(self):
         return self.midi_service.list_ports()
 
@@ -2741,8 +2727,8 @@ class RobloxPianoBot(QtCore.QObject):
     def close_midi_port(self):
         self.midi_service.close_port()
 
-    def _midi_note_on(self, note):
-        self.midi_service.note_on(note)
+    def _midi_note_on(self, note, velocity=100):
+        self.midi_service.note_on(note, velocity=velocity)
 
     def _midi_note_off(self, note):
         self.midi_service.note_off(note)
@@ -3167,7 +3153,7 @@ class RobloxPianoBot(QtCore.QObject):
         with self.lock:
             if self.audio_enabled and self.audio_player and midi_note is not None:
                 self.audio_player.note_off(midi_note)
-            if (self.midi_out_enabled and HAS_MIDI_OUT and self.midi_port
+            if (self.midi_out_enabled and self.midi_service.available and self.midi_port
                     and midi_note is not None):
                 try:
                     self._midi_note_off(midi_note)
@@ -8940,18 +8926,19 @@ class BotGUI(QtWidgets.QWidget):
         self.bot.save_app_settings()
 
     def _midi_test(self):
-        if not (self.bot.midi_out_enabled and self.bot.midi_port): return
+        if not (self.bot.midi_out_enabled and self.bot.midi_port):
+            return
+
         def go():
             try:
-                for n in [60, 62, 64, 65, 67, 69, 71, 72]:
-                    with self.bot._midi_lock:
-                        self.bot.midi_port.send(mido.Message('note_on', note=n, velocity=90))
+                for note in (60, 62, 64, 65, 67, 69, 71, 72):
+                    self.bot._midi_note_on(note, velocity=90)
                     time.sleep(0.15)
-                    with self.bot._midi_lock:
-                        self.bot.midi_port.send(mido.Message('note_off', note=n, velocity=0))
+                    self.bot._midi_note_off(note)
                     time.sleep(0.05)
-            except Exception as e:
-                logger.error(f"MIDI test error: {e}")
+            except Exception as exc:
+                logger.error("MIDI test error: %s", exc)
+
         threading.Thread(target=go, daemon=True).start()
 
     def gui_update_client(self, automatic=False):
