@@ -94,3 +94,12 @@ def test_unknown_flavor_is_rejected(tmp_path):
         assert "Unknown build edition" in str(exc)
     else:
         raise AssertionError("Unknown edition must be rejected")
+
+
+def test_unix_commands_exclude_foreign_windows_dlls(tmp_path):
+    for target in ("linux-x86_64", "linux-aarch64", "macos-arm64", "macos-x86_64"):
+        command = build_unix.build_command(
+            "full", "1.6.0", target=target,
+            output_dir=tmp_path, build_dir=tmp_path / "build",
+        )
+        assert "--noinclude-dlls=*.dll" in command
