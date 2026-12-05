@@ -142,7 +142,22 @@ def test_linux_full_build_requires_bundled_minizip_runtime(tmp_path):
     else:
         raise AssertionError("Linux Full must bundle Qt WebEngine's minizip dependency")
 
-    (executable.parent / "libminizip.so.1").touch()
+    # A copy elsewhere in the bundle does not satisfy Qt WebEngine's loader.
+    wrong_location = executable.parent / "other" / "libminizip.so.1"
+    wrong_location.parent.mkdir(parents=True)
+    wrong_location.touch()
+    try:
+        build_unix._verify_linux_full_webengine_dependency(
+            executable, "full", "linux-aarch64"
+        )
+    except SystemExit as exc:
+        assert "PyQt6/Qt6/lib" in str(exc)
+    else:
+        raise AssertionError("The minizip library must be beside the bundled Qt libraries")
+
+    qt_library_dir = executable.parent / "PyQt6" / "Qt6" / "lib"
+    qt_library_dir.mkdir(parents=True)
+    (qt_library_dir / "libminizip.so.1").touch()
     build_unix._verify_linux_full_webengine_dependency(
         executable, "full", "linux-aarch64"
     )

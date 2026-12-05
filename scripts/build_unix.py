@@ -189,7 +189,12 @@ def _verify_linux_full_webengine_dependency(
     """Ensure Qt WebEngine's minizip runtime dependency ships inside Linux Full."""
     if flavor != "full" or not target.startswith("linux-"):
         return
-    bundled_libraries = list(executable.parent.rglob("libminizip.so.1*"))
+    bundled_library_dir = executable.parent / "PyQt6" / "Qt6" / "lib"
+    bundled_libraries = (
+        list(bundled_library_dir.glob("libminizip.so.1*"))
+        if bundled_library_dir.is_dir()
+        else []
+    )
     if not bundled_libraries:
         raise SystemExit(
             "Linux Full bundle is missing libminizip.so.1 in PyQt6/Qt6/lib. "

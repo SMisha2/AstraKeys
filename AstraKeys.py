@@ -215,7 +215,8 @@ APP_DATA_DIR = os.fspath(app_data_directory())
 try:
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 except OSError:
-    APP_DATA_DIR = os.path.join(APP_DIR, "data")
+    # The installation directory can be read-only (Program Files or /Applications).
+    APP_DATA_DIR = os.path.join(os.path.expanduser("~"), ".AstraKeys", "data")
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 
@@ -4756,17 +4757,21 @@ class RobloxPianoBot(QtCore.QObject):
             except Exception as e:
                 logger.error(f"on_release error: {e}")
 
-        guidance = keyboard_input_guidance(
-            display=os.environ.get("DISPLAY"),
-            wayland_display=os.environ.get("WAYLAND_DISPLAY"),
-        )
-        if guidance:
-            logger.warning(guidance)
-        if sys.platform == "darwin" and Listener is not None:
-            if getattr(Listener, "IS_TRUSTED", True) is False:
-                logger.warning(
-                    "Grant AstraKeys Accessibility permission in macOS System Settings."
-                )
+        if sys.platform == "darwin":
+            mac_accessibility_trusted = (
+                getattr(Listener, "IS_TRUSTED", False)
+                if Listener is not None
+                else False
+            )
+            if not mac_accessibility_trusted:
+                logger.warning(keyboard_input_guidance(system="darwin"))
+        else:
+            guidance = keyboard_input_guidance(
+                display=os.environ.get("DISPLAY"),
+                wayland_display=os.environ.get("WAYLAND_DISPLAY"),
+            )
+            if guidance:
+                logger.warning(guidance)
 
         try:
             with Listener(on_press=on_press, on_release=on_release) as listener:
