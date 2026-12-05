@@ -120,6 +120,7 @@ from astrakeys_core.shared_catalog import (
 )
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
 from astrakeys_core.paths import user_data_dir
+from astrakeys_platform.keyboard import PynputKeyboardBackend
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
     MAX_UPDATE_ASSET_BYTES,
@@ -147,10 +148,6 @@ try:
 except Exception:
     win32gui = win32con = None
 
-try:
-    from pynput.keyboard import Controller, Key, Listener
-except Exception:
-    Controller = Key = Listener = None
 
 try:
     import numpy as np
@@ -2623,7 +2620,8 @@ class RobloxPianoBot(QtCore.QObject):
 
     def __init__(self, playlist_with_names):
         super().__init__()
-        self.keyboard = Controller() if Controller else None
+        self.keyboard_backend = PynputKeyboardBackend()
+        self.keyboard = self.keyboard_backend.controller
         self.lock = threading.Lock()
         self.playlist = []
         for name, song in playlist_with_names:
@@ -2718,7 +2716,7 @@ class RobloxPianoBot(QtCore.QObject):
         self.current_transpose = self.initial_transpose
 
         logger.info(f"Bot initialized. auto_play_no_pedal={self.auto_play_no_pedal}")
-        if Listener:
+        if self.keyboard_backend.listener_available:
             threading.Thread(target=self.listen_keys, daemon=True).start()
         threading.Thread(target=self._pedal_watchdog, daemon=True).start()
 
@@ -3025,7 +3023,7 @@ class RobloxPianoBot(QtCore.QObject):
             self.current_transpose = target
             self._gui_update()
             return
-        arrow = Key.up if diff > 0 else Key.down
+        arrow = self.keyboard_backend.key.up if diff > 0 else self.keyboard_backend.key.down
         steps = abs(diff)
         press_hold = 0.002
         gap = 0.004
@@ -3096,7 +3094,7 @@ class RobloxPianoBot(QtCore.QObject):
             manage_shift = needs_shift and not raw
             try:
                 if manage_shift:
-                    self.keyboard.press(Key.shift)
+                    self.keyboard.press(self.keyboard_backend.key.shift)
                 self.keyboard.press(base_key)
                 self.active_keys[key] = True
             except Exception as e:
@@ -3104,7 +3102,7 @@ class RobloxPianoBot(QtCore.QObject):
             finally:
                 if manage_shift:
                     try:
-                        self.keyboard.release(Key.shift)
+                        self.keyboard.release(self.keyboard_backend.key.shift)
                     except Exception:
                         pass
 
@@ -3124,13 +3122,13 @@ class RobloxPianoBot(QtCore.QObject):
 
         if blacks and self.keyboard:
             try:
-                self.keyboard.press(Key.shift)
+                self.keyboard.press(self.keyboard_backend.key.shift)
             except Exception as exc:
                 logger.error(f"Shift press error: {exc}")
             for key in blacks:
                 self._press_key_raw(key)
             try:
-                self.keyboard.release(Key.shift)
+                self.keyboard.release(self.keyboard_backend.key.shift)
             except Exception:
                 pass
         else:
@@ -3258,7 +3256,7 @@ class RobloxPianoBot(QtCore.QObject):
             if needs_ctrl:
                 if self.keyboard:
                     try:
-                        self.keyboard.press(Key.ctrl_l)
+                        self.keyboard.press(self.keyboard_backend.key.ctrl_l)
                         self._ctrl_active = True
                     except Exception as exc:
                         logger.error(f"Ctrl press error: {exc}")
@@ -3328,7 +3326,7 @@ class RobloxPianoBot(QtCore.QObject):
         if with_ctrl:
             if self.keyboard:
                 try:
-                    self.keyboard.press(Key.ctrl_l)
+                    self.keyboard.press(self.keyboard_backend.key.ctrl_l)
                     self._ctrl_active = True
                     logger.info(f"CTRL↓ for '{''.join(with_ctrl)}'")
                 except Exception as exc:
@@ -3538,11 +3536,11 @@ class RobloxPianoBot(QtCore.QObject):
         """
         if self._ctrl_active and self.keyboard:
             try:
-                self.keyboard.release(Key.ctrl_l)
+                self.keyboard.release(self.keyboard_backend.key.ctrl_l)
             except Exception:
                 pass
             try:
-                self.keyboard.release(Key.ctrl)
+                self.keyboard.release(self.keyboard_backend.key.ctrl)
             except Exception:
                 pass
         self._ctrl_active = False
@@ -3657,11 +3655,11 @@ class RobloxPianoBot(QtCore.QObject):
         """
         if self._ctrl_active and self.keyboard:
             try:
-                self.keyboard.release(Key.ctrl_l)
+                self.keyboard.release(self.keyboard_backend.key.ctrl_l)
             except Exception:
                 pass
             try:
-                self.keyboard.release(Key.ctrl)
+                self.keyboard.release(self.keyboard_backend.key.ctrl)
             except Exception:
                 pass
         self._ctrl_active = False
@@ -4200,7 +4198,7 @@ class RobloxPianoBot(QtCore.QObject):
                     if ctrl_event:
                         if self.keyboard:
                             try:
-                                self.keyboard.press(Key.ctrl_l)
+                                self.keyboard.press(self.keyboard_backend.key.ctrl_l)
                                 self._ctrl_active = True
                             except Exception as exc:
                                 self._ctrl_active = False
@@ -4635,11 +4633,11 @@ class RobloxPianoBot(QtCore.QObject):
         def on_press(key):
             try:
                 # Модификаторы
-                if key == Key.ctrl_l or key == Key.ctrl_r:
+                if key == self.keyboard_backend.key.ctrl_l or key == self.keyboard_backend.key.ctrl_r:
                     pressed.add('ctrl'); return
-                if key == Key.alt_l or key == Key.alt_r:
+                if key == self.keyboard_backend.key.alt_l or key == self.keyboard_backend.key.alt_r:
                     pressed.add('alt'); return
-                if key == Key.shift_l or key == Key.shift_r:
+                if key == self.keyboard_backend.key.shift_l or key == self.keyboard_backend.key.shift_r:
                     pressed.add('shift'); return
 
                 key_char = _normalized_key_char(key)
@@ -4721,11 +4719,11 @@ class RobloxPianoBot(QtCore.QObject):
 
         def on_release(key):
             try:
-                if key == Key.ctrl_l or key == Key.ctrl_r:
+                if key == self.keyboard_backend.key.ctrl_l or key == self.keyboard_backend.key.ctrl_r:
                     pressed.discard('ctrl'); return
-                if key == Key.alt_l or key == Key.alt_r:
+                if key == self.keyboard_backend.key.alt_l or key == self.keyboard_backend.key.alt_r:
                     pressed.discard('alt'); return
-                if key == Key.shift_l or key == Key.shift_r:
+                if key == self.keyboard_backend.key.shift_l or key == self.keyboard_backend.key.shift_r:
                     pressed.discard('shift'); return
 
                 stored_key = held_key_state.release(_key_identity(key))
@@ -4746,8 +4744,7 @@ class RobloxPianoBot(QtCore.QObject):
                 logger.error(f"on_release error: {e}")
 
         try:
-            with Listener(on_press=on_press, on_release=on_release) as listener:
-                listener.join()
+            self.keyboard_backend.listen(on_press=on_press, on_release=on_release)
         except Exception as e:
             logger.error(f"Listener failed: {e}")
 
@@ -9481,6 +9478,7 @@ class BotGUI(QtWidgets.QWidget):
 
 def _run_packaged_self_test(report_path=None):
     """Check that the frozen application contains the runtime modules it needs."""
+    keyboard_backend = PynputKeyboardBackend()
     checks = {
         "frozen_runtime": IS_PACKAGED_EXECUTABLE,
         "bundle_directory": bool(
@@ -9500,7 +9498,10 @@ def _run_packaged_self_test(report_path=None):
         "midi_export": HAS_MIDI,
         "midi_output": HAS_MIDI_OUT,
         "windows_api": win32gui is not None and win32con is not None,
-        "keyboard_input": Controller is not None and Key is not None and Listener is not None,
+        "keyboard_input": (
+            keyboard_backend.controller_available
+            and keyboard_backend.listener_available
+        ),
         "modular_core": (
             callable(parse_timed_note_text)
             and callable(recording_events_to_midi_notes)
