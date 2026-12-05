@@ -106,8 +106,6 @@ def build_command(
         command.extend(
             [
                 f"--output-folder-name={name}.dist",
-                "--linux-app-license=MIT",
-                "--linux-app-console-mode=disable",
                 "--linux-create-installer",
                 f"--linux-installer-output={output_dir / f'{name}-{target}.AppImage'}",
                 "--include-module=pynput.keyboard._xorg",
@@ -121,6 +119,11 @@ def build_command(
                 "--include-module=pynput.keyboard._darwin",
                 "--include-module=pynput.mouse._darwin",
             ]
+        )
+
+    if target.startswith("linux-") and flavor == "full":
+        command.append(
+            f"--user-package-configuration-file={ROOT / 'scripts' / 'nuitka-package.config.yml'}"
         )
 
     if flavor == "lite":
@@ -189,9 +192,8 @@ def _verify_linux_full_webengine_dependency(
     bundled_libraries = list(executable.parent.rglob("libminizip.so.1*"))
     if not bundled_libraries:
         raise SystemExit(
-            "Linux Full bundle is missing libminizip.so.1, required by Qt WebEngine. "
-            "Install the matching Ubuntu libminizip runtime package before compiling "
-            "so Nuitka can include it in the standalone bundle."
+            "Linux Full bundle is missing libminizip.so.1 in PyQt6/Qt6/lib. "
+            "Check scripts/nuitka-package.config.yml and the Ubuntu libminizip package."
         )
 
 
