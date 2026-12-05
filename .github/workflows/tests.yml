@@ -33,7 +33,7 @@ jobs:
         shell: cmd
 
       - name: Lint reusable core and release tools
-        run: ruff check astrakeys_core astrakeys_converter.py scripts tests
+        run: ruff check astrakeys_core astrakeys_platform astrakeys_converter.py scripts tests
         shell: cmd
 
       - name: Run tests

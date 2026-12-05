@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import ClassVar
 
 from astrakeys_platform.keyboard import PynputKeyboardBackend
 
@@ -12,7 +13,7 @@ class FakeController:
 
 
 class FakeListener:
-    instances = []
+    instances: ClassVar[list["FakeListener"]] = []
 
     def __init__(self, *, on_press, on_release):
         self.on_press = on_press

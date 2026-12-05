@@ -8,14 +8,13 @@ from pathlib import Path
 
 from PyQt6 import QtCore, QtWidgets
 
-from astrakeys_core.paths import user_data_dir
-
 from astrakeys_core.converter import (
     ConversionOptions,
     ConversionResult,
     convert_notes,
     read_midi,
 )
+from astrakeys_core.paths import user_data_dir
 from astrakeys_core.transcription import (
     AUDIO_EXTENSIONS,
     VIDEO_EXTENSIONS,
