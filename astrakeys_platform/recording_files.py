@@ -191,7 +191,7 @@ class RecordingFileStore:
             if json_touched and json_path is not None and old_data is not None:
                 try:
                     atomic_write_json(json_path, old_data)
-                except Exception
+                except Exception:
                     logger.exception("Could not roll back recording JSON.")
 
             if midi_touched and midi_path is not None:
@@ -205,7 +205,7 @@ class RecordingFileStore:
                             target.flush()
                             os.fsync(target.fileno())
                         os.replace(restore_temp, midi_path)
-                except Exception
+                except Exception:
                     logger.exception("Could not roll back recording MIDI.")
             return False
 
