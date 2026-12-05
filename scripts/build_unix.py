@@ -74,11 +74,12 @@ def build_command(
     work_dir = build_dir or (BUILD_ROOT / flavor)
     report_file = work_dir / "nuitka-compilation-report.xml"
     binary_name = f"{name}.bin" if target.startswith("linux-") else name
+    mode_option = "--mode=standalone" if target.startswith("linux-") else "--mode=app"
     command = [
         sys.executable,
         "-m",
         "nuitka",
-        "--mode=app",
+        mode_option,
         "--enable-plugin=pyqt6",
         "--assume-yes-for-downloads",
         "--company-name=sqeuka",
@@ -104,6 +105,7 @@ def build_command(
     if target.startswith("linux-"):
         command.extend(
             [
+                f"--output-folder-name={name}.dist",
                 "--linux-app-license=MIT",
                 "--linux-app-console-mode=disable",
                 "--linux-create-installer",
@@ -115,6 +117,7 @@ def build_command(
     else:
         command.extend(
             [
+                f"--output-folder-name={name}.app",
                 "--include-module=pynput.keyboard._darwin",
                 "--include-module=pynput.mouse._darwin",
             ]
@@ -142,7 +145,7 @@ def _find_executable(flavor: str, target: str) -> tuple[Path, Path | None]:
     """Return the executable used for self-tests and an optional macOS app bundle."""
     name = f"AstraKeys-{flavor}"
     if target.startswith("linux-"):
-        executable = DIST_DIR / f"{name}.bin"
+        executable = DIST_DIR / f"{name}.dist" / f"{name}.bin"
         return executable, None
 
     app_bundle = DIST_DIR / f"{name}.app"
