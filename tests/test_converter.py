@@ -3,6 +3,8 @@ from pathlib import Path
 import mido
 import pytest
 
+from astrakeys_converter import _settings_path
+
 from astrakeys_core.converter import (
     TOK_FULL,
     TOK_MAIN,
@@ -17,7 +19,6 @@ from astrakeys_core.converter import (
     render_tokens,
     trim_chord,
 )
-from astrakeys_converter import _settings_path
 from astrakeys_core.notes import (
     is_timed_note_text,
     parse_timed_note_text,
