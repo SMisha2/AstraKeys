@@ -57,8 +57,23 @@ def test_linux_command_uses_native_appimage_and_xorg_backends(tmp_path):
     assert any(arg.startswith("--linux-installer-output=") for arg in command)
     assert "--include-module=pynput.keyboard._xorg" in command
     assert "--include-module=pynput.mouse._xorg" in command
+    assert any(
+        arg.endswith("scripts/nuitka-package.config.yml")
+        for arg in command
+    )
     assert not any("win32" in arg.lower() or "msvc" in arg.lower() for arg in command)
     assert "--output-filename=AstraKeys-full.bin" in command
+
+
+def test_linux_lite_does_not_load_full_webengine_dll_config(tmp_path):
+    command = build_unix.build_command(
+        "lite", "1.6.0", target="linux-x86_64",
+        output_dir=tmp_path, build_dir=tmp_path / "build",
+    )
+    assert not any(
+        "nuitka-package.config.yml" in arg
+        for arg in command
+    )
 
 
 def test_macos_command_uses_darwin_backends_without_windows_options(tmp_path):
