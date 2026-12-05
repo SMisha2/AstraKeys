@@ -1,5 +1,5 @@
 ---
-- module-name: 'PyQt6.QtWebEngineCore' # checksum: cbbec2a6
+- module-name: 'PyQt6.QtWebEngineCore' # checksum: b34725b8
   dlls:
     - by_code:
         setup_code: 'import glob'
