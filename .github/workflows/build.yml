@@ -488,6 +488,11 @@ jobs:
       - name: Install Linux native dependencies
         run: |
           sudo apt-get update
+          if apt-cache show libfuse2t64 >/dev/null 2>&1; then
+            sudo apt-get install -y libfuse2t64
+          else
+            sudo apt-get install -y libfuse2
+          fi
           sudo apt-get install -y libasound2-dev libportaudio2 portaudio19-dev libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0
 
       - name: Install pinned build dependencies
