@@ -159,6 +159,27 @@ def _find_executable(flavor: str, target: str) -> tuple[Path, Path | None]:
     return executable, app_bundle
 
 
+def packaged_self_test_command(
+    executable: Path,
+    report_file: Path,
+    *,
+    system: str | None = None,
+    xvfb_runner: str | None = None,
+) -> list[str]:
+    """Build the packaged self-test command, using Xvfb on headless Linux CI."""
+    command = [
+        str(executable),
+        "--self-test",
+        "--self-test-report",
+        str(report_file),
+    ]
+    system_name = (system or sys.platform).casefold()
+    runner = xvfb_runner or shutil.which("xvfb-run")
+    if system_name.startswith("linux") and runner:
+        return [runner, "-a", *command]
+    return command
+
+
 def _smoke_test(executable: Path, flavor: str, build_dir: Path) -> dict:
     if not executable.is_file():
         raise SystemExit(f"Packaged executable not found: {executable}")
@@ -172,16 +193,7 @@ def _smoke_test(executable: Path, flavor: str, build_dir: Path) -> dict:
     report_file = build_dir / "packaged-self-test.json"
     report_file.unlink(missing_ok=True)
     print(f"Running the packaged {flavor} executable self-test...")
-    command = [
-        str(executable),
-        "--self-test",
-        "--self-test-report",
-        str(report_file),
-    ]
-    # pynput selects its X11 backend while importing. CI runners are headless,
-    # so provide a temporary X server for the packaged-runtime smoke test.
-    if sys.platform.startswith("linux") and shutil.which("xvfb-run"):
-        command = [shutil.which("xvfb-run"), "-a", *command]
+    command = packaged_self_test_command(executable, report_file)
     result = subprocess.run(
         command,
         cwd=ROOT,
