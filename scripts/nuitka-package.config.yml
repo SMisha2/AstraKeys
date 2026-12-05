@@ -1,0 +1,31 @@
+---
+- module-name: 'PyQt6.QtWebEngineCore' # checksum: b86c752f
+  dlls:
+    - by_code:
+        setup_code: |
+          import glob
+          import os
+
+          library_by_name = {}
+          library_patterns = (
+              "/usr/lib/*-linux-gnu/libminizip.so.1",
+              "/lib/*-linux-gnu/libminizip.so.1",
+              "/usr/lib/libminizip.so.1",
+              "/lib/libminizip.so.1",
+          )
+          for pattern in library_patterns:
+              for candidate in glob.glob(pattern):
+                  resolved = os.path.realpath(candidate)
+                  if not os.path.isfile(resolved):
+                      continue
+                  try:
+                      with open(resolved, "rb") as library_file:
+                          if library_file.read(4) != b"\x7fELF":
+                              continue
+                  except OSError:
+                      continue
+                  library_by_name.setdefault(os.path.basename(candidate), candidate)
+        filename_code: |
+          sorted(library_by_name.values())
+      dest_path: 'PyQt6/Qt6/lib'
+      when: 'linux'

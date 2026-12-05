@@ -31,6 +31,7 @@ from datetime import datetime
 import requests
 from PyQt6 import QtWidgets, QtCore, QtGui
 
+_WEBENGINE_IMPORT_ERROR = None
 try:
     from PyQt6.QtWebEngineCore import (
         QWebEnginePage,
@@ -40,9 +41,10 @@ try:
     )
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     HAS_WEBENGINE = True
-except ImportError:
+except ImportError as exc:
     QWebEnginePage = QWebEngineProfile = QWebEngineScript = QWebEngineSettings = QWebEngineView = None
     HAS_WEBENGINE = False
+    _WEBENGINE_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
 
 from astrakeys_core.notes import (
     MIXED_TOKEN_RE,
@@ -119,6 +121,12 @@ from astrakeys_core.shared_catalog import (
     load_shared_catalog,
 )
 from astrakeys_core.build_config import BUILD_FLAVOR as _BUILD_FLAVOR
+from astrakeys_core.platform_support import (
+    app_data_directory,
+    is_windows,
+    keyboard_input_guidance,
+    should_poll_pedal_with_winapi,
+)
 from astrakeys_core.update_manager import (
     FLAVORS as UPDATE_FLAVORS,
     MAX_UPDATE_ASSET_BYTES,
@@ -179,7 +187,7 @@ def _is_packaged_executable():
         return True
     executable = os.path.abspath(getattr(sys, "executable", ""))
     entry_point = os.path.abspath(sys.argv[0]) if sys.argv else ""
-    if not executable.lower().endswith(".exe") or not entry_point:
+    if not executable or not entry_point:
         return False
     try:
         return os.path.samefile(executable, entry_point)
@@ -196,21 +204,19 @@ def _get_application_path():
         for candidate in (sys.argv[0] if sys.argv else "", sys.executable):
             if candidate:
                 absolute = os.path.abspath(candidate)
-                if absolute.lower().endswith(".exe") and os.path.isfile(absolute):
+                if os.path.isfile(absolute):
                     return absolute
     return os.path.abspath(__file__)
 
 
 APP_EXECUTABLE_PATH = _get_application_path()
 APP_DIR = os.path.dirname(APP_EXECUTABLE_PATH)
-APP_DATA_DIR = os.path.join(
-    os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
-    "AstraKeys",
-)
+APP_DATA_DIR = os.fspath(app_data_directory())
 try:
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 except OSError:
-    APP_DATA_DIR = os.path.join(APP_DIR, "data")
+    # The installation directory can be read-only (Program Files or /Applications).
+    APP_DATA_DIR = os.path.join(os.path.expanduser("~"), ".AstraKeys", "data")
     os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 
@@ -2622,7 +2628,12 @@ class RobloxPianoBot(QtCore.QObject):
 
     def __init__(self, playlist_with_names):
         super().__init__()
-        self.keyboard = Controller() if Controller else None
+        self.keyboard = None
+        if Controller:
+            try:
+                self.keyboard = Controller()
+            except Exception as exc:
+                logger.warning("Global keyboard controller unavailable: %s", exc)
         self.lock = threading.Lock()
         self.playlist = []
         for name, song in playlist_with_names:
@@ -2719,7 +2730,10 @@ class RobloxPianoBot(QtCore.QObject):
         logger.info(f"Bot initialized. auto_play_no_pedal={self.auto_play_no_pedal}")
         if Listener:
             threading.Thread(target=self.listen_keys, daemon=True).start()
-        threading.Thread(target=self._pedal_watchdog, daemon=True).start()
+        if should_poll_pedal_with_winapi():
+            threading.Thread(target=self._pedal_watchdog, daemon=True).start()
+        else:
+            logger.info("Pedal state is tracked by pynput events on this platform.")
 
     def load_app_settings(self):
         try:
@@ -3580,10 +3594,9 @@ class RobloxPianoBot(QtCore.QObject):
                 pass
 
     def _pedal_watchdog(self):
-        """
-        Проверяет РЕАЛЬНОЕ состояние педали через WinAPI каждые 10 мс.
-        Поддерживает любые pedal_keys (VK-коды вычисляются через VkKeyScanA).
-        """
+        """Poll physical pedal state through WinAPI on Windows only."""
+        if not should_poll_pedal_with_winapi():
+            return
         try:
             import ctypes
             user32 = ctypes.windll.user32
@@ -4744,8 +4757,26 @@ class RobloxPianoBot(QtCore.QObject):
             except Exception as e:
                 logger.error(f"on_release error: {e}")
 
+        if sys.platform != "darwin":
+            guidance = keyboard_input_guidance(
+                display=os.environ.get("DISPLAY"),
+                wayland_display=os.environ.get("WAYLAND_DISPLAY"),
+            )
+            if guidance:
+                logger.warning(guidance)
+
         try:
+            if Listener is None:
+                logger.error("Global keyboard listener is unavailable.")
+                return
+
             with Listener(on_press=on_press, on_release=on_release) as listener:
+                # pynput updates IS_TRUSTED on the listener instance only after
+                # its macOS event-monitoring thread has started.
+                if sys.platform == "darwin" and not getattr(
+                    listener, "IS_TRUSTED", True
+                ):
+                    logger.warning(keyboard_input_guidance(system="darwin"))
                 listener.join()
         except Exception as e:
             logger.error(f"Listener failed: {e}")
@@ -9225,12 +9256,12 @@ class BotGUI(QtWidgets.QWidget):
     def gui_update_client(self, automatic=False):
         if getattr(self, "_update_in_progress", False):
             return
-        if not IS_PACKAGED_EXECUTABLE:
+        if not IS_PACKAGED_EXECUTABLE or not is_windows():
             if not automatic:
                 self.show_message_box(
                     tr("update.error"),
-                    "Автообновление доступно только в EXE-сборке. "
-                    "Скачайте подходящую редакцию из GitHub Releases.",
+                    "Автообновление пока поддерживается только в Windows. "
+                    "Для Linux и macOS скачивайте новую сборку из GitHub Releases.",
                 )
             return
 
@@ -9488,9 +9519,9 @@ def _run_packaged_self_test(report_path=None):
         ),
         "pyqt6": QtWidgets is not None,
         "build_flavor_valid": BUILD_FLAVOR in UPDATE_FLAVORS,
-        "exe_filename_matches_flavor": (
-            os.path.basename(APP_EXECUTABLE_PATH).casefold()
-            == f"AstraKeys-{BUILD_FLAVOR}.exe".casefold()
+        "executable_name_matches_flavor": (
+            os.path.splitext(os.path.basename(APP_EXECUTABLE_PATH))[0].casefold()
+            == f"AstraKeys-{BUILD_FLAVOR}".casefold()
         ),
         "webengine_matches_edition": (
             HAS_WEBENGINE if BUILD_FLAVOR == "full" else not HAS_WEBENGINE
@@ -9498,7 +9529,10 @@ def _run_packaged_self_test(report_path=None):
         "audio_stack": HAS_AUDIO,
         "midi_export": HAS_MIDI,
         "midi_output": HAS_MIDI_OUT,
-        "windows_api": win32gui is not None and win32con is not None,
+        "windows_api_available": win32gui is not None and win32con is not None,
+        "platform_native_adapter": (
+            not is_windows() or (win32gui is not None and win32con is not None)
+        ),
         "keyboard_input": Controller is not None and Key is not None and Listener is not None,
         "modular_core": (
             callable(parse_timed_note_text)
@@ -9507,12 +9541,36 @@ def _run_packaged_self_test(report_path=None):
         ),
         "midi_converter": callable(convert_notes),
     }
+    required_checks = (
+        "frozen_runtime",
+        "bundle_directory",
+        "pyqt6",
+        "build_flavor_valid",
+        "executable_name_matches_flavor",
+        "webengine_matches_edition",
+        "midi_export",
+        "midi_output",
+        "keyboard_input",
+        "platform_native_adapter",
+        "modular_core",
+        "midi_converter",
+    )
     report = {
         "application": "AstraKeys",
         "version": CURRENT_VERSION,
         "flavor": BUILD_FLAVOR,
-        "ok": all(checks.values()),
+        "platform": sys.platform,
+        "ok": all(checks.get(name, False) for name in required_checks),
         "checks": checks,
+        "diagnostics": {
+            "webengine_import_error": _WEBENGINE_IMPORT_ERROR,
+        },
+        "optional_features": {
+            "audio_stack": HAS_AUDIO,
+            "native_window_tracking": (
+                win32gui is not None and win32con is not None
+            ),
+        },
     }
 
     if report_path:
@@ -9528,9 +9586,14 @@ def _run_packaged_self_test(report_path=None):
             logger.exception("Could not write packaged self-test report: %s", exc)
             return 1
 
+    required_check_names = set(required_checks)
     for check_name, passed in checks.items():
-        if not passed:
+        if passed:
+            continue
+        if check_name in required_check_names:
             logger.error("Packaged self-test failed: %s", check_name)
+        else:
+            logger.info("Optional packaged feature unavailable: %s", check_name)
     if report["ok"]:
         logger.info("Packaged self-test passed for AstraKeys v%s", CURRENT_VERSION)
         return 0

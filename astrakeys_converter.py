@@ -14,6 +14,7 @@ from astrakeys_core.converter import (
     convert_notes,
     read_midi,
 )
+from astrakeys_core.platform_support import app_data_directory
 from astrakeys_core.transcription import (
     AUDIO_EXTENSIONS,
     VIDEO_EXTENSIONS,
@@ -26,11 +27,8 @@ SUPPORTED_EXTENSIONS = MIDI_EXTENSIONS | AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
 
 
 def _settings_path() -> Path:
-    base = Path(
-        os.environ.get("APPDATA")
-        or (Path.home() / "AppData" / "Roaming")
-    )
-    return base / "AstraKeys" / "converter_settings.json"
+    """Keep converter settings beside the other OS-specific AstraKeys data."""
+    return app_data_directory() / "converter_settings.json"
 
 
 def _load_settings() -> dict:

@@ -1,9 +1,11 @@
 name: Tests
 
 on:
+  # Pull requests run the full cross-platform matrix. Direct pushes are
+  # checked on main only, avoiding duplicate jobs for every PR-branch commit.
   push:
     branches:
-      - "**"
+      - main
   pull_request:
 
 jobs:
@@ -39,6 +41,70 @@ jobs:
       - name: Run tests
         run: pytest -q
         shell: cmd
+
+
+  test-unix:
+    name: Tests (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-22.04
+          - macos-26
+          - macos-26-intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11.9"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          if apt-cache show libminizip1t64 >/dev/null 2>&1; then
+            sudo apt-get install -y libminizip1t64
+          else
+            sudo apt-get install -y libminizip1
+          fi
+          sudo apt-get install -y \
+            libasound2-dev \
+            libportaudio2 \
+            portaudio19-dev \
+            libegl1 \
+            libgl1 \
+            libxcb-cursor0 \
+            libxkbcommon-x11-0
+
+      - name: Install macOS native dependencies
+        if: runner.os == 'macOS'
+        run: brew install portaudio
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
+      - name: Verify README metadata
+        run: python scripts/update_readme.py --check
+
+      - name: Compile Python sources
+        run: python -m compileall -q AstraKeys.py astrakeys_converter.py astrakeys_core scripts tests
+
+      - name: Lint reusable core and release tools
+        run: ruff check astrakeys_core astrakeys_converter.py scripts tests
+
+      - name: Run tests
+        run: pytest -q
 
 
   package-windows:

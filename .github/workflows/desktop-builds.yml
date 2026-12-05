@@ -1,0 +1,110 @@
+name: Cross-platform desktop packages
+
+on:
+  pull_request:
+    paths:
+      - "AstraKeys.py"
+      - "astrakeys_core/**"
+      - "scripts/build_unix.py"
+      - "scripts/nuitka-package.config.yml"
+      - "tests/**"
+      - "requirements*.txt"
+      - ".github/workflows/desktop-builds.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            target: linux-aarch64
+          - runner: macos-26
+            target: macos-arm64
+          - runner: macos-26-intel
+            target: macos-x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11.9"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            requirements-build.txt
+
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          if apt-cache show libfuse2t64 >/dev/null 2>&1; then
+            sudo apt-get install -y libfuse2t64
+          else
+            sudo apt-get install -y libfuse2
+          fi
+          if apt-cache show libminizip1t64 >/dev/null 2>&1; then
+            sudo apt-get install -y libminizip1t64
+          else
+            sudo apt-get install -y libminizip1
+          fi
+          sudo apt-get install -y \
+            libasound2-dev \
+            libportaudio2 \
+            portaudio19-dev \
+            libegl1 \
+            libgl1 \
+            libxcb-cursor0 \
+            libxkbcommon-x11-0 \
+            xvfb
+
+      - name: Install macOS native dependencies
+        if: runner.os == 'macOS'
+        run: brew install portaudio
+
+      - name: Install pinned build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+          python -m pip check
+
+      - name: Verify generated README
+        run: python scripts/update_readme.py --check
+
+      - name: Compile sources and run cross-platform tests
+        run: |
+          python -m compileall -q AstraKeys.py astrakeys_converter.py astrakeys_core scripts tests
+          ruff check astrakeys_core astrakeys_converter.py scripts tests
+          pytest -q
+
+      - name: Build native Linux AppImage or macOS DMG
+        run: python scripts/build_unix.py
+
+      - name: Upload verified desktop packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: AstraKeys-${{ matrix.target }}
+          path: |
+            dist/AstraKeys-full-${{ matrix.target }}.*
+            dist/AstraKeys-lite-${{ matrix.target }}.*
+          if-no-files-found: error
+          retention-days: 7

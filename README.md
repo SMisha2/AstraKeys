@@ -74,6 +74,15 @@
 <!-- ASTRAKEYS:CHANGELOG:START -->
 <p><strong>Current version: <code>v1.5.3</code></strong> · <a href="CHANGELOG.md">Full changelog</a></p>
 
+### 🚧 Unreleased
+
+- Add OS-aware persistent data locations: AppData on Windows, Application Support on macOS, and XDG data directories on Linux.
+- Add native Linux AppImage and macOS DMG build scripts for both Full and Lite desktop editions.
+- Add Linux x86_64/ARM64 and macOS Apple Silicon/Intel CI build and test jobs.
+- Keep Windows-only window targeting, native title-bar colors, and WinAPI pedal polling isolated; use pynput key events for pedal state on Linux and macOS.
+- Explain Linux X11/XWayland keyboard limitations and the macOS Accessibility permission needed for global keyboard input.
+- Keep automatic in-app replacement updates Windows-only until platform-specific update/install flows are implemented.
+
 ### v1.5.3
 
 - Add a shared event timeline for timed playback and expand regression coverage for note scheduling.
@@ -227,9 +236,9 @@ graph LR
 
 | | |
 |:---|:---|
-| **OS** | Windows 10 / 11 (x64) |
-| **Права** | Администратор |
-| **Место на диске** | ~80 МБ |
+| **OS** | Windows 10 / 11 (x64); Linux x86_64 / ARM64; macOS Intel / Apple Silicon (desktop support under validation) |
+| **Права** | Windows: same privilege level as the target game; macOS: Accessibility permission; Linux: X11/XWayland input access |
+| **Место на диске** | Зависит от редакции и платформы |
 | **Игра** | Roblox Piano или любая игра с раскладкой `1234567890 qwerty...` |
 
 <br>
@@ -405,7 +414,8 @@ The reusable core is separated from the desktop interface:
 - `astrakeys_core/converter.py` — MIDI parsing, tempo-aware quantization, chord grouping and Roblox keyboard notation.
 - `astrakeys_core/transcription.py` — optional audio/video transcription adapters.
 - `astrakeys_converter.py` — integrated PyQt6 converter dialog.
-- `AstraKeys.py` — main PyQt6 interface, playlist, playback orchestration and Windows keyboard/audio/MIDI adapters.
+- `astrakeys_core/platform_support.py` — OS detection, platform capability checks and per-platform user-data paths.
+- `AstraKeys.py` — main PyQt6 interface, playlist, playback orchestration and desktop keyboard/audio/MIDI adapters.
 
 The core modules use only the Python standard library and can be tested without starting the GUI.
 
@@ -418,10 +428,10 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 ```
 
 - **UI** — PyQt6
-- **Input emulation** — `pynput` (`keyboard._win32`)
+- **Input emulation** — `pynput` (Windows native input; Linux X11/XWayland; macOS with Accessibility permission)
 - **MIDI** — `mido` + `python-rtmidi`
-- **Audio** — `sounddevice` + `numpy` (ADSR-синтез)
-- **Overlay** — `pywin32` (`win32gui` / `win32con`)
+- **Audio** — `sounddevice` + PortAudio + `numpy` (ADSR-синтез)
+- **Floating overlay** — PyQt6 on desktop platforms; following a specific app window and native title-bar colors remain Windows-only.
 
 <br>
 
@@ -429,13 +439,12 @@ Roblox notation ──► parser ──► scheduler ──┬─► pynput     
 
 ## 📁 Config files
 
-Начиная с v1.3.2 пользовательские данные хранятся в
-`%APPDATA%\\AstraKeys`. При первом запуске новая версия копирует старые настройки,
-плейлист, записи и резервные копии из папки приложения, не удаляя оригиналы.
+Пользовательские настройки и записи хранятся отдельно от приложения:
+- Windows: `%APPDATA%\\AstraKeys`
+- macOS: `~/Library/Application Support/AstraKeys`
+- Linux: `$XDG_DATA_HOME/AstraKeys` (по умолчанию `~/.local/share/AstraKeys`)
 
-
-
-Настройки и записи хранятся отдельно от EXE — в `%APPDATA%\\AstraKeys`. Основные файлы представлены ниже:
+При первом запуске новая версия копирует старые настройки, плейлист, записи и резервные копии из папки приложения, не удаляя оригиналы. Основные файлы представлены ниже:
 
 | 📄 File | 🗂 Contents |
 |:---|:---|
@@ -491,6 +500,26 @@ Files are written to `dist/`:
 The Full build includes Qt WebEngine for the embedded VP Sheets browser. Lite excludes the Chromium-based WebEngine packages; its VP Sheets button opens the official site in the system browser. The Lite self-test verifies that WebEngine was not bundled.
 
 The same build pipeline runs in GitHub Actions, but publication is manual-only. A maintainer must explicitly start `Build and Release AstraKeys` from the Actions tab on `main`; passing CI, merging a PR, or processing feedback never publishes a release. The workflow re-runs checks, builds and smoke-tests both editions, then publishes the two EXEs, SHA-256 files, build manifests and provenance attestations only when all checks pass. See [manual release policy](docs/RELEASE_AUTOMATION.md).
+
+
+<details>
+<summary><b>🐧 Build Linux AppImage and macOS DMG</b></summary>
+
+Use a native Linux or macOS machine with Python 3.11, a C/C++ toolchain, and PortAudio installed. Nuitka must build on the target operating system and architecture; do not cross-compile desktop bundles.
+
+```bash
+python -m pip install -r requirements-build.txt
+python scripts/update_readme.py
+python scripts/build_unix.py
+```
+
+Linux builds produce Full and Lite `.AppImage` packages. macOS builds produce Full and Lite `.dmg` files containing `.app` bundles. Each package includes a SHA-256 checksum and a JSON build manifest.
+
+The first macOS packages are unsigned and not notarized. macOS may show a Gatekeeper warning; do not download packages from unofficial mirrors. Linux global keyboard input requires X11; Wayland works only through XWayland and has limited application coverage. macOS requires the user to grant Accessibility permission to AstraKeys.
+
+`pywin32` window selection, native Windows title-bar colors, and the WinAPI pedal polling path are Windows-only. Linux/macOS users can still use the floating desktop overlay, but cannot currently attach it to a selected game window. Automatic self-update remains Windows-only for now.
+
+</details>
 
 </details>
 

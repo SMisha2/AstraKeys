@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add OS-aware persistent data locations: AppData on Windows, Application Support on macOS, and XDG data directories on Linux.
+- Add native Linux AppImage and macOS DMG build scripts for both Full and Lite desktop editions.
+- Add Linux x86_64/ARM64 and macOS Apple Silicon/Intel CI build and test jobs.
+- Keep Windows-only window targeting, native title-bar colors, and WinAPI pedal polling isolated; use pynput key events for pedal state on Linux and macOS.
+- Explain Linux X11/XWayland keyboard limitations and the macOS Accessibility permission needed for global keyboard input.
+- Keep automatic in-app replacement updates Windows-only until platform-specific update/install flows are implemented.
+
 
 ## 1.5.3
 
