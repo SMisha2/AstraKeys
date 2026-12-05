@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 
 from astrakeys_core.paths import user_data_dir
