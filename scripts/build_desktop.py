@@ -51,7 +51,16 @@ def _app_executable_path(flavor: str, system: str) -> Path:
     executable = f"AstraKeys-{flavor}"
     if system == "Linux":
         return DIST_DIR / executable
-    return DIST_DIR / f"{executable}.app" / "Contents" / "MacOS" / executable
+    # Nuitka names the bundle from the product name (AstraKeys.app); keep
+    # Full and Lite in separate output directories to avoid overwriting it.
+    return (
+        DIST_DIR
+        / flavor
+        / "AstraKeys.app"
+        / "Contents"
+        / "MacOS"
+        / executable
+    )
 
 
 def _build_command(
@@ -62,6 +71,7 @@ def _build_command(
 ) -> list[str]:
     app_name = f"AstraKeys-{flavor}"
     compilation_mode = "--mode=app" if system == "Darwin" else "--mode=standalone"
+    output_dir = DIST_DIR / flavor if system == "Darwin" else DIST_DIR
     command = [
         sys.executable,
         "-m",
@@ -71,7 +81,7 @@ def _build_command(
         # sounddevice wheels may ship Windows-only PortAudio DLLs alongside
         # the native .so/.dylib. They must never enter a Linux/macOS bundle.
         "--noinclude-dlls=*.dll",
-        f"--output-dir={DIST_DIR}",
+        f"--output-dir={output_dir}",
         f"--output-filename={app_name}",
         f"--report={build_dir / 'compilation-report.xml'}",
         "--company-name=sqeuka",
@@ -103,7 +113,9 @@ def _build_command(
             [
                 "--include-module=pynput.keyboard._darwin",
                 "--include-module=pynput.mouse._darwin",
+                f"--macos-app-name=AstraKeys {flavor.title()}",
                 "--macos-create-installer",
+                f"--macos-installer-output={_installer_path(flavor, system)}",
             ]
         )
 
