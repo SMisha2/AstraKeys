@@ -111,3 +111,19 @@ def test_linux_executable_is_resolved_inside_distribution_folder():
     executable, app_bundle = build_unix._find_executable("full", "linux-x86_64")
     assert executable == build_unix.DIST_DIR / "AstraKeys-full.dist" / "AstraKeys-full.bin"
     assert app_bundle is None
+
+
+def test_packaged_self_test_uses_xvfb_only_on_linux(tmp_path):
+    executable = tmp_path / "AstraKeys-full.bin"
+    report = tmp_path / "self-test.json"
+    linux_command = build_unix.packaged_self_test_command(
+        executable, report, system="linux", xvfb_runner="/usr/bin/xvfb-run"
+    )
+    assert linux_command[:2] == ["/usr/bin/xvfb-run", "-a"]
+    assert str(executable) in linux_command
+
+    mac_command = build_unix.packaged_self_test_command(
+        executable, report, system="darwin", xvfb_runner="/usr/bin/xvfb-run"
+    )
+    assert mac_command[0] == str(executable)
+    assert "/usr/bin/xvfb-run" not in mac_command
